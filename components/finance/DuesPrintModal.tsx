@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
-import { formatBanglaNumber } from '../../services/utils';
+import { formatBanglaNumber, getStudentRoll } from '../../services/utils';
 import { Button } from '../ui/Button';
 
 interface DuesItem {
@@ -17,6 +17,11 @@ interface DuesItem {
     id: string;
     studentId?: string;
     rollNo?: string;
+    // Runtime rows are Student objects: the real roll lives in
+    // roll/rollNumber (getStudentRoll). rollNo is kept for callers
+    // that still pass it; the render prefers getStudentRoll.
+    roll?: string;
+    rollNumber?: string;
     name: string;
     nameBn?: string;
     classLevel: string;
@@ -288,7 +293,7 @@ export const DuesPrintModal: React.FC<DuesPrintModalProps> = ({
                             <div className="text-[10px] text-slate-500 font-medium">{s.classLevel}</div>
                           </td>
                           <td className="py-2 px-2.5 border-r border-slate-200 text-center font-mono font-bold text-slate-700">
-                            {s.studentId || s.rollNo || '---'}
+                            {s.studentId || getStudentRoll(s) || '---'}
                           </td>
                           <td className="py-2 px-3 border-r border-slate-200 font-mono text-slate-700">
                             {s.guardianPhone || '---'}

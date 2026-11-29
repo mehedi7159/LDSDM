@@ -624,16 +624,28 @@ export async function readStudentsFromCollection(): Promise<Student[]> {
   });
 }
 
-/** Write student docs into the new collection (setDoc merge by id). */
+/**
+ * Write student docs into the new collection (setDoc merge by id).
+ * Batched 500 at a time (Firestore limit): the full student list is
+ * 174 docs, and a sequential setDoc loop over it made the student
+ * cloud confirm take 60-120s (the amber badge lingered that long),
+ * while the teacher confirm (3 docs) cleared in ~15s. Same batch
+ * shape as writeMarksToCollection.
+ */
 export async function writeStudentsToCollection(students: Student[]): Promise<void> {
   const col = studentsCollectionRef();
-  for (const s of students || []) {
-    if (!s || !s.id) continue; // id assertion happens in the caller
-    // Delete-resurrection (28 Nov 2026): a stale upsert loop must
-    // never re-create a student a newer delete removed — the record
-    // stays deleted until it is restored (which unmarks it first).
-    if (isRecordDeleted('students', String(s.id))) continue;
-    await setDoc(doc(col, String(s.id)), stripUndefinedRecord(s), { merge: true });
+  const list = students || [];
+  for (let i = 0; i < list.length; i += 500) {
+    const batch = writeBatch(db);
+    for (const s of list.slice(i, i + 500)) {
+      if (!s || !s.id) continue; // id assertion happens in the caller
+      // Delete-resurrection (28 Nov 2026): a stale upsert loop must
+      // never re-create a student a newer delete removed — the record
+      // stays deleted until it is restored (which unmarks it first).
+      if (isRecordDeleted('students', String(s.id))) continue;
+      batch.set(doc(col, String(s.id)), stripUndefinedRecord(s), { merge: true });
+    }
+    await batch.commit();
   }
 }
 
