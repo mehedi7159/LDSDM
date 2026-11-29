@@ -45,7 +45,7 @@ import {
 import type { FeeTypeDef } from '../../services/feeTypes';
 import type { AcademicYear } from '../../types/academic';
 import { calculateTotalDues, academicYearFallbackStartMonth } from '../../services/studentDuesService';
-import { formatBanglaNumber, generateVoucherNo, amountToBengaliWords } from '../../services/utils';
+import { formatBanglaNumber, generateVoucherNo, amountToBengaliWords, getStudentRoll } from '../../services/utils';
 import { feeCloudFailureMessage, FEE_CLOUD_FAILURE_MESSAGE } from '../../services/cloudConfirm';
 import { Button } from '../ui/Button';
 import { ProgressBar } from '../ui/ProgressBar';
@@ -1155,7 +1155,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                     <option value="">{isBn ? '-- ছাত্র নির্বাচন করুন --' : '-- Select Student --'}</option>
                     {classStudents.map(s => (
                       <option key={s.id} value={s.id}>
-                        {s.studentId ? `[${s.studentId}] ` : ''}{s.nameBn || s.name} {s.rollNo ? `(রোল: ${s.rollNo})` : ''}
+                        {s.studentId ? `[${s.studentId}] ` : ''}{s.nameBn || s.name} {getStudentRoll(s) ? `(রোল: ${getStudentRoll(s)})` : ''}
                       </option>
                     ))}
                   </select>
@@ -1557,7 +1557,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                           </div>
                         </td>
                         <td className="py-3 px-3 text-center font-mono font-bold text-slate-700 dark:text-slate-200">
-                          {s.studentId || s.rollNo || '---'}
+                          {s.studentId || getStudentRoll(s) || '---'}
                         </td>
                         <td className="py-3 px-3 text-center">
                           <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${item.behaviorColor}`}>
