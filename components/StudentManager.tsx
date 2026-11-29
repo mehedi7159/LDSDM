@@ -479,47 +479,46 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     }
 
     if (editingId) {
-      // Truthful edit save (24 Nov 2026, teacher-edit pattern): the
-      // cloud write is confirmed BEFORE any success is shown. On
+      // Edit save (revised 29 Nov 2026): the modal closes AT ONCE once
+      // the local edit applies — "saved on this device, syncing" — and
+      // the cloud confirm runs in the BACKGROUND, like the add path.
+      // The old code awaited the confirm (a full-list write that takes
+      // 60-120s) before closing, so the modal sat open with Save
+      // disabled and the user had to press × (28 Nov audit). On confirm
       // failure the local edit is reverted (old value stays visible),
-      // its queued upsert is dropped so the revert sticks, and the
-      // modal stays open with the error + retry — the edited values
-      // stay in the form, so nothing is lost.
+      // its queued upsert is dropped so the revert sticks, and the list
+      // banner offers Retry — never a false cloud-success; the amber
+      // badge shows the real cloud state until the retry lands.
       setIsSaving(true);
-      try {
-        const confirmResult = await confirmStudentsCloudSync(nextStudents);
-        if (confirmResult.success) {
-          setSuccess(true);
-          setTimeout(() => setSuccess(false), 2000);
-          if (stayInModal) {
-            const currentClass = formData.classLevel;
-            resetForm(currentClass);
-            setTimeout(() => nameInputRef.current?.focus(), 0);
-          } else {
-            setIsModalOpen(false);
-            resetForm();
-          }
-        } else {
+      setSuccess(true);
+      setTimeout(() => setSuccess(false), 2000);
+      if (stayInModal) {
+        const currentClass = formData.classLevel;
+        resetForm(currentClass);
+        setTimeout(() => nameInputRef.current?.focus(), 0);
+      } else {
+        setIsModalOpen(false);
+        resetForm();
+      }
+      setIsSaving(false);
+      void confirmStudentsCloudSync(nextStudents).then((confirmResult) => {
+        if (!confirmResult.success) {
           bulkUpdateStudents(prevStudents);
           removePendingPayloadRecords('students', [savedStudentId]);
           refreshPendingPayloads();
           setPendingStudentSave(nextStudents);
           setPendingStudentId(savedStudentId);
           setPendingSaveError(confirmErrorMessage(confirmResult));
-          setError(confirmErrorMessage(confirmResult));
         }
-      } catch (err) {
-        console.error('Student edit cloud confirm failed:', err);
+      }).catch((err) => {
+        console.error('Background student edit cloud confirm failed:', err);
         bulkUpdateStudents(prevStudents);
         removePendingPayloadRecords('students', [savedStudentId]);
         refreshPendingPayloads();
         setPendingStudentSave(nextStudents);
         setPendingStudentId(savedStudentId);
         setPendingSaveError(STUDENTS_CLOUD_FAILURE_MESSAGE);
-        setError(STUDENTS_CLOUD_FAILURE_MESSAGE);
-      } finally {
-        setIsSaving(false);
-      }
+      });
       return;
     }
 

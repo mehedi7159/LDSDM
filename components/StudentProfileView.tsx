@@ -801,9 +801,24 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   // ==========================================
   // 2. MARKS COMPUTATIONS
   // ==========================================
-  const activeExam = useMemo(() => {
-    return exams.find(e => e.id === selectedExamId) || exams[0];
+  // Exams can exist twice in the data (same name + year, different id —
+  // 28 Nov audit: "দ্বিতীয় সাময়িক পরীক্ষা (2026)" twice in the
+  // selector). Show each exam once; if the selected record is the
+  // duplicate, keep it so the selector value still matches an option.
+  // The duplicate record itself is a data cleanup for later.
+  const uniqueExams = useMemo(() => {
+    const byKey = new Map<string, (typeof exams)[number]>();
+    exams.forEach(exam => {
+      const key = `${exam.nameBn || exam.name}::${exam.academicYear}`;
+      const existing = byKey.get(key);
+      if (!existing || exam.id === selectedExamId) byKey.set(key, exam);
+    });
+    return [...byKey.values()];
   }, [exams, selectedExamId]);
+
+  const activeExam = useMemo(() => {
+    return uniqueExams.find(e => e.id === selectedExamId) || uniqueExams[0];
+  }, [uniqueExams, selectedExamId]);
 
   const examResultsData = useMemo(() => {
     if (!currentStudent || !activeExam) return null;
@@ -923,6 +938,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     // List all relevant exam assignments or build schedule for active exams
     const schedules: Array<{
       id: string;
+      examId: string;
       examName: string;
       examNameBn?: string;
       examCategory: string;
@@ -958,6 +974,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
             schedules.push({
               id: item.id,
+              examId: exam.id,
               examName: exam.name,
               examNameBn: exam.nameBn,
               examCategory: exam.category,
@@ -996,6 +1013,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
           schedules.push({
             id: `sched-${exam.id}-${sub.id}`,
+            examId: exam.id,
             examName: exam.name,
             examNameBn: exam.nameBn,
             examCategory: exam.category,
@@ -1607,7 +1625,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 onChange={(e) => setSelectedExamId(e.target.value)}
                 className="px-4 py-2 bg-slate-50 dark:bg-white/5 border border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] cursor-pointer min-w-[220px]"
               >
-                {exams.map(exam => (
+                {uniqueExams.map(exam => (
                   <option key={exam.id} value={exam.id}>
                     {language === 'bn' ? (exam.nameBn || exam.name) : exam.name} ({exam.academicYear})
                   </option>
@@ -1959,6 +1977,15 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
         </div>
   );
+  // Routine tab shows ONLY the selected exam (28 Nov audit): the list
+  // used to merge every exam, so each subject appeared once per exam
+  // (1st + 2nd term = doubled, same date). Timeline / next-exam still
+  // use the full list — only the routine views filter.
+  const visibleSchedules = useMemo(() => {
+    if (!activeExam) return upcomingSchedules;
+    return upcomingSchedules.filter(s => s.examId === activeExam.id);
+  }, [upcomingSchedules, activeExam]);
+
   const scheduleSection = (
         <div className="space-y-6">
           
@@ -1970,7 +1997,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   {language === 'bn' ? 'আসন্ন পরীক্ষার রুটিন ও সময়সূচী' : 'Upcoming Exam Schedule & Routine'}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {language === 'bn' ? `${currentStudent.classLevel || studentClass} এর সকল নির্ধারিত বিষয়` : `All scheduled subjects for ${currentStudent.classLevel || studentClass}`}
+                  {language === 'bn' ? `${activeExam ? (activeExam.nameBn || activeExam.name) + ' — ' : ''}${currentStudent.classLevel || studentClass} এর সকল নির্ধারিত বিষয়` : `All scheduled subjects for ${currentStudent.classLevel || studentClass}${activeExam ? ` — ${activeExam.name}` : ''}`}
                 </p>
               </div>
             </div>
@@ -1985,7 +2012,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           </div>
 
           {/* Schedule List / Table */}
-          {upcomingSchedules.length === 0 ? (
+          {visibleSchedules.length === 0 ? (
             <div className="bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 p-12 text-center space-y-3">
               <Calendar size={36} className="text-slate-300 mx-auto" />
               <h4 className="text-sm font-bold text-slate-700 dark:text-slate-200">
@@ -1999,7 +2026,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {upcomingSchedules.map((item, idx) => {
+              {visibleSchedules.map((item, idx) => {
                 const isToday = item.status === 'TODAY';
                 const isUpcoming = item.status === 'UPCOMING';
                 const isCompleted = item.status === 'COMPLETED';
@@ -2919,11 +2946,11 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             <Clock size={16} />
             <span className="hidden sm:inline">{language === 'bn' ? 'পরীক্ষার রুটিন ও সিডিউল' : 'Exam Schedules'}</span>
             <span className="sm:hidden">{language === 'bn' ? 'রুটিন' : 'Routine'}</span>
-            {upcomingSchedules.length > 0 && (
+            {visibleSchedules.length > 0 && (
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
                 activeTab === 'schedule' ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300' : 'bg-indigo-100 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
               }`}>
-                {toBn(upcomingSchedules.length)}
+                {toBn(visibleSchedules.length)}
               </span>
             )}
           </button>
@@ -3128,7 +3155,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         )}
 
         {/* Routine Summary */}
-        {upcomingSchedules.length > 0 && (
+        {visibleSchedules.length > 0 && (
           <div className="space-y-2 mt-6">
             <h4 className="font-bold text-xs border-b pb-1">
               {language === 'bn' ? 'আসন্ন পরীক্ষার রুটিন:' : 'Upcoming Exam Routine:'}
@@ -3143,7 +3170,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {upcomingSchedules.slice(0, 10).map((sc, i) => (
+                {visibleSchedules.slice(0, 10).map((sc, i) => (
                   <tr key={i}>
                     <td className="border border-gray-400 p-1.5">{sc.examDate}</td>
                     <td className="border border-gray-400 p-1.5 font-bold">{sc.subjectName}</td>
