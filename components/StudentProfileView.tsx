@@ -2166,7 +2166,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500 dark:text-slate-400">{language === 'bn' ? 'রোল:' : 'Roll:'}</span>
-                    <span className="font-bold">{toBn(currentStudent.rollNumber || currentStudent.roll || '1')}</span>
+                    <span className="font-bold">{toBn(getStudentRoll(currentStudent) || '—')}</span>
                   </div>
                   {currentStudent.bloodGroup && (
                     <div className="flex justify-between">
@@ -2596,7 +2596,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 {language === 'bn' ? 'শ্রেণি:' : 'Class:'} <span className="font-bold text-slate-900 dark:text-slate-100">{currentStudent.classLevel || studentClass}</span>
               </span>
               <span className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                {language === 'bn' ? 'রোল:' : 'Roll:'} <span className="font-bold text-slate-900 dark:text-slate-100">{toBn(currentStudent.rollNumber || currentStudent.roll || '1')}</span>
+                {language === 'bn' ? 'রোল:' : 'Roll:'} <span className="font-bold text-slate-900 dark:text-slate-100">{toBn(getStudentRoll(currentStudent) || '—')}</span>
               </span>
               <span className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 {language === 'bn' ? 'অবস্থা:' : 'Status:'} <span className="font-bold text-slate-900 dark:text-slate-100">{currentStudent.isFormer || currentStudent.status === 'Former' || currentStudent.status === 'archived'
@@ -3079,7 +3079,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           <div><strong>{language === 'bn' ? 'নাম:' : 'Name:'}</strong> {currentStudent.name}{showSecondName(currentStudent.name, currentStudent.nameBn) ? ` (${currentStudent.nameBn})` : ''}</div>
           <div><strong>{language === 'bn' ? 'স্টুডেন্ট আইডি:' : 'Student ID:'}</strong> {currentStudent.studentId || currentStudent.id}</div>
           <div><strong>{language === 'bn' ? 'শ্রেণি:' : 'Class:'}</strong> {currentStudent.classLevel || studentClass}</div>
-          <div><strong>{language === 'bn' ? 'রোল:' : 'Roll:'}</strong> {currentStudent.rollNumber || currentStudent.roll || '1'}</div>
+          <div><strong>{language === 'bn' ? 'রোল:' : 'Roll:'}</strong> {getStudentRoll(currentStudent) || '—'}</div>
           <div><strong>{language === 'bn' ? 'হাজিরার হার:' : 'Attendance:'}</strong> {monthlyAttendanceData.summary.rate}%</div>
           <div><strong>{language === 'bn' ? 'শিক্ষাবর্ষ:' : 'Academic Year:'}</strong> {schoolProfile.academicYear || '2026'}</div>
         </div>
