@@ -78,7 +78,7 @@ import {
   findDegradingStudentIds,
   validateDeleteOp,
 } from './mainStoreWrite';
-import { fieldKeyFn } from './payloadQueue';
+import { fieldKeyFn, markRecordsDeleted, unmarkRecordsDeleted, isRecordDeleted } from './payloadQueue';
 
 export const ATTENDANCE_CLOUD_FAILURE_MESSAGE =
   'হাজিরা এই ফোনে সংরক্ষিত হয়েছে, কিন্তু cloud-এ যায়নি — ইন্টারনেট/লগইন যাচাই করে আবার চেষ্টা করুন।';
@@ -629,6 +629,10 @@ export async function writeStudentsToCollection(students: Student[]): Promise<vo
   const col = studentsCollectionRef();
   for (const s of students || []) {
     if (!s || !s.id) continue; // id assertion happens in the caller
+    // Delete-resurrection (28 Nov 2026): a stale upsert loop must
+    // never re-create a student a newer delete removed — the record
+    // stays deleted until it is restored (which unmarks it first).
+    if (isRecordDeleted('students', String(s.id))) continue;
     await setDoc(doc(col, String(s.id)), stripUndefinedRecord(s), { merge: true });
   }
 }
@@ -1618,6 +1622,14 @@ export async function writeDeleteFieldsToCloud(
     const cleanTrash = (trashEntries || []).filter((t) => t && t.id);
     if (cleanRemovals.length === 0 && cleanTrash.length === 0) return;
     validateDeleteOp(cleanRemovals, cleanTrash);
+    // Delete-resurrection (28 Nov 2026): mark student deletions
+    // before any write runs, so a concurrent upsert loop skips them
+    // from here on. A failed delete unmarks them again (the record
+    // is restored visibly); a restore unmarks them in
+    // writeTrashOpToCloud.
+    for (const removal of cleanRemovals) {
+      if (removal.field === 'students') markRecordsDeleted('students', removal.ids);
+    }
     const ref = doc(db, 'institution', 'main_store');
     const snap = await getDoc(ref);
     const data = (snap.exists() ? snap.data() : {}) as Record<string, unknown>;
@@ -1819,6 +1831,10 @@ export async function writeTrashOpToCloud(
       } else if (field === 'students') {
         // Job 12: same for a restored student — otherwise the restore
         // would stay invisible until a main_store read.
+        // Delete-resurrection (28 Nov 2026): unmark BEFORE writing —
+        // the write loop skips tombstoned ids, and this restore is
+        // the one writer allowed to bring them back.
+        unmarkRecordsDeleted('students', liveRecords.map((r) => String(r.id)));
         await writeStudentsToCollection(liveRecords as Student[]);
       }
     }

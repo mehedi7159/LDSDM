@@ -194,6 +194,7 @@ import {
   clearConfirmedUpsertRecords,
   removePendingPayloadRecords,
   removePendingDeletePayload,
+  unmarkRecordsDeleted,
   queuedKeysForField,
   mergeQueuedIntoList,
   hasQueuedUpsertForField,
@@ -6309,6 +6310,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         setTrashBin(prev => prev.filter(t => t.id !== trashEntry.id));
       }
       removePendingDeletePayload('students', [id]);
+      // Delete-resurrection (28 Nov 2026): the record is alive
+      // again, so its delete tombstone must go — otherwise the
+      // next upsert loop would keep skipping it.
+      unmarkRecordsDeleted('students', [id]);
       clearPendingConfirm('studentDelete');
       refreshPendingPayloads();
       setCloudStatus('error');

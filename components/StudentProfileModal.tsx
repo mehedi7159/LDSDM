@@ -43,6 +43,17 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const isBn = language === 'bn';
   const isFormer = student.isFormer || student.status === 'Former' || student.status === 'archived';
 
+  // Gender display: never invent a gender. Stored values vary ('male' /
+  // 'female' / 'Female' / 'মহিলা' / ''), so normalise before mapping;
+  // anything unrecognised (including empty) shows '—', never a default.
+  const genderLabel = (() => {
+    const g = String(student.gender || '').trim().toLowerCase();
+    if (['male', 'm', 'ছাত্র', 'পুরুষ'].includes(g)) return isBn ? 'ছাত্র' : 'Male';
+    if (['female', 'f', 'ছাত্রী', 'মহিলা'].includes(g)) return isBn ? 'ছাত্রী' : 'Female';
+    if (['other', 'অন্যান্য'].includes(g)) return isBn ? 'অন্যান্য' : 'Other';
+    return '—';
+  })();
+
   // Fee arrangement display: a stored discount/fund arrangement shows its
   // saved split; otherwise the default applies (no discount, payable =
   // the institute base when a fee structure exists for the class).
@@ -222,7 +233,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 dark:bg-white/5 dark:border-white/5">
                 <span className="text-[11px] text-slate-500 block dark:text-slate-400">{isBn ? 'লিঙ্গ' : 'Gender'}</span>
                 <span className="font-semibold text-slate-800 dark:text-slate-100">
-                  {student.gender === 'female' ? (isBn ? 'ছাত্রী' : 'Female') : (isBn ? 'ছাত্র' : 'Male')}
+                  {genderLabel}
                 </span>
               </div>
               {student.dateOfBirth && (
@@ -256,12 +267,12 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-0.5 dark:bg-white/5 dark:border-white/5">
                 <span className="text-[11px] text-slate-500 block dark:text-slate-400">{isBn ? 'পিতার নাম' : "Father's Name"}</span>
                 <span className="font-semibold text-slate-800 dark:text-slate-100">{student.fatherName || '—'}</span>
-                {student.fatherNameBn && <span className="text-xs text-slate-500 block dark:text-slate-400">{student.fatherNameBn}</span>}
+                {student.fatherNameBn && student.fatherNameBn !== student.fatherName && <span className="text-xs text-slate-500 block dark:text-slate-400">{student.fatherNameBn}</span>}
               </div>
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-0.5 dark:bg-white/5 dark:border-white/5">
                 <span className="text-[11px] text-slate-500 block dark:text-slate-400">{isBn ? 'মাতার নাম' : "Mother's Name"}</span>
                 <span className="font-semibold text-slate-800 dark:text-slate-100">{student.motherName || '—'}</span>
-                {student.motherNameBn && <span className="text-xs text-slate-500 block dark:text-slate-400">{student.motherNameBn}</span>}
+                {student.motherNameBn && student.motherNameBn !== student.motherName && <span className="text-xs text-slate-500 block dark:text-slate-400">{student.motherNameBn}</span>}
               </div>
               {student.guardianName && student.guardianName !== student.fatherName && (
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 dark:bg-white/5 dark:border-white/5">

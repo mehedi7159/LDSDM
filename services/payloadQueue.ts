@@ -291,6 +291,45 @@ export function clearConfirmedUpsertRecords(field: string, confirmedList: any[])
 }
 
 /**
+ * Delete tombstones (student-delete resurrection, 28 Nov 2026): ids
+ * a delete writer has removed, kept in memory for the session. A
+ * stale student upsert — an in-flight full-list write, a failure
+ * re-queue, or a snapshot merge — must never re-create a record a
+ * newer delete removed. The trash bin is the durable truth; this
+ * set is its live mirror for writers that cannot read AppContext
+ * state. Set by the delete writer, cleared by a restore write and
+ * by a delete that failed and restored the record visibly.
+ */
+const deletedRecordKeysByField = new Map<string, Map<string, number>>();
+
+export function markRecordsDeleted(field: string, keys: string[]): void {
+  if (!field) return;
+  let byKey = deletedRecordKeysByField.get(field);
+  if (!byKey) {
+    byKey = new Map();
+    deletedRecordKeysByField.set(field, byKey);
+  }
+  const now = Date.now();
+  for (const k of keys || []) if (k) byKey.set(String(k), now);
+}
+
+export function unmarkRecordsDeleted(field: string, keys: string[]): void {
+  const byKey = deletedRecordKeysByField.get(field);
+  if (!byKey) return;
+  for (const k of keys || []) byKey.delete(String(k));
+  if (byKey.size === 0) deletedRecordKeysByField.delete(field);
+}
+
+export function isRecordDeleted(field: string, key: string): boolean {
+  return !!key && !!deletedRecordKeysByField.get(field)?.has(String(key));
+}
+
+/** Copy of the tombstoned keys for a field, with the time each was marked. */
+export function deletedRecordKeys(field: string): Map<string, number> {
+  return new Map(deletedRecordKeysByField.get(field) || []);
+}
+
+/**
  * RC (13 Nov 2026 live audit): a queued restore is tombstone-blind.
  * A trashOp entry carries records to upsert back; nothing ever voided
  * them when the same record was trashed again or permanently deleted
@@ -455,26 +494,40 @@ export function mergeQueuedIntoList<T extends Record<string, any>>(
   const queue = items || readPendingPayloads();
   const keyFn = fieldKeyFn(field) as (r: any) => string;
   let out: T[] = Array.isArray(list) ? [...list] : [];
-  for (const item of queue) {
-    if (item.op === 'upsert' && item.field === field && item.records) {
-      const map = new Map<string, T>();
-      out.forEach((r) => {
-        const k = keyFn(r);
-        if (k) map.set(k, r);
-      });
-      item.records.forEach((r) => {
-        const k = keyFn(r);
-        if (k) map.set(k, r as T);
-      });
+  // Delete-resurrection (28 Nov 2026): the queue is newest-first,
+  // so a queued delete is NEWER than the upsert it must beat — but
+  // this loop used to apply the older upsert after the delete and
+  // the stale record won (first delete resurrects, second works).
+  // The FIRST (newest) item to touch a key now decides it; older
+  // items must not revive or overwrite it. Tombstones (the delete
+  // writer already ran) decide the same way.
+  const tombstoned = deletedRecordKeys(field);
+  const decided = new Set<string>();
+  const mergeRecords = (records: Record<string, any>[]) => {
+    const map = new Map<string, T>();
+    out.forEach((r) => {
+      const k = keyFn(r);
+      if (k) map.set(k, r);
+    });
+    (records || []).forEach((r) => {
+      const k = keyFn(r);
       // Records without a key cannot be merged safely — they stay
       // out (the writer's id assertion rejects them loudly at write).
-      out = Array.from(map.values());
+      if (!k || decided.has(k) || tombstoned.has(k)) return;
+      map.set(k, r as T);
+      decided.add(k);
+    });
+    out = Array.from(map.values());
+  };
+  for (const item of queue) {
+    if (item.op === 'upsert' && item.field === field && item.records) {
+      mergeRecords(item.records);
     } else if (item.op === 'delete') {
       (item.removals || []).forEach((removal) => {
-        if (removal.field === field) {
-          const ids = new Set(removal.ids);
-          out = out.filter((r) => !ids.has(keyFn(r)));
-        }
+        if (removal.field !== field) return;
+        const ids = new Set((removal.ids || []).filter((id) => !decided.has(id)));
+        out = out.filter((r) => !ids.has(keyFn(r)));
+        ids.forEach((id) => decided.add(id));
       });
       if (field === 'trashBin' && item.trashEntries) {
         const map = new Map<string, T>();
@@ -491,16 +544,18 @@ export function mergeQueuedIntoList<T extends Record<string, any>>(
         const ids = new Set(item.removeTrashIds || []);
         out = out.filter((r) => !(r as any).id || !ids.has(String((r as any).id)));
       } else if (item.upserts && item.upserts[field]) {
-        const map = new Map<string, T>();
-        out.forEach((r) => {
+        // A restore created AFTER the delete writer marked the key
+        // supersedes the delete; an older restore is stale and
+        // stays blocked by the tombstone. shortcut: createdAt is
+        // the item's last merge time, so this is a best-effort
+        // guard — the retry-time restore voiding is the backstop.
+        const createdMs = Date.parse(item.createdAt || '');
+        for (const r of item.upserts[field] || []) {
           const k = keyFn(r);
-          if (k) map.set(k, r);
-        });
-        item.upserts[field].forEach((r) => {
-          const k = keyFn(r);
-          if (k) map.set(k, r as T);
-        });
-        out = Array.from(map.values());
+          const markedAt = k ? tombstoned.get(k) : undefined;
+          if (k && markedAt !== undefined && createdMs > markedAt) tombstoned.delete(k);
+        }
+        mergeRecords(item.upserts[field]);
       }
     }
   }
