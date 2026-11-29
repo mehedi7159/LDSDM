@@ -856,12 +856,19 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         obtainedMCQ: mcq,
         obtainedPractical: practical,
         isAbsent,
+        hasMark: markRec != null,
         isFail,
         grade: isFail ? 'F' : gradeInfo.grade,
         gpa: isFail ? 0.0 : gradeInfo.gpa,
         percentage: full > 0 ? Math.round((obtained / full) * 100) : 0
       };
     });
+
+    // No-marks rule (Batch C, 29 Nov 2026): a student with NO mark
+    // record at all for this exam has no result — not a Fail. Only a
+    // missing record is "no data"; a genuinely absent student still
+    // fails (isAbsent above).
+    const hasAnyMark = subjectsBreakdown.some((b) => b.hasMark);
 
     // Calculate total summary using calculateTotalGPA
     const totalGpaCalc = calculateTotalGPA(
@@ -881,6 +888,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
     return {
       subjectsBreakdown,
+      hasAnyMark,
       totalObtained: totalGpaCalc.totalMarks,
       totalFullMarks: totalFull,
       percentage: overallPercentage,
@@ -1641,8 +1649,17 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             </div>
           )}
 
+          {/* No-marks rule (Batch C, 29 Nov 2026): the exam exists but
+              this student has no mark record at all — no result, not a
+              Fail. */}
+          {examResultsData && !examResultsData.hasAnyMark && (
+            <div className="bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 p-5 text-center">
+              <p className="text-xs text-slate-500 dark:text-slate-400">{language === 'bn' ? 'এই পরীক্ষায় এখনো কোনো নম্বর দেওয়া হয়নি।' : 'No marks have been entered for this examination yet.'}</p>
+            </div>
+          )}
+
           {/* 2.2 PERFORMANCE SUMMARY CARD */}
-          {examResultsData && (
+          {examResultsData && examResultsData.hasAnyMark && (
             <div className="bg-white dark:bg-[#161c2e] rounded-3xl p-6 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-white/10">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
                 
@@ -1715,7 +1732,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           )}
 
           {/* 2.3 DETAILED SUBJECT-WISE MARKS TABLE */}
-          {examResultsData && (
+          {examResultsData && examResultsData.hasAnyMark && (
             <div className="bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-white/10 flex items-center justify-between">
                 <div>
@@ -3112,7 +3129,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         </div>
 
         {/* Marks Summary if available */}
-        {examResultsData && (
+        {examResultsData && examResultsData.hasAnyMark && (
           <div className="space-y-2 mt-4">
             <h4 className="font-bold text-xs border-b pb-1">
               {language === 'bn' ? 'পরীক্ষার ফলাফল:' : 'Exam Result:'} {activeExam?.name}

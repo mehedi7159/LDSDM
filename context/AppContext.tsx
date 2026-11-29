@@ -371,8 +371,8 @@ interface AppContextType extends AppState {
   updateSubject: (subject: Subject) => { subject: Subject; subjects: Subject[]; error?: string };
   archiveSubject: (id: string) => void;
   deleteSubject: (id: string) => void;
-  addTeacher: (teacher: Omit<AcademicTeacher, 'id'>, loginRole?: UserRole) => Promise<{ success: boolean; message?: string; provisioning?: 'synced' | 'skipped' | 'failed'; nextTeachers?: AcademicTeacher[]; nextUsers?: AppUser[] }>;
-  updateTeacher: (teacher: AcademicTeacher, loginRole?: UserRole) => Promise<StaffCredentialSyncStatus & { nextTeachers?: AcademicTeacher[]; nextUsers?: AppUser[] }>;
+  addTeacher: (teacher: Omit<AcademicTeacher, 'id'>, loginRole?: UserRole) => Promise<{ success: boolean; message?: string; provisioningPromise?: Promise<'synced' | 'skipped' | 'failed'>; nextTeachers?: AcademicTeacher[]; nextUsers?: AppUser[] }>;
+  updateTeacher: (teacher: AcademicTeacher, loginRole?: UserRole) => Promise<{ credentialPromise: Promise<StaffCredentialSyncStatus>; nextTeachers?: AcademicTeacher[]; nextUsers?: AppUser[]; error?: string }>;
   deleteTeacher: (teacherId: string) => Promise<{ success: boolean; message?: string }>;
   archiveTeacher: (id: string) => void;
   staffLeaves: StaffLeaveRecord[];
@@ -6441,7 +6441,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   };
 
   // Academic Teacher handlers
-  const addTeacher = async (teacherData: Omit<AcademicTeacher, 'id'>, loginRole?: UserRole): Promise<{ success: boolean; message?: string; provisioning?: 'synced' | 'skipped' | 'failed'; nextTeachers?: AcademicTeacher[]; nextUsers?: AppUser[] }> => {
+  const addTeacher = async (teacherData: Omit<AcademicTeacher, 'id'>, loginRole?: UserRole): Promise<{ success: boolean; message?: string; provisioningPromise?: Promise<'synced' | 'skipped' | 'failed'>; nextTeachers?: AcademicTeacher[]; nextUsers?: AppUser[] }> => {
     const actor = authUser ? { uid: authUser.uid, email: authUser.email || '' } : undefined;
     const { teacher, error } = buildCreateTeacherPayload(teacherData, 'inst_madrasah_primary', actor, teachers);
     if (!teacher) {
@@ -6544,24 +6544,21 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       // Auto-provisioning, creation-time (25 Oct 2026): on a secondary
       // app instance, so the admin's session is never disturbed. Real
       // email + stored password only — phone-only records (no email)
-      // are skipped and self-heal on first login instead. Step 2
-      // truthfulness change: the result is now AWAITED and reported
-      // instead of fire-and-forget — the old create toast claimed
-      // "login account created" even when provisioning failed. The
-      // provisioning mechanism itself is unchanged; a failure still
-      // never blocks creation, it only changes the toast, and the
-      // staff member's next login still retries automatically.
-      let provisioning: 'synced' | 'skipped' | 'failed' = 'skipped';
+      // are skipped and self-heal on first login instead.
+      // Batch D (29 Nov 2026): provisioning runs as a promise the
+      // caller awaits ONLY for the toast — the cloud confirm must not
+      // wait for it (it is a network Auth call with no timeout, and
+      // waiting kept the amber badge up 60-120s+ live). The toast still
+      // reports the real outcome once it settles, so the 25 Oct
+      // truthfulness rule is kept.
       const staffCanonical = getStaffCanonicalEmail(cleanEmail, cleanPhone, teacher.id);
-      if (staffCanonical && rawPassword) {
-        try {
-          const result = await provisionStaffFirebaseUser(staffCanonical, rawPassword, cleanPhone, teacher.id);
-          provisioning = result === 'failed' ? 'failed' : 'synced';
-        } catch {
-          provisioning = 'failed';
-        }
-      }
-      return { success: true, provisioning, nextTeachers, nextUsers };
+      const provisioningPromise: Promise<'synced' | 'skipped' | 'failed'> =
+        staffCanonical && rawPassword
+          ? provisionStaffFirebaseUser(staffCanonical, rawPassword, cleanPhone, teacher.id)
+              .then((result) => (result === 'failed' ? 'failed' : 'synced'))
+              .catch(() => 'failed')
+          : Promise.resolve('skipped');
+      return { success: true, provisioningPromise, nextTeachers, nextUsers };
     }
     return { success: true };
   };
@@ -7783,7 +7780,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cloudHydrated, authUser]);
 
-  const updateTeacher = async (updatedTeacher: AcademicTeacher, loginRole?: UserRole): Promise<StaffCredentialSyncStatus & { nextTeachers?: AcademicTeacher[]; nextUsers?: AppUser[]; error?: string }> => {
+  const updateTeacher = async (updatedTeacher: AcademicTeacher, loginRole?: UserRole): Promise<{ credentialPromise: Promise<StaffCredentialSyncStatus>; nextTeachers?: AcademicTeacher[]; nextUsers?: AppUser[]; error?: string }> => {
     const existing = teachers.find(t => t.id === updatedTeacher.id);
     // Keep the login role in step with the staff form's role choice;
     // without an explicit choice, derive it from the designation.
@@ -7797,7 +7794,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // ignored the error, saved the OLD record, and the caller showed
     // a success toast — the edit looked saved while nothing changed.
     if (validationError) {
-      return { status: 'failed', reason: 'invalid-input', error: validationError };
+      return { credentialPromise: Promise.resolve({ status: 'failed', reason: 'invalid-input' }), error: validationError };
     }
 
     // Step 1: real credentials live in Firebase Auth. Local/cloud staff records never store passwords.
@@ -7895,29 +7892,31 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // above is authoritative and already saved; the Firebase user still
     // holds the old credentials. Sync only when a credential actually
     // changed — the local change is never blocked and this never throws.
-    const syncNeed = resolveCredentialSyncNeed(
-      existing ? { password: existing.password, email: existing.email } : undefined,
-      rawPassword,
-      cleanEmail,
-      effectiveRole
-    );
-    if (syncNeed === 'not-needed') return { status: 'not-needed', nextTeachers, nextUsers };
-    if (syncNeed === 'skipped-no-prior') return { status: 'skipped', reason: 'no-prior-record', nextTeachers, nextUsers };
-    if (syncNeed === 'skipped-non-staff') return { status: 'skipped', reason: 'non-staff-role', nextTeachers, nextUsers };
-    if (syncNeed === 'skipped-no-email') return { status: 'skipped', reason: 'no-email', nextTeachers, nextUsers };
-    try {
-      const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
-      if (!token) return { status: 'failed', reason: 'admin-not-signed-in', nextTeachers, nextUsers };
-      const credential = await syncStaffCredentialToFirebase({
-        idToken: token,
-        oldEmail: existing?.email?.trim().toLowerCase() || undefined,
-        email: cleanEmail,
-        password: (rawPassword && rawPassword !== existing?.password) ? rawPassword : undefined,
-      });
-      return { ...credential, nextTeachers, nextUsers };
-    } catch {
-      return { status: 'failed', reason: 'network', nextTeachers, nextUsers };
-    }
+    const credentialPromise: Promise<StaffCredentialSyncStatus> = (async (): Promise<StaffCredentialSyncStatus> => {
+      const syncNeed = resolveCredentialSyncNeed(
+        existing ? { password: existing.password, email: existing.email } : undefined,
+        rawPassword,
+        cleanEmail,
+        effectiveRole
+      );
+      if (syncNeed === 'not-needed') return { status: 'not-needed' };
+      if (syncNeed === 'skipped-no-prior') return { status: 'skipped', reason: 'no-prior-record' };
+      if (syncNeed === 'skipped-non-staff') return { status: 'skipped', reason: 'non-staff-role' };
+      if (syncNeed === 'skipped-no-email') return { status: 'skipped', reason: 'no-email' };
+      try {
+        const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
+        if (!token) return { status: 'failed', reason: 'admin-not-signed-in' };
+        return await syncStaffCredentialToFirebase({
+          idToken: token,
+          oldEmail: existing?.email?.trim().toLowerCase() || undefined,
+          email: cleanEmail,
+          password: (rawPassword && rawPassword !== existing?.password) ? rawPassword : undefined
+        });
+      } catch {
+        return { status: 'failed', reason: 'network' };
+      }
+    })();
+    return { credentialPromise, nextTeachers, nextUsers };
   };
 
   const archiveTeacher = (id: string) => {
