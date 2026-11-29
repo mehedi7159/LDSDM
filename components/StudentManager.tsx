@@ -205,7 +205,6 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
   const [recentStudentSaveIds, setRecentStudentSaveIds] = useState<string[]>([]);
   const isStudentRowBadged = (id: string) => isRecordUnconfirmed('students', id) || recentStudentSaveIds.includes(id);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [isStudentDeleting, setIsStudentDeleting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   // Modals for moving to former, restoring, and deleting
@@ -2417,31 +2416,36 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       <ConfirmDialog
         isOpen={!!studentToDelete}
         onClose={() => { setStudentToDelete(null); setDeleteError(null); }}
-        onConfirm={async () => {
+        onConfirm={() => {
           if (!studentToDelete) return;
-          // Truthful delete (24 Nov 2026): deleteStudent confirms the
-          // cloud delete before reporting success. On failure the record
-          // is restored visibly and the dialog stays open with the
-          // honest error — its confirm button retries the delete.
-          setIsStudentDeleting(true);
-          try {
-            const result = await deleteStudent(studentToDelete.id);
-            if (result.success) {
-              setDeleteError(null);
-              setStudentToDelete(null);
-            } else {
+          // Delete-confirm fix (Batch C, 29 Nov 2026): the dialog closes
+          // AT ONCE once the local trash applies — deleteStudent applies
+          // setTrashBin/setStudents synchronously before its first await,
+          // and the cloud confirm runs in the background. The old code
+          // awaited the full confirm (30s+) before closing, so the
+          // dialog sat on "প্রক্রিয়াধীন..." (28/29 Nov audits). On
+          // confirm failure deleteStudent restores the record visibly,
+          // so the dialog re-opens with the honest error and its Retry
+          // button — no false cloud-success.
+          const target = studentToDelete;
+          setStudentToDelete(null);
+          setDeleteError(null);
+          void deleteStudent(target.id).then((result) => {
+            if (!result.success) {
+              setStudentToDelete(target);
               setDeleteError(result.message || STUDENT_DELETE_CLOUD_FAILURE_MESSAGE);
             }
-          } finally {
-            setIsStudentDeleting(false);
-          }
+          }).catch((err) => {
+            console.error('Background student delete cloud confirm failed:', err);
+            setStudentToDelete(target);
+            setDeleteError(STUDENT_DELETE_CLOUD_FAILURE_MESSAGE);
+          });
         }}
         title={language === 'bn' ? 'শিক্ষার্থী ডিলিট নিশ্চিতকরণ' : 'Confirm Student Deletion'}
         message={deleteError || (language === 'bn' 
           ? 'আপনি কি নিশ্চিত যে এই শিক্ষার্থীর সকল তথ্য ও রেকর্ড ডিলিট করতে চান? (এটি ট্র্যাশ বিনে জমা হবে এবং পরে প্রয়োজনে রিস্টোর করা যাবে)' 
           : 'Are you sure you want to delete this student record? (It will be moved to the Trash Bin)')}
         confirmLabel={deleteError ? RETRY_LABEL : undefined}
-        isLoading={isStudentDeleting}
         highlightText={studentToDelete ? `${language === 'bn' ? (studentToDelete.nameBn || studentToDelete.name) : studentToDelete.name} • ${studentToDelete.classLevel} ${studentToDelete.studentId ? `(${studentToDelete.studentId})` : ''}` : undefined}
         cancelLabel={language === 'bn' ? 'বাতিল' : 'Cancel'}
         variant="danger"

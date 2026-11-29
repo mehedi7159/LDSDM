@@ -274,20 +274,27 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
   // Phase 2: rejecting an application confirms first (previously the
   // reject buttons called rejectMember directly, no dialog at all).
   const [applicantToReject, setApplicantToReject] = useState<AcademicTeacher | null>(null);
-  const [isDeletingStaff, setIsDeletingStaff] = useState(false);
 
-  const handleDeleteStaff = async () => {
-    if (!staffToDelete || isDeletingStaff) return;
-    setIsDeletingStaff(true);
-    try {
-      const res = await deleteTeacher(staffToDelete.id);
+  const handleDeleteStaff = () => {
+    if (!staffToDelete) return;
+    // Delete-confirm fix (Batch C, 29 Nov 2026): the dialog closes AT
+    // ONCE once the local trash applies — deleteTeacher applies
+    // setTrashBin/setTeachers/setUsers synchronously before its first
+    // await — and the cloud confirm runs in the background, reporting
+    // via the toast. The old code awaited the full confirm (30s+)
+    // before closing, so the button sat on "মোছা হচ্ছে..." (29 Nov
+    // audit). On failure the record stays out of the list and the
+    // queue retries it, as deleteTeacher already does.
+    const target = staffToDelete;
+    setStaffToDelete(null);
+    void deleteTeacher(target.id).then((res) => {
       showToast(res.message || (res.success
         ? (isBn ? 'সফলভাবে মুছে ফেলা হয়েছে' : 'Removed successfully')
         : (isBn ? 'মুছতে সমস্যা হয়েছে' : 'Could not remove')));
-      if (res.success) setStaffToDelete(null);
-    } finally {
-      setIsDeletingStaff(false);
-    }
+    }).catch((err) => {
+      console.error('Background staff delete cloud confirm failed:', err);
+      showToast(isBn ? 'মুছতে সমস্যা হয়েছে' : 'Could not remove');
+    });
   };
 
   // Today's staff attendance data — Phase 5: reactive to context
@@ -701,20 +708,24 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
         // view. On failure confirmStaffCloudSync queues the payload
         // (via confirmUpsertFailure), so the badge appears and the
         // Diagnostics queue can retry it.
-        void confirmStaffCloudSync(sync.nextTeachers, sync.nextUsers).then((record) => {
+        // Batch D (29 Nov 2026): the cloud confirm starts AT ONCE — it
+        // no longer waits for the credential sync (a network call). The
+        // toast waits for both, so it still reports the real outcome.
+        const confirmP = confirmStaffCloudSync(sync.nextTeachers, sync.nextUsers);
+        void Promise.all([confirmP, sync.credentialPromise]).then(([record, cred]) => {
           // Truthful save (Step 2): the credential sync above never
           // covered the main_store record write — the record's cloud
           // status leads the toast (credential status second).
-          const credClause = sync.status === 'failed'
+          const credClause = cred.status === 'failed'
             ? (isBn ? ' Firebase sync-ও হয়নি।' : ' Firebase sync also failed.')
-            : (sync.status === 'skipped' && sync.reason === 'no-email')
+            : (cred.status === 'skipped' && cred.reason === 'no-email')
               ? (isBn ? ' Firebase sync হয়নি (email নেই)।' : ' Firebase sync did not run (no email).')
               : '';
           if (!record.success) {
             showToast(`${confirmErrorMessage(record)}${credClause}`);
-          } else if (sync.status === 'failed') {
-            showToast(isBn ? `তথ্য আপডেট হয়েছে, তবে Firebase sync হয়নি (${syncFailureNote(sync.reason, true)})` : `Information updated, but Firebase sync failed (${sync.reason})`);
-          } else if (sync.status === 'skipped' && sync.reason === 'no-email') {
+          } else if (cred.status === 'failed') {
+            showToast(isBn ? `তথ্য আপডেট হয়েছে, তবে Firebase sync হয়নি (${syncFailureNote(cred.reason, true)})` : `Information updated, but Firebase sync failed (${cred.reason})`);
+          } else if (cred.status === 'skipped' && cred.reason === 'no-email') {
             showToast(isBn ? 'তথ্য আপডেট হয়েছে; এই staff-এর email নেই বলে Firebase sync হয়নি' : 'Information updated; no email, so Firebase sync did not run');
           } else {
             showToast(isBn ? 'শিক্ষক/কর্মচারীর তথ্য সফলভাবে আপডেট হয়েছে' : 'Staff information updated successfully');
@@ -773,17 +784,24 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
         // are now stated plainly; provisioning itself is unchanged
         // (failure still never blocks creation, next login still
         // retries).
-        const provBn = addRes.provisioning === 'synced'
+        // Batch D (29 Nov 2026): the cloud confirm starts AT ONCE — it
+        // no longer waits for the login-account provisioning (a network
+        // Auth call with no timeout). The toast waits for both, so it
+        // still reports the real provisioning outcome.
+        const confirmP = confirmStaffCloudSync(addRes.nextTeachers, addRes.nextUsers);
+        let provBn = 'লগইন তথ্য সংরক্ষিত হয়েছে।';
+        let provEn = 'Login credentials saved.';
+        void Promise.all([confirmP, addRes.provisioningPromise]).then(([record, provisioning]) => {
+        provBn = provisioning === 'synced'
           ? 'লগইন অ্যাকাউন্ট সক্রিয় হয়েছে।'
-          : addRes.provisioning === 'failed'
+          : provisioning === 'failed'
             ? 'লগইন অ্যাকাউন্ট তৈরি হয়নি — কর্মীর পরের লগইনে আবার চেষ্টা হবে।'
             : 'লগইন তথ্য সংরক্ষিত হয়েছে।';
-        const provEn = addRes.provisioning === 'synced'
+        provEn = provisioning === 'synced'
           ? 'Login account activated.'
-          : addRes.provisioning === 'failed'
+          : provisioning === 'failed'
             ? 'Login account could not be created — it will retry on the staff member\'s next login.'
             : 'Login credentials saved.';
-        void confirmStaffCloudSync(addRes.nextTeachers, addRes.nextUsers).then((record) => {
           if (!record.success) {
             showToast(isBn
               ? `${confirmErrorMessage(record)} ${provBn}`
@@ -2651,11 +2669,10 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
               <button
                 type="button"
                 onClick={handleDeleteStaff}
-                disabled={isDeletingStaff}
                 className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold flex items-center gap-1.5 text-xs disabled:opacity-60 cursor-pointer"
               >
                 <Trash2 size={13} />
-                <span>{isDeletingStaff ? (isBn ? 'মোছা হচ্ছে...' : 'Removing...') : (isBn ? 'হ্যাঁ, বিনে পাঠান' : 'Yes, move to bin')}</span>
+                <span>{isBn ? 'হ্যাঁ, বিনে পাঠান' : 'Yes, move to bin'}</span>
               </button>
             </div>
           </div>
