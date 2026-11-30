@@ -733,6 +733,101 @@ export async function writeStudentDeleteFieldsToCloud(
   );
 }
 
+/**
+ * Job 15 (teachers + users split): the new home of staff records.
+ * The path is built from CANONICAL_PRIMARY_INSTITUTION_ID, never
+ * hardcoded — same shape as Job 12's students collection. Teachers
+ * and users split TOGETHER: the users-cleaning in applyRemoteData
+ * (role heal) needs the teachers list, so the two feeds take over
+ * together.
+ */
+export function teachersCollectionRef() {
+  return collection(db, 'institutions', CANONICAL_PRIMARY_INSTITUTION_ID, 'teachers');
+}
+
+export function usersCollectionRef() {
+  return collection(db, 'institutions', CANONICAL_PRIMARY_INSTITUTION_ID, 'users');
+}
+
+/** Read all teacher docs from the new collection (empty array when none). */
+export async function readTeachersFromCollection(): Promise<AcademicTeacher[]> {
+  const snap = await getDocs(teachersCollectionRef());
+  return snap.docs.map((d) => {
+    const data = d.data() as AcademicTeacher;
+    return { ...data, id: data.id || d.id };
+  });
+}
+
+/** Read all user docs from the new collection (empty array when none). */
+export async function readUsersFromCollection(): Promise<AppUser[]> {
+  const snap = await getDocs(usersCollectionRef());
+  return snap.docs.map((d) => {
+    const data = d.data() as AppUser;
+    return { ...data, id: data.id || d.id };
+  });
+}
+
+/**
+ * Write teacher docs into the new collection (setDoc merge by id).
+ * Batched 500 at a time (Firestore limit) — same shape as
+ * writeMarksToCollection.
+ */
+export async function writeTeachersToCollection(teachers: AcademicTeacher[]): Promise<void> {
+  const col = teachersCollectionRef();
+  const list = teachers || [];
+  for (let i = 0; i < list.length; i += 500) {
+    const batch = writeBatch(db);
+    for (const t of list.slice(i, i + 500)) {
+      if (!t || !t.id) continue; // id assertion happens in the caller
+      // Delete-resurrection (28 Nov 2026): a stale upsert loop must
+      // never re-create a teacher a newer delete removed — the record
+      // stays deleted until it is restored (which unmarks it first).
+      if (isRecordDeleted('teachers', String(t.id))) continue;
+      batch.set(doc(col, String(t.id)), stripUndefinedRecord(t), { merge: true });
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Write user docs into the new collection (setDoc merge by id).
+ * Batched 500 at a time (Firestore limit) — same shape as
+ * writeTeachersToCollection.
+ */
+export async function writeUsersToCollection(users: AppUser[]): Promise<void> {
+  const col = usersCollectionRef();
+  const list = users || [];
+  for (let i = 0; i < list.length; i += 500) {
+    const batch = writeBatch(db);
+    for (const u of list.slice(i, i + 500)) {
+      if (!u || !u.id) continue; // id assertion happens in the caller
+      // Delete-resurrection (28 Nov 2026): same tombstone skip as
+      // teachers — a stale upsert must never re-create a deleted login.
+      if (isRecordDeleted('users', String(u.id))) continue;
+      batch.set(doc(col, String(u.id)), stripUndefinedRecord(u), { merge: true });
+    }
+    await batch.commit();
+  }
+}
+
+/** Delete teacher docs from the new collection (missing docs are a no-op). */
+export async function deleteTeachersFromCollection(ids: string[]): Promise<void> {
+  const col = teachersCollectionRef();
+  for (const id of ids || []) {
+    if (!id) continue;
+    await deleteDoc(doc(col, String(id)));
+  }
+}
+
+/** Delete user docs from the new collection (missing docs are a no-op). */
+export async function deleteUsersFromCollection(ids: string[]): Promise<void> {
+  const col = usersCollectionRef();
+  for (const id of ids || []) {
+    if (!id) continue;
+    await deleteDoc(doc(col, String(id)));
+  }
+}
+
 /** Staff create/edit touches teachers + users at once (deleteTeacher template) — one write carries both. */
 export async function writeStaffFieldsToCloud(
   teachers: AcademicTeacher[],
@@ -741,8 +836,23 @@ export async function writeStaffFieldsToCloud(
 ): Promise<void> {
   const safeTeachers = (teachers || []).map(stripStaffPassword);
   const safeUsers = (users || []).map(stripStaffPassword);
+  const write = async (): Promise<void> => {
+    // Job 15 dual-write: same id assertion as the main_store leg,
+    // then the new collections first. A failure anywhere fails the
+    // whole write, so the payload queue + retry replay both legs.
+    // Empty lists are skipped, never written (same as writeFieldsToCloud).
+    if (safeTeachers.length > 0) {
+      assertUpsertRecords('teachers', safeTeachers as any, fieldKeyFn('teachers'));
+      await writeTeachersToCollection(safeTeachers);
+    }
+    if (safeUsers.length > 0) {
+      assertUpsertRecords('users', safeUsers as any, fieldKeyFn('users'));
+      await writeUsersToCollection(safeUsers);
+    }
+    await writeFieldsToCloud({ teachers: safeTeachers, users: safeUsers }, updatedBy);
+  };
   await withTimeout(
-    writeFieldsToCloud({ teachers: safeTeachers, users: safeUsers }, updatedBy),
+    write(),
     STAFF_CONFIRM_TIMEOUT_MS,
     'staff cloud confirm'
   );
@@ -1641,6 +1751,11 @@ export async function writeDeleteFieldsToCloud(
     // writeTrashOpToCloud.
     for (const removal of cleanRemovals) {
       if (removal.field === 'students') markRecordsDeleted('students', removal.ids);
+      // Job 15: same tombstone for staff — a stale upsert must never
+      // re-create a deleted teacher/login (the new collection writers
+      // skip tombstoned ids, same as students).
+      if (removal.field === 'teachers') markRecordsDeleted('teachers', removal.ids);
+      if (removal.field === 'users') markRecordsDeleted('users', removal.ids);
     }
     const ref = doc(db, 'institution', 'main_store');
     const snap = await getDoc(ref);
@@ -1747,6 +1862,14 @@ export async function writeDeleteFieldsToCloud(
         // collection — delete their docs there too, so a trashed student
         // can never be resurrected by the students feed.
         await deleteSplitDocsBestEffort(() => deleteStudentsFromCollection(removal.ids));
+      } else if (removal.field === 'teachers') {
+        // Job 15 (teachers split): teachers also live in the new
+        // collection — delete their docs there too, so a deleted
+        // teacher can never be resurrected by the staff feed.
+        await deleteSplitDocsBestEffort(() => deleteTeachersFromCollection(removal.ids));
+      } else if (removal.field === 'users') {
+        // Job 15 (users split): same for a deleted login account.
+        await deleteSplitDocsBestEffort(() => deleteUsersFromCollection(removal.ids));
       }
     }
     await setDoc(ref, payload, { merge: true });
@@ -1848,6 +1971,16 @@ export async function writeTrashOpToCloud(
         // the one writer allowed to bring them back.
         unmarkRecordsDeleted('students', liveRecords.map((r) => String(r.id)));
         await writeStudentsToCollection(liveRecords as Student[]);
+      } else if (field === 'teachers') {
+        // Job 15: same for a restored teacher — otherwise the restore
+        // would stay invisible until a main_store read. Unmark BEFORE
+        // writing, same as students.
+        unmarkRecordsDeleted('teachers', liveRecords.map((r) => String(r.id)));
+        await writeTeachersToCollection(liveRecords as AcademicTeacher[]);
+      } else if (field === 'users') {
+        // Job 15: same for a restored login account.
+        unmarkRecordsDeleted('users', liveRecords.map((r) => String(r.id)));
+        await writeUsersToCollection(liveRecords as AppUser[]);
       }
     }
     // Phase 2 tripwire (defense in depth — trash ops never shrink a

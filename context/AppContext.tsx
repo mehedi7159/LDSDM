@@ -124,6 +124,11 @@ import {
   promotionHistoryCollectionRef,
   studentsCollectionRef,
   readStudentsFromCollection,
+  teachersCollectionRef,
+  usersCollectionRef,
+  readTeachersFromCollection,
+  readUsersFromCollection,
+  stripStaffPassword,
   trashCollectionRef,
   settingsDocRef,
   readSettingsFromCollection,
@@ -1987,6 +1992,27 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // sync never starts on half-loaded students state. Login verdict
   // and manual force-push do NOT wait on it.
   const hasLoadedStudentsCollectionRef = useRef(false);
+  // Job 15 (teachers + users split): same shape as Job 12, two fields
+  // together — once BOTH collections have delivered docs covering
+  // every confirmed main_store record they become the read source;
+  // main_store stays the fallback until then. Users-cleaning needs
+  // the teachers list, so the two feeds take over together.
+  const staffFromCollectionRef = useRef(false);
+  // Job 15: guards the one-time staff backfill against concurrent feed events.
+  const staffBackfillInFlightRef = useRef(false);
+  // Job 15: ids already copied into the new collections by a backfill,
+  // so repeat snapshots don't rewrite them (field-prefixed — a teacher
+  // and a user could share an id).
+  const backfilledStaffIdsRef = useRef<Set<string>>(new Set());
+  // Job 15: the last docs the staff feeds delivered — the straggler
+  // check compares main_store records against these sets.
+  const lastCollectionTeachersRef = useRef<AcademicTeacher[]>([]);
+  const lastCollectionUsersRef = useRef<AppUser[]>([]);
+  // Job 15: true once the staff feeds have delivered their first
+  // snapshots (docs, empty, or error) — auto-sync waits for this, so
+  // sync never starts on half-loaded staff state. Login verdict and
+  // manual force-push do NOT wait on it.
+  const hasLoadedStaffCollectionRef = useRef(false);
 
   // Job 13 (trash split): same shape as Job 1, one field — once the
   // trash collection feed has delivered docs matching the confirmed
@@ -2501,6 +2527,39 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       console.warn('Students backfill notice:', err?.message || err);
     } finally {
       studentsBackfillInFlightRef.current = false;
+    }
+  };
+
+  // Job 15 one-time backfill: copy confirmed main_store teachers +
+  // users into their new collections. Source is the CONFIRMED
+  // main_store list (lastConfirmedRef) — never local state, which may
+  // still hold an entry deleted on another device. Passwords are
+  // stripped before copying (main_store staff records are
+  // password-free since step 1; the strip is belt-and-braces).
+  // Idempotent by id, so repeat runs write the same docs; a failure
+  // only logs — the next snapshot retries, and dual-write keeps
+  // main_store correct.
+  const backfillStaffOnce = async (source?: { teachers?: AcademicTeacher[]; users?: AppUser[] }) => {
+    if (staffBackfillInFlightRef.current) return;
+    const teachersList = source?.teachers || lastConfirmedRef.current['teachers'] || [];
+    const usersList = source?.users || lastConfirmedRef.current['users'] || [];
+    const pendingTeachers = (teachersList || []).filter((r) => r && r.id && !backfilledStaffIdsRef.current.has(`teachers:${String(r.id)}`));
+    const pendingUsers = (usersList || []).filter((r) => r && r.id && !backfilledStaffIdsRef.current.has(`users:${String(r.id)}`));
+    if (pendingTeachers.length === 0 && pendingUsers.length === 0) return;
+    staffBackfillInFlightRef.current = true;
+    try {
+      if (pendingTeachers.length > 0) {
+        await migrateFieldToCollection('teachers', pendingTeachers.map(stripStaffPassword));
+        pendingTeachers.forEach((r) => backfilledStaffIdsRef.current.add(`teachers:${String(r.id)}`));
+      }
+      if (pendingUsers.length > 0) {
+        await migrateFieldToCollection('users', pendingUsers.map(stripStaffPassword));
+        pendingUsers.forEach((r) => backfilledStaffIdsRef.current.add(`users:${String(r.id)}`));
+      }
+    } catch (err: any) {
+      console.warn('Staff backfill notice:', err?.message || err);
+    } finally {
+      staffBackfillInFlightRef.current = false;
     }
   };
 
@@ -3111,7 +3170,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // settings/main doc feed.
   // opts.fromAttendanceCollection marks data that came from a Job 9
   // attendance collection feed.
-  const applyRemoteData = (data: any, opts?: { fromNoticesCollection?: boolean; fromScheduleCollection?: ScheduleSplitField; fromClassesCollection?: boolean; fromAcademicCollection?: boolean; fromFeesCollection?: boolean; fromRemarksCollection?: boolean; fromPromotionHistoryCollection?: boolean; fromStaffLeavesCollection?: boolean; fromTransactionsCollection?: boolean; fromMarksCollection?: boolean; fromStudentsCollection?: boolean; fromTrashCollection?: boolean; fromSettingsCollection?: boolean; fromAttendanceCollection?: boolean }) => {
+  const applyRemoteData = (data: any, opts?: { fromNoticesCollection?: boolean; fromScheduleCollection?: ScheduleSplitField; fromClassesCollection?: boolean; fromAcademicCollection?: boolean; fromFeesCollection?: boolean; fromRemarksCollection?: boolean; fromPromotionHistoryCollection?: boolean; fromStaffLeavesCollection?: boolean; fromTransactionsCollection?: boolean; fromMarksCollection?: boolean; fromStudentsCollection?: boolean; fromStaffCollection?: boolean; fromTrashCollection?: boolean; fromSettingsCollection?: boolean; fromAttendanceCollection?: boolean }) => {
     if (!data) return;
     hasLoadedRemoteRef.current = true;
     isRemoteUpdateRef.current = true;
@@ -3311,11 +3370,29 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       }
     }
     if (data.teachers && Array.isArray(data.teachers)) {
-      const cleanTeachers = data.teachers.filter(t => !trashedIds.has(String(t.id)));
-      setTeachers(cleanTeachers);
-      lastConfirmedRef.current['teachers'] = cleanTeachers;
-      snapshotApplied['teachers'] = cleanTeachers;
-      try { localStorage.setItem('teachers', JSON.stringify(cleanTeachers)); } catch {}
+      // Job 15: main_store teachers apply only while the staff feeds
+      // have not taken over as the source. The staff feeds' own
+      // snapshots always apply (their handler decides when an empty
+      // snapshot is real — see startStaffFeed).
+      if (opts?.fromStaffCollection || !staffFromCollectionRef.current) {
+        const cleanTeachers = data.teachers.filter(t => !trashedIds.has(String(t.id)));
+        setTeachers(cleanTeachers);
+        lastConfirmedRef.current['teachers'] = cleanTeachers;
+        snapshotApplied['teachers'] = cleanTeachers;
+        try { localStorage.setItem('teachers', JSON.stringify(cleanTeachers)); } catch {}
+        // Job 15: main_store is known now — copy any not-yet-backfilled
+        // staff into the new collections (the feed handler's empty
+        // snapshot may have fired before main_store loaded).
+        if (!opts?.fromStaffCollection) void backfillStaffOnce();
+      } else {
+        // Job 15: the collections are the source, but main_store may
+        // hold stragglers (written by a stale pre-split tab, which
+        // only writes main_store). Copy them into the collections; the
+        // feeds then deliver them. Nothing is lost, nothing is wiped.
+        const colIds = new Set((lastCollectionTeachersRef.current || []).map((t) => String(t.id)));
+        const stragglers = data.teachers.filter((t) => t && t.id && !trashedIds.has(String(t.id)) && !colIds.has(String(t.id)));
+        if (stragglers.length > 0) void backfillStaffOnce({ teachers: stragglers });
+      }
     }
     if (data.staffLeaves && Array.isArray(data.staffLeaves)) {
       applyLeavesFieldFromRemote(data.staffLeaves, opts, snapshotApplied);
@@ -3362,6 +3439,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       applyAcademicFieldFromRemote('examSubjectAssignments', data.examSubjectAssignments, opts, snapshotApplied);
     }
     if (data.users && Array.isArray(data.users)) {
+      // Job 15: main_store users apply only while the staff feeds have
+      // not taken over as the source — same guard as teachers above.
+      // The role heal below reads data.teachers, so the two branches
+      // must always see the same source (the staff feed passes both
+      // together; main_store snapshots carry both too).
+      if (opts?.fromStaffCollection || !staffFromCollectionRef.current) {
       const cleanUsers = data.users
         .filter(u => !trashedIds.has(String(u.id)))
         .filter(u =>
@@ -3416,6 +3499,14 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       lastConfirmedRef.current['users'] = healedUsers;
       snapshotApplied['users'] = healedUsers;
       try { localStorage.setItem('madrasha_app_users', JSON.stringify(healedUsers)); } catch {}
+      } else {
+        // Job 15: the collections are the source, but main_store may
+        // hold stragglers (written by a stale pre-split tab). Copy
+        // them into the collections; the feeds then deliver them.
+        const colIds = new Set((lastCollectionUsersRef.current || []).map((u) => String(u.id)));
+        const stragglers = data.users.filter((u) => u && u.id && !trashedIds.has(String(u.id)) && !colIds.has(String(u.id)));
+        if (stragglers.length > 0) void backfillStaffOnce({ users: stragglers });
+      }
     }
     if (data.notices && Array.isArray(data.notices)) {
       // Job 1: main_store notices apply only while the collection feed
@@ -3543,6 +3634,8 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     let transactionsUnsubscribe: (() => void) | null = null;
     let marksUnsubscribe: (() => void) | null = null;
     let studentsUnsubscribe: (() => void) | null = null;
+    let staffTeachersUnsubscribe: (() => void) | null = null;
+    let staffUsersUnsubscribe: (() => void) | null = null;
 
     let trashUnsubscribe: (() => void) | null = null;
 
@@ -3575,6 +3668,17 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       if (studentsUnsubscribe) {
         try { studentsUnsubscribe(); } catch {}
         studentsUnsubscribe = null;
+      }
+    };
+
+    const stopStaffFeed = () => {
+      if (staffTeachersUnsubscribe) {
+        try { staffTeachersUnsubscribe(); } catch {}
+        staffTeachersUnsubscribe = null;
+      }
+      if (staffUsersUnsubscribe) {
+        try { staffUsersUnsubscribe(); } catch {}
+        staffUsersUnsubscribe = null;
       }
     };
 
@@ -3662,6 +3766,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       stopTransactionsFeed();
       stopMarksFeed();
       stopStudentsFeed();
+      stopStaffFeed();
 
       stopTrashFeed();
 
@@ -4308,6 +4413,90 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       );
     };
 
+    // Job 15 read-switch: the teachers + users collection feeds. Same
+    // shape as Job 12's students feed, but the two collections take
+    // over TOGETHER — users-cleaning needs the teachers list, so one
+    // collection alone must never become the source. Takeover only
+    // when BOTH hold every confirmed main_store record; an empty
+    // snapshot before that means the backfill has not run yet, so
+    // main_store stays in place (fallback) and the backfill runs. An
+    // empty snapshot AFTER takeover applies for real (every teacher /
+    // login deleted). A feed error only settles the auto-sync guard;
+    // main_store keeps showing.
+    const markStaffFeedSettled = () => {
+      hasLoadedStaffCollectionRef.current = true;
+    };
+
+    const startStaffFeed = () => {
+      if (cancelled) return;
+      stopStaffFeed();
+      let teachersDocs: AcademicTeacher[] | null = null;
+      let usersDocs: AppUser[] | null = null;
+      const maybeTakeover = () => {
+        if (teachersDocs === null || usersDocs === null) return;
+        lastCollectionTeachersRef.current = teachersDocs;
+        lastCollectionUsersRef.current = usersDocs;
+        markStaffFeedSettled();
+        if (staffFromCollectionRef.current) {
+          // AFTER takeover every snapshot applies — a record added on
+          // another device appears without a reload, and a record
+          // deleted there disappears too.
+          applyRemoteData({ teachers: teachersDocs, users: usersDocs }, { fromStaffCollection: true });
+        } else {
+          // Take over only when BOTH collections hold every record
+          // the confirmed main_store lists know — a partial
+          // collection (backfill still running) must not hide the
+          // rest. Queued local staff survive via preserveQueuedPayloads,
+          // so the check uses the confirmed lists, not local state.
+          const knownTeacherIds = new Set(((lastConfirmedRef.current['teachers'] || []) as AcademicTeacher[]).map((t) => String(t.id)));
+          const knownUserIds = new Set(((lastConfirmedRef.current['users'] || []) as AppUser[]).map((u) => String(u.id)));
+          const colTeacherIds = new Set(teachersDocs.map((d) => String(d.id)));
+          const colUserIds = new Set(usersDocs.map((d) => String(d.id)));
+          const complete = [...knownTeacherIds].every((id) => colTeacherIds.has(id)) && [...knownUserIds].every((id) => colUserIds.has(id));
+          if (complete) {
+            staffFromCollectionRef.current = true;
+            applyRemoteData({ teachers: teachersDocs, users: usersDocs }, { fromStaffCollection: true });
+          } else {
+            void backfillStaffOnce();
+          }
+        }
+      };
+      staffTeachersUnsubscribe = onSnapshot(
+        teachersCollectionRef(),
+        (snapshot) => {
+          if (cancelled) return;
+          teachersDocs = snapshot.docs.map((d) => {
+            const data = d.data() as AcademicTeacher;
+            return { ...data, id: (data as any).id || d.id };
+          });
+          maybeTakeover();
+        },
+        (error) => {
+          if (cancelled) return;
+          console.warn('Teachers collection snapshot listener notice:', error?.message || error);
+          // Fallback stays in place: main_store teachers keep showing.
+          markStaffFeedSettled();
+        }
+      );
+      staffUsersUnsubscribe = onSnapshot(
+        usersCollectionRef(),
+        (snapshot) => {
+          if (cancelled) return;
+          usersDocs = snapshot.docs.map((d) => {
+            const data = d.data() as AppUser;
+            return { ...data, id: (data as any).id || d.id };
+          });
+          maybeTakeover();
+        },
+        (error) => {
+          if (cancelled) return;
+          console.warn('Users collection snapshot listener notice:', error?.message || error);
+          // Fallback stays in place: main_store users keep showing.
+          markStaffFeedSettled();
+        }
+      );
+    };
+
     // Job 13 read-switch: the trash collection feed. Same shape as
     // Job 1's notices feed, with one stricter rule — takeover needs an
     // EXACT match with the confirmed main_store list (see
@@ -4528,6 +4717,8 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       startMarksFeed();
       // Job 12: same for the students collection.
       startStudentsFeed();
+      // Job 15: same for the teachers + users collections (together).
+      startStaffFeed();
 
       // Job 13: same for the trash collection.
       startTrashFeed();
@@ -4789,6 +4980,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // saves bypass this (confirmStudentsCloudSync writes directly),
     // and queued payloads preserve anything edited meanwhile.
     if (!hasLoadedStudentsCollectionRef.current) return;
+    // Job 15: never auto-sync until the staff collections have
+    // delivered their first snapshots (or errored) — otherwise sync
+    // could start on half-loaded staff state. Explicit staff saves
+    // bypass this (confirmStaffCloudSync writes directly), and queued
+    // payloads preserve anything edited meanwhile.
+    if (!hasLoadedStaffCollectionRef.current) return;
 
     // Job 13: never auto-sync until the trash collection has
     // delivered its first snapshot (or errored) — otherwise sync
@@ -5559,10 +5756,26 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
           if (!locallyBacked) {
             let cloudBacked: boolean | null = null;
             try {
-              const snap = await getDoc(doc(db, 'institution', 'main_store'));
-              const data = snap.data() as any;
-              const cloudUsers: any[] = Array.isArray(data?.users) ? data.users : [];
-              const cloudTeachers: any[] = Array.isArray(data?.teachers) ? data.teachers : [];
+              // Job 15: the gate reads the new collections first; when
+              // they are both empty (backfill not run yet) it falls
+              // back to main_store, so nobody is locked out mid-split.
+              // A failed collection read also falls back, never fails
+              // closed — the post-hydration gate (C) still denies once
+              // cloud truth arrives.
+              let cloudUsers: any[] = [];
+              let cloudTeachers: any[] = [];
+              try {
+                cloudTeachers = await readTeachersFromCollection();
+                cloudUsers = await readUsersFromCollection();
+              } catch (colErr) {
+                console.warn('Login gate collection check notice:', (colErr as any)?.message || colErr);
+              }
+              if (cloudTeachers.length === 0 && cloudUsers.length === 0) {
+                const snap = await getDoc(doc(db, 'institution', 'main_store'));
+                const data = snap.data() as any;
+                cloudUsers = Array.isArray(data?.users) ? data.users : [];
+                cloudTeachers = Array.isArray(data?.teachers) ? data.teachers : [];
+              }
               cloudBacked =
                 cloudUsers.some(u => u.id === gateUid || (u.email && String(u.email).toLowerCase() === gateEmail)) ||
                 cloudTeachers.some(t => t.email && String(t.email).toLowerCase() === gateEmail) ||
