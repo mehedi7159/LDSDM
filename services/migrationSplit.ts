@@ -36,7 +36,7 @@
  */
 import { doc, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
-import { noticesCollectionRef, scheduleCollectionRef, classesCollectionRef, academicCollectionRef, feesCollectionRef, remarksCollectionRef, promotionHistoryCollectionRef, staffLeavesCollectionRef, transactionsCollectionRef, marksCollectionRef, studentsCollectionRef, trashCollectionRef, writeSettingsToCollection, attendanceCollectionRef, stripUndefinedRecord, type ScheduleSplitField, type ClassesSplitField, type AcademicSplitField, type FeesSplitField, type AttendanceSplitField } from './cloudConfirm';
+import { noticesCollectionRef, scheduleCollectionRef, classesCollectionRef, academicCollectionRef, feesCollectionRef, remarksCollectionRef, promotionHistoryCollectionRef, staffLeavesCollectionRef, transactionsCollectionRef, marksCollectionRef, studentsCollectionRef, teachersCollectionRef, usersCollectionRef, trashCollectionRef, writeSettingsToCollection, attendanceCollectionRef, stripUndefinedRecord, type ScheduleSplitField, type ClassesSplitField, type AcademicSplitField, type FeesSplitField, type AttendanceSplitField } from './cloudConfirm';
 import { assertUpsertRecords } from './mainStoreWrite';
 import { fieldKeyFn } from './payloadQueue';
 import type { NoticeItem, RemarkRecord } from '../types';
@@ -160,9 +160,13 @@ export function remarksBackfillPlan(records: RemarkRecord[]): { docs: RemarkReco
  * copy, only the collection and the doc-id rule differ — attendance
  * docs are keyed by attendanceRecordKey (the record id, or the
  * derived date_id form when a record carries no id). Returns counts.
+ * Job 15 extends it to 'teachers' + 'users': same idempotent batch
+ * copy, only the collection differs. Callers strip staff passwords
+ * before calling (the backfill source is main_store, already
+ * password-free since step 1 — the strip is belt-and-braces).
  * Throws on Firestore failure so the caller can retry.
  */
-export async function migrateFieldToCollection(field: ScheduleSplitField | ClassesSplitField | AcademicSplitField | FeesSplitField | AttendanceSplitField | 'remarks' | 'promotionHistory' | 'staffLeaves' | 'transactions' | 'marks' | 'students' | 'trashBin', records: any[]): Promise<{ written: number; skipped: number }> {
+export async function migrateFieldToCollection(field: ScheduleSplitField | ClassesSplitField | AcademicSplitField | FeesSplitField | AttendanceSplitField | 'remarks' | 'promotionHistory' | 'staffLeaves' | 'transactions' | 'marks' | 'students' | 'trashBin' | 'teachers' | 'users', records: any[]): Promise<{ written: number; skipped: number }> {
   const isFeesField = field === 'feeTypes' || field === 'feeStructures';
   const isAttendance = field === 'dailyStudentAttendance' || field === 'dailyStaffAttendance';
   const { docs, skipped } = isAttendance ? attendanceBackfillPlan(records, field) : field === 'remarks' ? remarksBackfillPlan(records) : isFeesField ? feesBackfillPlan(field as FeesSplitField, records) : scheduleBackfillPlan(records);
@@ -177,6 +181,8 @@ export async function migrateFieldToCollection(field: ScheduleSplitField | Class
     : field === 'trashBin' ? trashCollectionRef()
     : field === 'students' ? studentsCollectionRef()
     : field === 'marks' ? marksCollectionRef()
+    : field === 'teachers' ? teachersCollectionRef()
+    : field === 'users' ? usersCollectionRef()
     : field === 'staffLeaves' ? staffLeavesCollectionRef()
     : field === 'transactions' ? transactionsCollectionRef()
     : field === 'promotionHistory' ? promotionHistoryCollectionRef()
