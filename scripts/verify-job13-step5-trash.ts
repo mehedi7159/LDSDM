@@ -167,7 +167,15 @@ check('feed gate still compares the collection against the confirmed main_store 
   const at = src.indexOf('const startTrashFeed');
   assert.ok(at > -1, 'startTrashFeed must exist');
   const body = src.slice(at, src.indexOf('\n    };', at) + 6);
-  assert.ok(body.includes("trashCollectionComplete(lastConfirmedRef.current['trashBin'] || [], docs)"), 'gate must compare against the confirmed main_store list');
+  // Batch F (30 Nov 2026): the exact-match gate is superseded by the
+  // superset takeover with an orphan filter (trashCollectionTakeoverList)
+  // — the old gate could never heal a main_store entry lost by two
+  // concurrent deletes (MDR-T013). The gate still compares against the
+  // confirmed main_store list, and orphans (restored records) still
+  // refuse to show as trashed.
+  assert.ok(body.includes('trashCollectionTakeoverList('), 'gate must use the superset takeover');
+  assert.ok(body.includes("lastConfirmedRef.current['trashBin']"), 'gate must compare against the confirmed main_store list');
+  assert.ok(!body.includes("trashCollectionComplete(lastConfirmedRef.current['trashBin']"), 'old exact-match gate call must be gone from the feed');
   assert.ok(body.includes('applyRemoteData({ trashBin: known })'), 'relinquish must re-apply the confirmed main_store list');
 });
 

@@ -1539,7 +1539,11 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                   filteredDueList.map(item => {
                     const s = item.student;
                     // Shared total: a student owing only old months still has dues.
-                    const hasDue = item.totalDue > 0;
+                    // Batch F (30 Nov 2026): "has due" also covers this month's
+                    // fee — aged-only ৳0 read as "Paid ✅" while the behavior
+                    // badge said Chronic (never paid + owes this month).
+                    const hasDue = item.totalDue > 0 || item.dueThisMonth > 0;
+                    const dueShown = item.totalDue > 0 ? item.totalDue : item.dueThisMonth;
                     // Finished months only — the current month is not dues yet.
                     const dueMonthCount = item.agedMonths;
                     const hist = dueHistoryById.get(s.id);
@@ -1575,10 +1579,12 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                           {hasDue ? (
                             <span className="inline-block text-right">
                               <span className="text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 rounded border border-rose-200 dark:border-rose-800">
-                                ৳{isBn ? formatBanglaNumber(item.totalDue) : item.totalDue.toLocaleString()}
+                                ৳{isBn ? formatBanglaNumber(dueShown) : dueShown.toLocaleString()}
                               </span>
                               <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                                {isBn ? `${formatBanglaNumber(dueMonthCount)} মাসের বকেয়া` : `${dueMonthCount}-month due`}
+                                {item.totalDue > 0
+                                  ? (isBn ? `${formatBanglaNumber(dueMonthCount)} মাসের বকেয়া` : `${dueMonthCount}-month due`)
+                                  : (isBn ? 'এই মাসের বকেয়া' : "This month's due")}
                               </span>
                             </span>
                           ) : (

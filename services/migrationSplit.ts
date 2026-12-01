@@ -271,6 +271,51 @@ export function trashCollectionComplete(confirmedTrash: any[], collectionDocs: a
 }
 
 /**
+ * Batch F (30 Nov 2026) — trash takeover with an orphan filter.
+ * The Job 13 exact-match gate above refuses takeover whenever the
+ * collection holds an extra doc — right for an orphan (a principal's
+ * restore whose collection deleteDoc failed with permission-denied),
+ * but it NEVER heals a main_store entry lost by two concurrent
+ * deletes (MDR-T013, 30 Nov audit: the collection holds the entries,
+ * main_store does not). Take over when every confirmed main_store id
+ * is present in the collection, and show an extra collection doc only
+ * when its record is NOT in the matching active list (genuinely
+ * trashed). An extra whose record IS active is an orphan and stays
+ * hidden; an extra whose type cannot be mapped to an active list, or
+ * which has no record id, is unverifiable and also stays hidden.
+ * Returns the list to show, or null when takeover is unsafe (a
+ * confirmed id is missing — backfill pending — or the confirmed list
+ * is empty, so there is no baseline to judge the extras against).
+ */
+export function trashCollectionTakeoverList(
+  confirmedTrash: any[],
+  collectionDocs: any[],
+  activeIdsByType: Record<string, Set<string>>
+): any[] | null {
+  const idOf = (r: any) => (r && r.id ? String(r.id) : '');
+  const confirmed = (confirmedTrash || []).filter((r) => idOf(r));
+  const docs = (collectionDocs || []).filter((r) => idOf(r));
+  if (confirmed.length === 0) return null;
+  const colIds = new Set(docs.map(idOf));
+  for (const c of confirmed) if (!colIds.has(idOf(c))) return null;
+  const known = new Set(confirmed.map(idOf));
+  const list: any[] = [];
+  for (const d of docs) {
+    if (known.has(idOf(d))) {
+      list.push(d);
+      continue;
+    }
+    // Extra doc: include only a genuinely-trashed record.
+    const recordId = d && d.data && d.data.id != null ? String(d.data.id) : '';
+    const active =
+      recordId && d && typeof d.type === 'string' ? activeIdsByType[d.type] : undefined;
+    if (active && !active.has(recordId)) list.push(d);
+    // Orphan (record active again) or unverifiable: leave it out.
+  }
+  return list;
+}
+
+/**
  * Job 14 — pure plan step for the settings doc: which fields a
  * backfill would write into settings/main. Only fields actually
  * present in main_store are copied, as-is — a missing

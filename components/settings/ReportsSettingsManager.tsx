@@ -104,6 +104,10 @@ export const ReportsSettingsManager: React.FC<ReportsSettingsManagerProps> = ({
     students, teachers, classes, subjects, exams, marks, transactions, trashBin, notices, users,
   ];
   const [activeTab, setActiveTab] = useState<ReportsSettingsSubTab>(initialSubTab);
+  // 30 Nov 2026 (audit fix): bumped by the header "নতুন নোটিশ" button
+  // so NoticeBoard opens its composer (the button used to only switch
+  // the tab, which is a no-op while already on the Notice page).
+  const [noticeComposeSignal, setNoticeComposeSignal] = useState(0);
 
   // Sync internal state when external initialSubTab changes
   useEffect(() => {
@@ -486,7 +490,7 @@ export const ReportsSettingsManager: React.FC<ReportsSettingsManagerProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveTab('notices')}
+          onClick={() => { setActiveTab('notices'); setNoticeComposeSignal((s) => s + 1); }}
           className="px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-2 transition-all border border-slate-200 dark:border-slate-700 cursor-pointer active:scale-95"
         >
           <Megaphone size={14} className="text-amber-600 dark:text-amber-400" />
@@ -541,7 +545,7 @@ export const ReportsSettingsManager: React.FC<ReportsSettingsManagerProps> = ({
       {activeTab === 'notices' && (
         <ServerDataGate dataNameBn="নোটিশ তথ্য" dataNameEn="Notice data">
         <div className="space-y-6">
-          <NoticeBoard onBack={() => setActiveTab('admin_reports')} />
+          <NoticeBoard onBack={() => setActiveTab('admin_reports')} composeSignal={noticeComposeSignal} />
         </div>
         </ServerDataGate>
       )}

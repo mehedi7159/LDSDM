@@ -1716,6 +1716,33 @@ async function deleteSplitDocsBestEffort(run: () => Promise<void>): Promise<void
 }
 
 /**
+ * Batch F (30 Nov 2026): one shared promise chain for the main_store
+ * trashBin read-modify-write in the delete + trash-op writers. Two
+ * concurrent deletes raced (getDoc → merge → setDoc, last-write-wins)
+ * and lost one write's trash entries (MDR-T013, 30 Nov audit). The
+ * collection legs are race-free (setDoc merge / deleteDoc by id), so
+ * only the trash writers serialize — each re-reads main_store fresh
+ * and sees the other's entries. A failing write still releases the
+ * chain for the next caller, and each caller still sees its own error.
+ */
+export function createWriteChain(): (run: () => Promise<any>) => Promise<any> {
+  let chain: Promise<void> = Promise.resolve();
+  return (run) => {
+    const task = chain.then(run, run);
+    chain = task.then(
+      () => undefined,
+      () => undefined
+    );
+    return task;
+  };
+}
+
+const mainStoreTrashWriteChain = createWriteChain();
+function serializeMainStoreTrashWrite<T>(run: () => Promise<T>): Promise<T> {
+  return mainStoreTrashWriteChain(run) as Promise<T>;
+}
+
+/**
  * Phase 1 DELETE writer (upsert/delete split): removes EXACTLY the
  * named ids from their fields AND appends the given trash entries in
  * the SAME write, failing closed if the write itself fails. An id
@@ -1868,7 +1895,7 @@ export async function writeDeleteFieldsToCloud(
     }
     await setDoc(ref, payload, { merge: true });
   };
-  await withTimeout(write(), CONFIRM_TIMEOUT_MS, 'delete cloud confirm');
+  await serializeMainStoreTrashWrite(() => withTimeout(write(), CONFIRM_TIMEOUT_MS, 'delete cloud confirm'));
 }
 
 /**
@@ -2007,7 +2034,7 @@ export async function writeTrashOpToCloud(
     }
     await setDoc(ref, payload, { merge: true });
   };
-  await withTimeout(write(), CONFIRM_TIMEOUT_MS, 'trash op cloud confirm');
+  await serializeMainStoreTrashWrite(() => withTimeout(write(), CONFIRM_TIMEOUT_MS, 'trash op cloud confirm'));
 }
 
 /** Runs a caller-supplied write and maps its outcome (deleteTeacher template).

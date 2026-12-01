@@ -806,9 +806,11 @@ export const NoticeBoardAlertBanner: React.FC<NoticeBoardAlertBannerProps> = ({
 // =========================================================================
 interface NoticeBoardProps {
   onBack?: () => void;
+  /** Bumped by the page header's "নতুন নোটিশ" button: opens the composer. */
+  composeSignal?: number;
 }
 
-export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack }) => {
+export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal }) => {
   const { 
     notices = [], 
     addNotice, 
@@ -918,6 +920,13 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack }) => {
     }
     setIsComposeModalOpen(true);
   };
+
+  // 30 Nov 2026 (audit fix): the page header's "নতুন নোটিশ" button
+  // bumps composeSignal — open the composer for it. Signal 0 is the
+  // initial value and never opens anything on mount.
+  useEffect(() => {
+    if (composeSignal && composeSignal > 0) openCompose();
+  }, [composeSignal]);
 
   const handleSaveNotice = (e: React.FormEvent) => {
     e.preventDefault();

@@ -569,9 +569,19 @@ export function mergeQueuedIntoList<T extends Record<string, any>>(
  * must never decide whether two records are equal.
  */
 export function stableStringify(value: unknown): string {
+  // JSON-consistent (30 Nov 2026, teacher badge): undefined-valued
+  // object keys are SKIPPED (JSON.stringify drops them) and undefined
+  // array elements render as null. The queue is stored in localStorage
+  // (JSON), so a queued record has no undefined keys — comparing it
+  // against an in-memory record that still carries them must treat
+  // the two as equal, or the content-aware clear never drops the
+  // queued record and the amber badge never clears on its own.
+  if (value === undefined) return 'null';
   if (value === null || typeof value !== 'object') return JSON.stringify(value) as string;
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-  const keys = Object.keys(value as Record<string, unknown>).sort();
+  const keys = Object.keys(value as Record<string, unknown>)
+    .filter((k) => (value as Record<string, unknown>)[k] !== undefined)
+    .sort();
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`).join(',')}}`;
 }
 

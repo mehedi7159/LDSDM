@@ -361,13 +361,20 @@ check('genuinely empty collection (was non-empty) still applies as empty', () =>
   assert.ok(body.includes('applyRemoteData({ trashBin: [] }'), 'genuinely empty must clear the list');
 });
 
-check('feed takes over ONLY on exact match with the confirmed main_store list (orphans refuse)', () => {
+// Batch F (30 Nov 2026): the exact-match gate is superseded by the
+// superset takeover with an orphan filter — the old gate could never
+// heal a main_store entry lost by two concurrent deletes (MDR-T013,
+// 30 Nov audit). The orphan protection stays: an extra collection doc
+// whose record is active again is filtered out of the takeover list,
+// so a restored record never shows as trashed.
+check('feed takes over on superset with an orphan filter (restored records stay hidden)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const startTrashFeed');
   const body = src.slice(at, src.indexOf('\n    };', at) + 6);
-  assert.ok(body.includes('trashCollectionComplete'), 'feed must use the exact-match gate');
+  assert.ok(body.includes('trashCollectionTakeoverList('), 'feed must use the superset takeover');
   assert.ok(body.includes("lastConfirmedRef.current['trashBin']"), 'gate must compare against the confirmed main_store list');
-  assert.ok(!body.includes('.every((id) => colIds.has(id))'), 'feed must NOT use the subset gate (it would take over with an orphan still hiding a restored record)');
+  assert.ok(!body.includes("trashCollectionComplete(lastConfirmedRef.current['trashBin']"), 'feed must NOT use the old exact-match gate call');
+  assert.ok(body.includes("lastConfirmedRef.current['students']") && body.includes("lastConfirmedRef.current['teachers']") && body.includes("lastConfirmedRef.current['users']"), 'orphan filter must check the active student/teacher/user lists');
 });
 
 check('an incomplete snapshot relinquishes takeover so main_store applies again', () => {
@@ -384,8 +391,10 @@ check('EVERY non-empty snapshot applies once the collection is complete (Job 7/J
   const body = src.slice(at, src.indexOf('\n    };', at) + 6);
   // The apply call sits inside the docs.length > 0 branch with no
   // "only at takeover" condition — a record trashed later on another
-  // device appears without a reload.
-  assert.ok(body.includes('applyRemoteData({ trashBin: docs }, { fromTrashCollection: true })'), 'every complete non-empty snapshot must apply');
+  // device appears without a reload. (Batch F: the applied list is the
+  // takeover list — the collection filtered by the orphan check — not
+  // the raw docs.)
+  assert.ok(body.includes('applyRemoteData({ trashBin: takeoverList }, { fromTrashCollection: true })'), 'every complete non-empty snapshot must apply');
   assert.ok(!body.includes('if (!trashFromCollectionRef.current)'), 'the snapshot handler must not apply only before takeover');
 });
 

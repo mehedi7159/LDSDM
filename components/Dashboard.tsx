@@ -1128,7 +1128,7 @@ export const Dashboard = () => {
             detail={language === 'bn'
               ? `মোট বকেয়া ৳${toBanglaDigits(actionData.duesSummary.totalDue.toLocaleString(), language)}`
               : `Total due ৳${actionData.duesSummary.totalDue.toLocaleString()}`}
-            count={actionData.dueProfiles.length}
+            count={actionData.duesSummary.dueStudentsCount}
             language={language}
             onClick={() => setActiveTab('finance')}
           />
