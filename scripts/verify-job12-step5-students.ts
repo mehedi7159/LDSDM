@@ -185,13 +185,14 @@ check('students feed, takeover gate and backfill are unchanged', () => {
   assert.ok(src.includes("applyRemoteData({ students: docs }, { fromStudentsCollection: true })"), 'feed must still apply collection snapshots');
 });
 
-check('portal rebuild still prefers the collection, main_store as fallback', () => {
+check('portal rebuild reads the collection only; fallback is the last built portal doc (Job 16 freeze)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const rebuildPublicPortalFromCloud = async () => {');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
   assert.ok(body.includes('readStudentsFromCollection'), 'portal rebuild must read the new collection');
-  assert.ok(body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild still reads main_store as the fallback');
+  assert.ok(!body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild must NOT read main_store anymore (Job 16 freeze)');
+  assert.ok(body.includes("getDoc(doc(db, 'institution', 'public_portal'))"), 'on a collection read failure the portal rebuild falls back to the current public_portal doc');
 });
 
 console.log('--- Frozen copy is kept, never deleted ---');

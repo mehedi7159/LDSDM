@@ -147,13 +147,14 @@ check('marks feed, takeover gate and backfill are unchanged', () => {
   assert.ok(src.includes("applyRemoteData({ marks: docs }"), 'feed must still apply collection snapshots');
 });
 
-check('portal rebuild still prefers the collection, main_store as fallback', () => {
+check('portal rebuild reads marks from the collection directly (Job 16 freeze)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const rebuildPublicPortalFromCloud = async () => {');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
   assert.ok(body.includes('readMarksFromCollection'), 'portal rebuild must read the new collection');
-  assert.ok(body.includes('colMarks.length ==='), 'portal rebuild must require exact coverage before switching source');
+  assert.ok(!body.includes('colMarks.length ==='), 'portal rebuild must NOT require exact coverage anymore (the collection is the source)');
+  assert.ok(!body.includes('mainMarkIds'), 'portal rebuild must NOT read main_store marks at all');
 });
 
 check('marks entry two-level control is unchanged (global switch + per-exam toggle, default open)', () => {

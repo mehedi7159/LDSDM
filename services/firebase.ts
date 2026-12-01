@@ -9,6 +9,15 @@ import {
 } from 'firebase/firestore';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import firebaseConfig from '../firebase-applet-config.json';
+// Job 16 (30 Nov 2026): testConnection probes the settings doc now
+// (main_store is frozen). The constant comes from dataAdapter —
+// dataAdapter uses db/auth only inside functions, so this import
+// cannot break module init. NOTE: the plan's shorthand "settings/main"
+// is NOT a top-level path — firestore.rules denies every top-level
+// doc outside /institution/* (catch-all `if false`), so a literal
+// doc(db, 'settings', 'main') probe would fail even when online.
+// The real settings doc is institutions/{id}/settings/main.
+import { CANONICAL_PRIMARY_INSTITUTION_ID } from './dataAdapter';
 
 // Initialize Firebase App
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
@@ -69,7 +78,7 @@ export const clearCachedGoogleAccessToken = () => {
 export async function testConnection() {
   try {
     if (auth.currentUser) {
-      await getDoc(doc(db, 'institution', 'main_store'));
+      await getDoc(doc(db, 'institutions', CANONICAL_PRIMARY_INSTITUTION_ID, 'settings', 'main'));
     }
   } catch (error) {
     console.warn('Firebase client operating offline or connecting in background:', error);

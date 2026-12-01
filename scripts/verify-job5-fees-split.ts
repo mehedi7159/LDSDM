@@ -328,7 +328,7 @@ check('the two fee fields switch TOGETHER via one joint takeover flag', () => {
   const at = src.indexOf('const tryFeesTakeover');
   assert.ok(at > -1, 'tryFeesTakeover must be defined');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
-  assert.ok(body.includes('hasLoadedMainStoreRef'), 'takeover must wait until main_store has loaded (no vacuous takeover)');
+  assert.ok(!body.includes('hasLoadedMainStoreRef'), 'takeover must NOT wait for main_store anymore (Job 16 freeze — the settled + key-coverage checks are the gate)');
   assert.ok(body.includes('feesFeedSettledRef'), 'takeover must wait until both fees feeds have settled');
   assert.ok(body.includes('.every((key) => colKeys.has(key))'), 'takeover needs every confirmed key present in the collection');
   assert.ok(body.includes('feesFromCollectionRef.current = true'), 'takeover must flip the joint flag');

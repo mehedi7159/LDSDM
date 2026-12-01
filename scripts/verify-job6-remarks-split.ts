@@ -301,13 +301,14 @@ check('buildPublicPortalData output is unchanged for the same input (only its re
   assert.ok(src.includes('remarks: pickList(source.remarks,'), 'portal builder must still derive remarks the same way');
 });
 
-check('portal rebuild reads remarks from the new collection when it has docs, main_store stays the fallback', () => {
+check('portal rebuild reads remarks from the new collection only (Job 16 freeze)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const rebuildPublicPortalFromCloud = async () => {');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
   assert.ok(body.includes('readRemarksFromCollection'), 'rebuild must read the remarks collection');
-  assert.ok(body.includes('colRemarks'), 'rebuild must prefer collection remarks when they exist');
+  assert.ok(!body.includes('colRemarks.length > 0'), 'an empty remarks collection is now the truth, not "backfill not run yet"');
+  assert.ok(!body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'rebuild must NOT read main_store anymore');
   assert.ok(body.includes('remarks'), 'rebuild must still pass remarks to the portal builder');
 });
 

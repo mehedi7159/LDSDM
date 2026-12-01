@@ -188,15 +188,14 @@ for (const [fn, field, collFn] of [
   ['writeAttendanceFieldToCloud', 'dailyStudentAttendance', 'writeAttendanceRecordsToCollection'],
   ['writeStaffAttendanceFieldToCloud', 'dailyStaffAttendance', 'writeAttendanceRecordsToCollection'],
 ] as const) {
-  check(`${fn} writes the new collection AND main_store in one try`, () => {
+  check(`${fn} writes the new collection ONLY (step 5, 30 Nov 2026 — old main_store write stopped)`, () => {
     const src = readSource('services/cloudConfirm.ts');
     const start = src.indexOf(`export async function ${fn}`);
     assert.ok(start > -1, `${fn} must exist`);
     const body = src.slice(start, src.indexOf('\n}', start) + 2);
     assert.ok(body.includes(collFn), 'must write the new collection');
-    assert.ok(body.includes(`writeFieldToCloud('${field}'`), 'must STILL write main_store (old write NOT stopped)');
-    assert.ok(body.indexOf(collFn) < body.indexOf(`writeFieldToCloud('${field}'`), 'collection write and main_store write belong to the same try');
-    assert.ok(body.includes('withTimeout'), 'dual-write must stay inside the confirm timeout');
+    assert.ok(!body.includes(`writeFieldToCloud('${field}'`), 'must NOT write main_store anymore (step 5, 30 Nov 2026)');
+    assert.ok(body.includes('withTimeout'), 'collection-only write must stay inside the confirm timeout');
   });
 
   check(`${fn} asserts ids via the shared choke point`, () => {

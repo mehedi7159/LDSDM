@@ -238,14 +238,15 @@ check('main_store stragglers (stale pre-split tab) are rescued into the collecti
 
 console.log('--- Public portal rebuild (source checks) ---');
 
-check('rebuildPublicPortalFromCloud reads notices from the new collection, main_store as fallback', () => {
+check('rebuildPublicPortalFromCloud reads notices from the new collection only (Job 16 freeze)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const rebuildPublicPortalFromCloud = async () => {');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
   assert.ok(body.includes('readNoticesFromCollection'), 'portal rebuild must read the new collection');
-  assert.ok(body.includes('colNotices.length > 0'), 'portal rebuild must use the collection only when it has docs');
-  assert.ok(body.includes('buildPublicPortalData({ ...data, notices })') || body.includes('buildPublicPortalData({'), 'portal rebuild must pass the chosen notices into buildPublicPortalData');
+  assert.ok(!body.includes('colNotices.length > 0'), 'an empty notices collection is now the truth, not "backfill not run yet"');
+  assert.ok(!body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild must NOT read main_store anymore (Job 16 freeze)');
+  assert.ok(body.includes('buildPublicPortalData({'), 'portal rebuild must pass the chosen notices into buildPublicPortalData');
 });
 
 console.log('--- Old upsert write stopped, collection write kept (source checks) ---');

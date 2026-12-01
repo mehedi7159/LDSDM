@@ -366,18 +366,16 @@ check('login verdict and manual force-push are NOT gated on the marks feed', () 
 
 console.log('--- Public portal (source checks + output identity) ---');
 
-check('portal rebuild reads marks from the new collection only when it covers main_store marks exactly', () => {
+check('portal rebuild reads marks from the new collection directly (Job 16 freeze: backfill is done, no exact-coverage check needed)', () => {
   const src = readSource('context/AppContext.tsx');
   assert.ok(src.includes('readMarksFromCollection'), 'portal rebuild must read the marks collection');
   const at = src.indexOf('const rebuildPublicPortalFromCloud');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
   assert.ok(body.includes('readMarksFromCollection'), 'portal rebuild must try the marks collection first');
-  assert.ok(body.includes('colMarks'), 'portal rebuild must hold the collection marks separately');
-  // Exact coverage (same id set), not just "has docs" — a partial
-  // backfill (6 batches) must never drop portal marks.
-  assert.ok(body.includes('every((id) => colMarkIds.has(id))'), 'portal must switch only when every main_store mark id is in the collection');
-  assert.ok(body.includes('colMarks.length ==='), 'portal must also require the same count, so no extra mark leaks in');
+  assert.ok(!body.includes('colMarkIds'), 'portal must NOT compare marks against main_store ids anymore');
+  assert.ok(!body.includes('mainMarkIds'), 'portal must NOT read main_store marks at all');
+  assert.ok(!body.includes('colMarks.length ==='), 'portal must NOT require exact coverage anymore (the collection is the source)');
 });
 
 check('buildPublicPortalData output is unchanged for the same marks (source or collection)', () => {
