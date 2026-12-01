@@ -65,7 +65,6 @@
     "test:rc-students-report": "tsx scripts/verify-rc-students-report.ts",
     "test:rc-students-studentid-ascii": "tsx scripts/verify-rc-students-studentid-ascii.ts",
     "test:users-queue-at-add": "tsx scripts/verify-users-queue-at-add.ts",
-    "test:users-queue-at-add": "tsx scripts/verify-users-queue-at-add.ts",
     "test:pwa-reload-button": "tsx scripts/verify-pwa-reload-button.ts",
     "test:cloud-push-toast": "tsx scripts/verify-cloud-push-toast.ts",
     "test:today-tasks-load-on-mount": "tsx scripts/verify-today-tasks-load-on-mount.ts",
@@ -122,7 +121,13 @@
     "test:job9-step5-attendance": "tsx scripts/verify-job9-step5-attendance.ts",
     "test:job15-step5-staff": "tsx scripts/verify-job15-step5-staff.ts",
     "test:job16-freeze-main-store": "tsx scripts/verify-job16-freeze-main-store.ts",
-    "test:profile-roll-gender": "tsx scripts/verify-profile-roll-gender-2026-11-28.ts"
+    "test:profile-roll-gender": "tsx scripts/verify-profile-roll-gender-2026-11-28.ts",
+    "test:teacher-badge-clear-undefined": "tsx scripts/verify-teacher-badge-clear-undefined.ts",
+    "test:notice-header-opens-compose": "tsx scripts/verify-notice-header-opens-compose.ts",
+    "test:todo-debtors-count": "tsx scripts/verify-todo-debtors-count.ts",
+    "test:trash-takeover-superset": "tsx scripts/verify-trash-takeover-superset.ts",
+    "test:delete-writes-serialized": "tsx scripts/verify-delete-writes-serialized.ts",
+    "test:fee-paid-this-month": "tsx scripts/verify-fee-paid-this-month.ts"
   },
   "dependencies": {
     "@google/genai": "^1.38.0",

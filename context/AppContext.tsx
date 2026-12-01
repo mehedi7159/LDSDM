@@ -186,7 +186,7 @@ import {
   readPendingConfirms,
   type CloudConfirmResult,
 } from '../services/cloudConfirm';
-import { migrateNoticesToCollection, migrateFieldToCollection, trashCollectionComplete, migrateSettingsToCollection, attendanceRecordKey } from '../services/migrationSplit';
+import { migrateNoticesToCollection, migrateFieldToCollection, trashCollectionTakeoverList, migrateSettingsToCollection, attendanceRecordKey } from '../services/migrationSplit';
 import type { ScheduleSplitField } from '../services/cloudConfirm';
 import type { ClassesSplitField } from '../services/cloudConfirm';
 import type { AcademicSplitField } from '../services/cloudConfirm';
@@ -4526,14 +4526,18 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     };
 
     // Job 13 read-switch: the trash collection feed. Same shape as
-    // Job 1's notices feed, with one stricter rule — takeover needs an
-    // EXACT match with the confirmed main_store list (see
-    // trashCollectionComplete), not just coverage: a non-super-admin
-    // restore/permanent-delete cannot deleteDoc the trash doc, so the
-    // collection can hold an orphan main_store no longer has, and a
-    // subset gate would take over with that orphan still hiding the
-    // restored record. On a failed gate the feed relinquishes a
-    // previous takeover and re-applies the confirmed main_store list,
+    // Job 1's notices feed, with one stricter rule — takeover needs
+    // every confirmed main_store id present in the collection, and an
+    // extra collection doc shows only when its record is NOT in the
+    // matching active list (see trashCollectionTakeoverList): a
+    // non-super-admin restore/permanent-delete cannot deleteDoc the
+    // trash doc, so the collection can hold an orphan main_store no
+    // longer has — the orphan stays hidden, so a restored record never
+    // shows as trashed again. The old exact-match gate refused takeover
+    // for ANY extra doc, so it could never heal a main_store entry lost
+    // by two concurrent deletes (MDR-T013, 30 Nov 2026 audit); the
+    // superset rule heals those. On a failed gate the feed relinquishes
+    // a previous takeover and re-applies the confirmed main_store list,
     // so a restored record reappears without waiting for the next
     // main_store snapshot. An empty snapshot before takeover means the
     // backfill has not run yet, so main_store stays in place
@@ -4562,9 +4566,33 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
           lastCollectionTrashRef.current = docs;
           markTrashFeedSettled();
           if (docs.length > 0) {
-            if (trashCollectionComplete(lastConfirmedRef.current['trashBin'] || [], docs)) {
+            // Batch F (30 Nov 2026): superset takeover with an orphan
+            // filter — see trashCollectionTakeoverList. The active sets
+            // come from the confirmed main_store lists.
+            const takeoverList = trashCollectionTakeoverList(
+              lastConfirmedRef.current['trashBin'] || [],
+              docs,
+              {
+                student: new Set(
+                  (lastConfirmedRef.current['students'] || [])
+                    .map((s: any) => (s && s.id != null ? String(s.id) : ''))
+                    .filter(Boolean)
+                ),
+                teacher: new Set(
+                  (lastConfirmedRef.current['teachers'] || [])
+                    .map((s: any) => (s && s.id != null ? String(s.id) : ''))
+                    .filter(Boolean)
+                ),
+                user: new Set(
+                  (lastConfirmedRef.current['users'] || [])
+                    .map((s: any) => (s && s.id != null ? String(s.id) : ''))
+                    .filter(Boolean)
+                ),
+              }
+            );
+            if (takeoverList) {
               trashFromCollectionRef.current = true;
-              applyRemoteData({ trashBin: docs }, { fromTrashCollection: true });
+              applyRemoteData({ trashBin: takeoverList }, { fromTrashCollection: true });
             } else {
               // Incomplete (backfill still running) or orphaned
               // (extra docs main_store no longer has): stay on
@@ -6853,9 +6881,16 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   /** Key-order-insensitive JSON compare for one record. */
   const stableStringify = (value: any): string => {
+    // JSON-consistent (30 Nov 2026, teacher badge — same fix as
+    // services/payloadQueue.ts): undefined-valued object keys are
+    // SKIPPED and undefined array elements render as null, so a
+    // record compares equal to its own JSON round-trip. Otherwise a
+    // diff against a localStorage/Firestore copy reports a false
+    // change for keys that are merely undefined in memory.
+    if (value === undefined) return 'null';
     if (value === null || typeof value !== 'object') return JSON.stringify(value);
     if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-    const keys = Object.keys(value).sort();
+    const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
     return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
   };
 
