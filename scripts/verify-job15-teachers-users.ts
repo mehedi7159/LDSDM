@@ -140,15 +140,14 @@ check(
   staffFn.includes("assertUpsertRecords('teachers'") && staffFn.includes("assertUpsertRecords('users'"),
 );
 check(
-  'writeStaffFieldsToCloud writes collections BEFORE the main_store leg',
+  'writeStaffFieldsToCloud writes the collections and NO main_store leg (step 5, 30 Nov 2026)',
   staffFn.indexOf('writeTeachersToCollection') > 0 &&
     staffFn.indexOf('writeUsersToCollection') > 0 &&
-    staffFn.indexOf('writeTeachersToCollection') < staffFn.indexOf('writeFieldsToCloud({ teachers:') &&
-    staffFn.indexOf('writeUsersToCollection') < staffFn.indexOf('writeFieldsToCloud({ teachers:'),
+    !staffFn.includes('writeFieldsToCloud({ teachers:'),
 );
 check(
-  'writeStaffFieldsToCloud still writes the main_store leg (step 5 is later)',
-  staffFn.includes('writeFieldsToCloud({ teachers: safeTeachers, users: safeUsers }'),
+  'writeStaffFieldsToCloud no longer writes the main_store leg (step 5 is done)',
+  !staffFn.includes('writeFieldsToCloud({ teachers: safeTeachers, users: safeUsers }'),
 );
 
 // (6) Passwords stripped before collection writes.

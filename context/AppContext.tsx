@@ -117,6 +117,7 @@ import {
   scheduleCollectionRef,
   classesCollectionRef,
   academicCollectionRef,
+  readClassesFieldFromCollection,
   readAcademicFieldFromCollection,
   feesCollectionRef,
   remarksCollectionRef,
@@ -1039,16 +1040,14 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('syncing');
   const [cloudLastSynced, setCloudLastSynced] = useState<string>('Initializing...');
 
-  // First main_store snapshot gate (Nov 2026 stale-flash fix, hardened
+  // First-snapshot gate (Nov 2026 stale-flash fix, hardened
   // 3 Nov 2026 against false 'unavailable' on slow connections):
-  // cloudHydrated turns true when the first main_store getDoc/snapshot
-  // is applied; cloudHydrationTimedOut turns true ONLY when the
-  // main-store listener actually ERRORS (network failure /
-  // permission-denied / offline) or when the 30 s backstop below
-  // expires with still no snapshot. While the first snapshot is merely
-  // still on its way — the doc is ~2.5 MB, so a slow mobile connection
-  // routinely needs more than the old 6 s — the syncing spinner keeps
-  // showing and the unavailable panel must NOT appear. Server-only
+  // cloudHydrated turns true once every collection feed has settled
+  // (Job 16 — applyRemoteData sets it; main_store is frozen, never
+  // read); cloudHydrationTimedOut turns true ONLY when the 30 s
+  // backstop below expires with still no settled snapshot. While the
+  // first snapshot is merely still on its way, the syncing spinner
+  // keeps showing and the unavailable panel must NOT appear. Server-only
   // display is preserved exactly: no localStorage-derived row is ever
   // rendered, not on boot, not after timeout, not offline.
   const [cloudHydrated, setCloudHydrated] = useState(false);
@@ -1164,11 +1163,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   }, [authUser]);
 
   // Live pending-applicant feed (Phase 1): the codebase already uses
-  // onSnapshot for main_store/public_portal, so members get the same
-  // treatment — any approval, rejection or new application refreshes
-  // the pending list without waiting for a remount. The refresh itself
-  // merges local cache + Firestore, so local-only applications are
-  // never dropped by a Firestore-only snapshot.
+  // onSnapshot for the collection feeds / public_portal, so members
+  // get the same treatment — any approval, rejection or new
+  // application refreshes the pending list without waiting for a
+  // remount. The refresh itself merges local cache + Firestore, so
+  // local-only applications are never dropped by a Firestore-only
+  // snapshot.
   useEffect(() => {
     const membersCol = collection(db, 'institutions', 'inst_madrasah_primary', 'members');
     const unsubscribe = onSnapshot(
@@ -1774,16 +1774,32 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   const isRemoteUpdateRef = useRef(false);
   const syncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const hasLoadedRemoteRef = useRef(false);
-  // 4 Nov 2026 clobber guard: set ONLY when the MAIN store
-  // (institution/main_store) has hydrated — never by the public feed.
-  // hasLoadedRemoteRef is set by EITHER feed, but the public portal
-  // document carries no users/teachers and only picked student/mark
-  // fields; gating a write or a login verdict on it lets partial
-  // public-subset state act as if it were the full store. On 4 Nov
-  // 2026 exactly that wiped teachers/users from the cloud (a signed-in
-  // session still on the public feed auto-synced its partial state
-  // when the main snapshot was slower than the 1200 ms debounce).
-  const hasLoadedMainStoreRef = useRef(false);
+  // Job 16 (30 Nov 2026): the collections are the only remote source
+  // now — "settled" means every collection feed has delivered its
+  // first snapshot (or errored). This replaces the old main_store-
+  // hydrated signal (deleted with the freeze): the auto-sync
+  // clobber guard, the fire-time re-validation, forcePush and the
+  // login verdict all gate on this now. Notices has no settled flag
+  // (same as the auto-sync effect — it never waited for notices).
+  // The 4 Nov 2026 lesson still stands: never gate a write or a
+  // login verdict on the public feed's partial state — this helper
+  // only ever reads the main-feed collection flags.
+  const allCollectionsSettled = (): boolean => {
+    return hasLoadedScheduleCollectionsRef.current
+      && hasLoadedAcademicCollectionsRef.current
+      && hasLoadedStudentsCollectionRef.current
+      && hasLoadedClassesCollectionsRef.current
+      && hasLoadedFeesCollectionsRef.current
+      && hasLoadedRemarksCollectionRef.current
+      && hasLoadedPromotionHistoryCollectionRef.current
+      && hasLoadedLeavesCollectionRef.current
+      && hasLoadedTransactionsCollectionRef.current
+      && hasLoadedMarksCollectionRef.current
+      && hasLoadedTrashCollectionRef.current
+      && hasLoadedSettingsCollectionRef.current
+      && hasLoadedAttendanceCollectionsRef.current
+      && hasLoadedStaffCollectionRef.current;
+  };
   // Job 1 (notices split): once the notices collection feed has
   // delivered docs, it is the read source — main_store notices are
   // ignored after that, so a stale main_store snapshot can never
@@ -2679,7 +2695,9 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // collection. Returns true when the switch happened (or already had).
   const tryClassesTakeover = (): boolean => {
     if (classesFromCollectionRef.current) return true;
-    if (!hasLoadedMainStoreRef.current) return false;
+    // Job 16: no main_store gate anymore — the settled + id-coverage
+    // checks below are the gate (lastConfirmedRef is fed by the
+    // collection snapshots now).
     if (!classesFeedSettledRef.current.classes || !classesFeedSettledRef.current.sections || !classesFeedSettledRef.current.academicYears) return false;
     for (const field of (['classes', 'sections', 'academicYears'] as ClassesSplitField[])) {
       const knownIds = new Set(((lastConfirmedRef.current[field] || []) as any[]).map((r) => String(r.id)));
@@ -2765,7 +2783,9 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // happened (or already had).
   const tryAcademicTakeover = (): boolean => {
     if (academicFromCollectionRef.current) return true;
-    if (!hasLoadedMainStoreRef.current) return false;
+    // Job 16: no main_store gate anymore — the settled + id-coverage
+    // checks below are the gate (lastConfirmedRef is fed by the
+    // collection snapshots now).
     if (!academicFeedSettledRef.current.subjects || !academicFeedSettledRef.current.exams || !academicFeedSettledRef.current.examSubjectAssignments || !academicFeedSettledRef.current.classSubjectAssignments || !academicFeedSettledRef.current.teacherSubjectAssignments || !academicFeedSettledRef.current.classTeacherAssignments) return false;
     for (const field of (['subjects', 'exams', 'examSubjectAssignments', 'classSubjectAssignments', 'teacherSubjectAssignments', 'classTeacherAssignments'] as AcademicSplitField[])) {
       const knownIds = new Set(((lastConfirmedRef.current[field] || []) as any[]).map((r) => String(r.id)));
@@ -2869,7 +2889,9 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // when the switch happened (or already had).
   const tryFeesTakeover = (): boolean => {
     if (feesFromCollectionRef.current) return true;
-    if (!hasLoadedMainStoreRef.current) return false;
+    // Job 16: no main_store gate anymore — the settled + id-coverage
+    // checks below are the gate (lastConfirmedRef is fed by the
+    // collection snapshots now).
     if (!feesFeedSettledRef.current.feeTypes || !feesFeedSettledRef.current.feeStructures) return false;
     for (const field of (['feeTypes', 'feeStructures'] as FeesSplitField[])) {
       const keyFn = fieldKeyFn(field);
@@ -3556,6 +3578,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     setCloudStatus('connected');
     const timeStr = new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     setCloudLastSynced(timeStr);
+
+    // Job 16: the app is hydrated once every collection feed has
+    // delivered its first snapshot (or errored) — main_store is frozen
+    // and no longer the hydration signal. Public sessions never set
+    // it (their data is the portal subset, not the full store).
+    if (feedKindRef.current !== 'public' && allCollectionsSettled()) setCloudHydrated(true);
 
     setTimeout(() => {
       isRemoteUpdateRef.current = false;
@@ -4728,54 +4756,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
       // Job 9: same for the two attendance collections.
       startAttendanceFeeds();
-      const docRef = doc(db, 'institution', 'main_store');
-
-      // Immediate direct getDoc load to guarantee instant data availability on boot
-      getDoc(docRef)
-        .then((snap) => {
-          if (!cancelled && snap.exists()) {
-            hasLoadedMainStoreRef.current = true;
-            applyRemoteData(snap.data());
-            setCloudHydrated(true);
-          }
-        })
-        .catch((err) => {
-          console.warn('Initial direct getDoc load notice:', err?.message || err);
-        });
-
-      activeUnsubscribe = onSnapshot(
-        docRef,
-        (snapshot) => {
-          if (cancelled) return;
-          if (snapshot.exists()) {
-            hasLoadedMainStoreRef.current = true;
-            applyRemoteData(snapshot.data());
-            setCloudHydrated(true);
-          } else {
-            setCloudStatus('connected');
-            setCloudLastSynced('No Cloud Data Found');
-            setCloudHydrated(true);
-          }
-        },
-        (error) => {
-          if (cancelled) return;
-          console.warn('Firestore snapshot listener notice:', error?.message || error);
-          if (error?.code === 'permission-denied') {
-            console.warn('[Firestore] Permission denied');
-            setCloudStatus('error');
-          } else {
-            setCloudStatus('offline');
-          }
-          // Honest immediate error panel (3 Nov 2026 false-unavailable
-          // fix): a listener error means no snapshot is coming on this
-          // listen, so stop showing the spinner and show the
-          // server-unavailable panel with retry right away instead of
-          // waiting out the 30 s backstop. A later snapshot (SDK retry
-          // after reconnect) still recovers via setCloudHydrated, which
-          // the gate checks first — the panel never blocks a recovery.
-          setCloudHydrationTimedOut(true);
-        }
-      );
+      // Job 16 (30 Nov 2026): no main_store listener anymore — the
+      // 15 collection feeds above are the only remote source, and
+      // cloudHydrated is set from applyRemoteData once they all
+      // settle. main_store stays as a frozen backup, never read.
     };
 
     const startPublicFeed = () => {
@@ -4907,9 +4891,9 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // CRITICAL CLOUD PROTECTION: Never auto-sync until initial remote data status has resolved
     if (!hasLoadedRemoteRef.current) return;
 
-    // 4 Nov 2026 CLOBBER GUARD: never auto-sync until the MAIN store
-    // has hydrated (see the guards' original comment — unchanged).
-    if (!hasLoadedMainStoreRef.current) return;
+    // 4 Nov 2026 CLOBBER GUARD: never auto-sync until the collections
+    // have settled — the per-field flags below are the gate now
+    // (Job 16: main_store is frozen, never read).
 
     // Phase 2 (public-data split): a session on the public feed must
     // never write back, signed in or not.
@@ -5017,13 +5001,13 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     syncTimeoutRef.current = setTimeout(async () => {
       // Fire-time re-validation (belt & braces): the scheduled closure
       // may predate the main feed, so re-check before any write.
-      if (feedKindRef.current === 'public' || !hasLoadedMainStoreRef.current || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedStudentsCollectionRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current) return;
-      if (feedKindRef.current === 'public' || !hasLoadedMainStoreRef.current || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedLeavesCollectionRef.current) return;
-      if (feedKindRef.current === 'public' || !hasLoadedMainStoreRef.current || !hasLoadedScheduleCollectionsRef.current || !hasLoadedTransactionsCollectionRef.current) return;
-      if (feedKindRef.current === 'public' || !hasLoadedMainStoreRef.current || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedMarksCollectionRef.current) return;
-      if (feedKindRef.current === 'public' || !hasLoadedMainStoreRef.current || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedTrashCollectionRef.current) return;
-      if (feedKindRef.current === 'public' || !hasLoadedMainStoreRef.current || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedSettingsCollectionRef.current) return;
-      if (feedKindRef.current === 'public' || !hasLoadedMainStoreRef.current || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedAttendanceCollectionsRef.current) return;
+      if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedStudentsCollectionRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current) return;
+      if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedLeavesCollectionRef.current) return;
+      if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedTransactionsCollectionRef.current) return;
+      if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedMarksCollectionRef.current) return;
+      if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedTrashCollectionRef.current) return;
+      if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedSettingsCollectionRef.current) return;
+      if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedAttendanceCollectionsRef.current) return;
       try {
         const { wrote, failedFields } = await pushDiffToCloud();
         if (wrote) {
@@ -5482,9 +5466,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // cloud state. It deliberately does NOT push deletions by list
   // replacement: deletions travel through the delete writers at
   // delete time, and the queue flush replays them by named ids.
-  // The pre-hydration refusal (4 Nov clobber guard) is unchanged.
+  // The pre-hydration refusal (4 Nov clobber guard) is unchanged —
+  // it now waits for the collections to settle (Job 16).
   const forcePushToCloud = async () => {
-    if (!hasLoadedMainStoreRef.current) {
+    if (!allCollectionsSettled()) {
       setCloudStatus('error');
       throw new Error('মূল ডাটা এখনও লোড হয়নি — ক্লাউড পুশ করা যাবে না।');
     }
@@ -5511,117 +5496,104 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     }
   };
 
-  // Phase 1: the public portal is derived from a FRESH confirmed
-  // main_store read, never from local state. A failure here never
-  // fails the main sync (same as before).
+  // Job 16 (30 Nov 2026): the public portal is derived from the split
+  // collections, never from main_store (frozen) and never from local
+  // state. A failure here never fails the main sync (same as before).
+  // Each field comes from its collection; on a collection read
+  // failure the field falls back to the CURRENT public_portal doc
+  // (the last good build) — never to a blank — so a transient
+  // failure can never wipe portal data. An empty collection is now
+  // the truth, not "backfill not run yet", so the old "only when it
+  // has docs / only on exact id-set match" guards are gone. The
+  // portal OUTPUT is unchanged — buildPublicPortalData picks the same
+  // fields from the same-shaped source.
   const rebuildPublicPortalFromCloud = async () => {
     try {
-      const snap = await getDoc(doc(db, 'institution', 'main_store'));
-      if (!snap.exists()) return;
-      const data = snap.data();
-      // Job 1: the portal's notices come from the new collection when
-      // it has docs; main_store notices stay the fallback until the
-      // backfill (a collection read failure also falls back, never
-      // breaks the rebuild).
-      let notices = (data as any).notices;
+      // Last good build — the fallback base for any field whose
+      // collection read fails below. buildPublicPortalData re-picks
+      // the same public fields, so feeding it back is idempotent.
+      let base: any = {};
       try {
-        const colNotices = await readNoticesFromCollection();
-        if (colNotices.length > 0) notices = colNotices;
-      } catch (colErr: any) {
-        console.warn('Notices collection read notice (portal keeps main_store notices):', colErr?.message || colErr);
+        const cur = await getDoc(doc(db, 'institution', 'public_portal'));
+        if (cur.exists()) base = cur.data();
+      } catch {
+        // No usable fallback base; the collection reads below are
+        // still the source (a missing portal doc just means the
+        // portal was never built).
       }
-      // Job 4: the portal's subjects, exams and examSubjectAssignments
-      // come from the new collections when they hold docs; main_store
-      // stays the fallback until the backfill (a collection read
-      // failure also falls back, never breaks the rebuild). The
-      // portal OUTPUT is unchanged — buildPublicPortalData picks the
-      // same fields from the same-shaped source.
-      let subjects = (data as any).subjects;
-      let exams = (data as any).exams;
-      let examSubjectAssignments = (data as any).examSubjectAssignments;
+      // Job 1: notices come from the new collection.
+      let notices = base.notices;
       try {
-        const colSubjects = await readAcademicFieldFromCollection('subjects');
-        if (colSubjects.length > 0) subjects = colSubjects;
-        const colExams = await readAcademicFieldFromCollection('exams');
-        if (colExams.length > 0) exams = colExams;
-        const colAssignments = await readAcademicFieldFromCollection('examSubjectAssignments');
-        if (colAssignments.length > 0) examSubjectAssignments = colAssignments;
+        notices = await readNoticesFromCollection();
       } catch (colErr: any) {
-        console.warn('Academic collection read notice (portal keeps main_store subjects/exams/assignments):', colErr?.message || colErr);
+        console.warn('Notices collection read notice (portal keeps last built notices):', colErr?.message || colErr);
       }
-      // Job 6: the portal's remarks (teacher comments on the student
-      // profile) come from the new collection when it has docs;
-      // main_store remarks stay the fallback until the backfill (a
-      // collection read failure also falls back, never breaks the
-      // rebuild). The portal document shape is unchanged.
-      let remarks = (data as any).remarks;
+      // Job 4: subjects, exams and examSubjectAssignments come from
+      // the new collections.
+      let subjects = base.subjects;
+      let exams = base.exams;
+      let examSubjectAssignments = base.examSubjectAssignments;
       try {
-        const colRemarks = await readRemarksFromCollection();
-        if (colRemarks.length > 0) remarks = colRemarks;
+        subjects = await readAcademicFieldFromCollection('subjects');
+        exams = await readAcademicFieldFromCollection('exams');
+        examSubjectAssignments = await readAcademicFieldFromCollection('examSubjectAssignments');
       } catch (colErr: any) {
-        console.warn('Remarks collection read notice (portal keeps main_store remarks):', colErr?.message || colErr);
+        console.warn('Academic collection read notice (portal keeps last built subjects/exams/assignments):', colErr?.message || colErr);
       }
-      // Job 11: the portal's marks come from the new collection only
-      // when it covers the fresh main_store marks exactly (same id
-      // set) — otherwise main_store marks stay the source. A partial
-      // backfill (6 batches for 2,601 marks) must never drop portal
-      // marks, and a collection read failure also falls back, never
-      // breaks the rebuild. Same records either way, so the portal
-      // output does not change.
-      let marks = (data as any).marks;
+      // Job 3: classes come from the new collection (main_store was
+      // the only source for this field before).
+      let classes = base.classes;
       try {
-        const colMarks = await readMarksFromCollection();
-        const mainMarkIds = ((data as any).marks || []).map((m: any) => String(m.id));
-        const colMarkIds = new Set(colMarks.map((m) => String(m.id)));
-        if (colMarks.length === mainMarkIds.length && mainMarkIds.every((id) => colMarkIds.has(id))) marks = colMarks;
+        classes = await readClassesFieldFromCollection('classes');
       } catch (colErr: any) {
-        console.warn('Marks collection read notice (portal keeps main_store marks):', colErr?.message || colErr);
+        console.warn('Classes collection read notice (portal keeps last built classes):', colErr?.message || colErr);
       }
-      // Job 12: the portal's students come from the new collection
-      // when it has docs; main_store students stay the fallback until
-      // the backfill (a collection read failure also falls back, never
-      // breaks the rebuild). The portal OUTPUT is unchanged —
-      // buildPublicPortalData picks the same public fields.
-      let students = (data as any).students;
+      // Job 6: remarks come from the new collection.
+      let remarks = base.remarks;
       try {
-        const colStudents = await readStudentsFromCollection();
-        if (colStudents.length > 0) students = colStudents;
+        remarks = await readRemarksFromCollection();
       } catch (colErr: any) {
-        console.warn('Students collection read notice (portal keeps main_store students):', colErr?.message || colErr);
+        console.warn('Remarks collection read notice (portal keeps last built remarks):', colErr?.message || colErr);
       }
-
-      // Job 14: the portal's schoolProfile comes from settings/main
-      // when it has a profile; main_store stays the fallback until
-      // the backfill (a settings read failure also falls back, never
-      // breaks the rebuild). The builder's output is unchanged.
-      let schoolProfile = (data as any).schoolProfile;
+      // Job 11: marks come from the new collection (the backfill is
+      // done, so no exact id-set match against main_store is needed).
+      let marks = base.marks;
+      try {
+        marks = await readMarksFromCollection();
+      } catch (colErr: any) {
+        console.warn('Marks collection read notice (portal keeps last built marks):', colErr?.message || colErr);
+      }
+      // Job 12: students come from the new collection.
+      let students = base.students;
+      try {
+        students = await readStudentsFromCollection();
+      } catch (colErr: any) {
+        console.warn('Students collection read notice (portal keeps last built students):', colErr?.message || colErr);
+      }
+      // Job 14: schoolProfile comes from settings/main.
+      let schoolProfile = base.schoolProfile;
       try {
         const settings = await readSettingsFromCollection();
         if (settings && settings.schoolProfile && typeof settings.schoolProfile === 'object') schoolProfile = settings.schoolProfile;
       } catch (colErr: any) {
-        console.warn('Settings read notice (portal keeps main_store profile):', colErr?.message || colErr);
+        console.warn('Settings read notice (portal keeps last built profile):', colErr?.message || colErr);
       }
-      await setDoc(doc(db, 'institution', 'public_portal'), buildPublicPortalData({ ...data, notices, subjects, exams, examSubjectAssignments, remarks, marks, students, schoolProfile }));
+      await setDoc(doc(db, 'institution', 'public_portal'), buildPublicPortalData({ notices, subjects, exams, examSubjectAssignments, classes, remarks, marks, students, schoolProfile }));
     } catch (pubErr: any) {
       console.warn('Public portal rebuild notice:', pubErr?.message || pubErr);
     }
   };
 
+  // Job 16 (30 Nov 2026): the collection feeds (onSnapshot) already
+  // deliver live data continuously — there is no main_store doc to
+  // pull anymore. A manual pull just marks remote as loaded and
+  // reports connected; the displayed data IS the current cloud data.
+  // Callers ignore the return value (they only show a toast).
   const forcePullFromCloud = async () => {
     setCloudStatus('syncing');
     try {
-      const snap = await getDoc(doc(db, 'institution', 'main_store'));
-      if (snap.exists()) {
-        hasLoadedRemoteRef.current = true;
-        hasLoadedMainStoreRef.current = true;
-        applyRemoteData(snap.data());
-        setCloudStatus('connected');
-        return snap.data();
-      } else {
-        setCloudStatus('connected');
-        setCloudLastSynced('No Cloud Data Found');
-        return null;
-      }
+      hasLoadedRemoteRef.current = true;
+      setCloudStatus('connected');
     } catch (e: any) {
       setCloudStatus('error');
       console.warn('Force pull error:', e?.message || e);
@@ -6146,12 +6118,13 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // cheap some() scans and no-ops for backed sessions; denial clears
   // the session, so there is no loop.
   useEffect(() => {
-    // 4 Nov 2026: the verdict must wait for MAIN-store users/teachers.
-    // hasLoadedRemoteRef is also set by the public feed, whose document
-    // carries no users/teachers — judging a fresh sign-in against that
-    // state denied every valid account before the main snapshot landed.
-    // Deleted accounts are still denied as soon as main truth arrives.
-    if (!hasLoadedMainStoreRef.current) return;
+    // Job 16: the verdict must wait for the STAFF collections
+    // (users/teachers live there now). hasLoadedRemoteRef is also set
+    // by the public feed, whose document carries no users/teachers —
+    // judging a fresh sign-in against that state denied every valid
+    // account before the main snapshot landed. Deleted accounts are
+    // still denied as soon as staff truth arrives.
+    if (!hasLoadedStaffCollectionRef.current) return;
     // Case 1: Firebase session (restored or freshly signed in).
     if (authUser) {
       const email = (authUser.email || '').toLowerCase();

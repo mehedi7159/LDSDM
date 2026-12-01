@@ -335,8 +335,8 @@ check('auto-sync waits for the transactions feed before sync starts', () => {
   assert.ok(effectAt > -1, 'auto-sync effect must carry the Job 10 guard comment');
   const effectBody = src.slice(effectAt, effectAt + 500);
   assert.ok(effectBody.includes('if (!hasLoadedTransactionsCollectionRef.current) return;'), 'auto-sync effect must return early until the transactions feed settles');
-  const fireAt = src.indexOf('if (feedKindRef.current === \'public\' || !hasLoadedMainStoreRef.current || !hasLoadedScheduleCollectionsRef.current || !hasLoadedTransactionsCollectionRef.current) return;');
-  assert.ok(fireAt > -1, 'fire-time re-validation must also wait for the transactions feed');
+  const fireAt = src.indexOf('if (feedKindRef.current === \'public\' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedTransactionsCollectionRef.current) return;');
+  assert.ok(fireAt > -1, 'fire-time re-validation must also wait for the transactions feed (Job 16: no main_store clause anymore)');
   const feedAt = src.indexOf('const startTransactionsFeed');
   const feedBody = src.slice(feedAt, src.indexOf('\n    };', feedAt) + 6);
   assert.ok(feedBody.includes('markTransactionsFeedSettled()'), 'feed snapshot and feed error must both mark the feed settled');

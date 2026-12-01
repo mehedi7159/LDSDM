@@ -394,15 +394,12 @@ export async function writeAttendanceFieldToCloud(
   const write = async (): Promise<void> => {
     const list = records || [];
     if (list.length > 0) {
-      // Job 9 dual-write: same id assertion as the main_store leg, then
-      // the new collection first. A failure anywhere fails the whole
-      // write, so the payload queue + retry replay both legs.
+      // Step 5 (30 Nov 2026): the collection is the only write target
+      // now — the old main_store leg is stopped. A failure anywhere
+      // fails the whole write, so the payload queue + retry replay it.
       assertUpsertRecords('dailyStudentAttendance', list as any, fieldKeyFn('dailyStudentAttendance'));
       await writeAttendanceRecordsToCollection('dailyStudentAttendance', list as any);
     }
-    // The old main_store write stays — stopping it is a separate push
-    // after one week of dual-write, never this job.
-    await writeFieldToCloud('dailyStudentAttendance', records, updatedBy);
   };
   await withTimeout(
     write(),
@@ -418,13 +415,11 @@ export async function writeStaffAttendanceFieldToCloud(
   const write = async (): Promise<void> => {
     const list = records || [];
     if (list.length > 0) {
-      // Job 9 dual-write: same shape as the student leg above.
+      // Step 5 (30 Nov 2026): same shape as the student leg above —
+      // the collection is the only write target now.
       assertUpsertRecords('dailyStaffAttendance', list as any, fieldKeyFn('dailyStaffAttendance'));
       await writeAttendanceRecordsToCollection('dailyStaffAttendance', list as any);
     }
-    // The old main_store write stays — stopping it is a separate push
-    // after one week of dual-write, never this job.
-    await writeFieldToCloud('dailyStaffAttendance', records, updatedBy);
   };
   await withTimeout(
     write(),
@@ -837,10 +832,10 @@ export async function writeStaffFieldsToCloud(
   const safeTeachers = (teachers || []).map(stripStaffPassword);
   const safeUsers = (users || []).map(stripStaffPassword);
   const write = async (): Promise<void> => {
-    // Job 15 dual-write: same id assertion as the main_store leg,
-    // then the new collections first. A failure anywhere fails the
-    // whole write, so the payload queue + retry replay both legs.
-    // Empty lists are skipped, never written (same as writeFieldsToCloud).
+    // Step 5 (30 Nov 2026): the collections are the only write target
+    // now — the old main_store leg is stopped. A failure anywhere
+    // fails the whole write, so the payload queue + retry replay it.
+    // Empty lists are skipped, never written.
     if (safeTeachers.length > 0) {
       assertUpsertRecords('teachers', safeTeachers as any, fieldKeyFn('teachers'));
       await writeTeachersToCollection(safeTeachers);
@@ -849,7 +844,6 @@ export async function writeStaffFieldsToCloud(
       assertUpsertRecords('users', safeUsers as any, fieldKeyFn('users'));
       await writeUsersToCollection(safeUsers);
     }
-    await writeFieldsToCloud({ teachers: safeTeachers, users: safeUsers }, updatedBy);
   };
   await withTimeout(
     write(),

@@ -385,13 +385,13 @@ check('login verdict and manual force-push are NOT gated on the students feed', 
 
 console.log('--- Public portal (rebuild source changes, output unchanged) ---');
 
-check('portal rebuild reads students from the new collection when non-empty, main_store stays the fallback', () => {
+check('portal rebuild reads students from the new collection (Job 16 freeze: an empty collection is the truth now)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const rebuildPublicPortalFromCloud = async () => {');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
   assert.ok(body.includes('readStudentsFromCollection'), 'portal rebuild must read the new students collection');
-  assert.ok(body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild still reads main_store as the fallback');
+  assert.ok(!body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild must NOT read main_store anymore (Job 16 freeze)');
   // Merged state: the portal setDoc combines EVERY split collection's
   // override in one call (Job 6 pattern — two setDocs would let the
   // second overwrite the first), so the students overlay is checked

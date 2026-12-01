@@ -136,13 +136,14 @@ check('remarks feed, takeover gate and backfill are unchanged', () => {
   assert.ok(src.includes("applyRemoteData({ remarks: docs }, { fromRemarksCollection: true })"), 'feed must still apply collection snapshots');
 });
 
-check('portal rebuild still prefers the collection, main_store as fallback', () => {
+check('portal rebuild reads remarks from the collection only (Job 16 freeze)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const rebuildPublicPortalFromCloud = async () => {');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
   assert.ok(body.includes('readRemarksFromCollection'), 'portal rebuild must read the new collection');
-  assert.ok(body.includes('colRemarks.length > 0'), 'portal rebuild must use the collection when it has docs');
+  assert.ok(!body.includes('colRemarks.length > 0'), 'an empty remarks collection is now the truth, not "backfill not run yet"');
+  assert.ok(!body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild must NOT read main_store anymore');
 });
 
 console.log('--- Frozen copy is kept, never deleted ---');

@@ -182,13 +182,13 @@ check('classes feeds, takeover gate and backfill are unchanged', () => {
   assert.ok(src.includes('stragglers'), 'straggler rescue must still exist');
 });
 
-check('portal rebuild still reads main_store (no new-collection read)', () => {
+check('portal rebuild reads classes from the new collection (Job 16 freeze)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const rebuildPublicPortalFromCloud = async () => {');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
-  assert.ok(!body.includes('readClassesFieldFromCollection'), 'portal rebuild must NOT read the new collections (main_store stays the portal source)');
-  assert.ok(body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild still reads main_store');
+  assert.ok(body.includes("readClassesFieldFromCollection('classes')"), 'portal rebuild must read classes from the new collection');
+  assert.ok(!body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild must NOT read main_store anymore');
 });
 
 console.log('--- Frozen copy is kept, never deleted ---');

@@ -296,7 +296,7 @@ check('the three fields switch TOGETHER: one joint flag, one joint takeover chec
   assert.ok(at > -1, 'tryClassesTakeover must be defined');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
   assert.ok(body.includes('classesFeedSettledRef'), 'takeover must wait for all three feeds to settle');
-  assert.ok(body.includes('hasLoadedMainStoreRef.current'), 'takeover must wait for main_store to load (no vacuous takeover on an unloaded list)');
+  assert.ok(!body.includes('hasLoadedMainStoreRef'), 'takeover must NOT wait for main_store anymore (Job 16 freeze — the settled + id-coverage checks are the gate)');
   assert.ok(body.includes('.every((id) => colIds.has(id))'), 'takeover needs every confirmed id present in the collection');
   assert.ok(body.includes('classesFromCollectionRef.current = true'), 'takeover must flip the single joint flag');
   assert.ok(body.includes('fromClassesCollection: true'), 'takeover must apply all three lists from the collections');
@@ -399,13 +399,13 @@ check('login verdict and manual force-push are NOT gated on the classes feeds', 
 
 console.log('--- Public portal (source checks) ---');
 
-check('portal rebuild needs no new source: dual-write keeps main_store classes current', () => {
+check('portal rebuild reads classes from the new collection (Job 16 freeze: main_store is frozen)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const rebuildPublicPortalFromCloud = async () => {');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
-  assert.ok(!body.includes('readClassesFieldFromCollection'), 'portal rebuild must NOT read the new collections (main_store stays the portal source while dual-write runs)');
-  assert.ok(body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild still reads main_store');
+  assert.ok(body.includes("readClassesFieldFromCollection('classes')"), 'portal rebuild must read classes from the new collection');
+  assert.ok(!body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild must NOT read main_store anymore');
 });
 
 console.log('--- Old upsert write stopped, collection write kept (source checks) ---');

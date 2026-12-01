@@ -284,7 +284,7 @@ check('the six fields switch TOGETHER: one joint flag, one joint takeover check'
   assert.ok(at > -1, 'tryAcademicTakeover must be defined');
   const body = src.slice(at, src.indexOf('\n  };', at) + 4);
   assert.ok(body.includes('academicFeedSettledRef'), 'takeover must wait for all six feeds to settle');
-  assert.ok(body.includes('hasLoadedMainStoreRef.current'), 'takeover must wait for main_store to load (no vacuous takeover on an unloaded list)');
+  assert.ok(!body.includes('hasLoadedMainStoreRef'), 'takeover must NOT wait for main_store anymore (Job 16 freeze — the settled + id-coverage checks are the gate)');
   assert.ok(body.includes('.every((id) => colIds.has(id))'), 'takeover needs every confirmed id present in the collection');
   assert.ok(body.includes('academicFromCollectionRef.current = true'), 'takeover must flip the single joint flag');
   assert.ok(body.includes('fromAcademicCollection: true'), 'takeover must apply all six lists from the collections');
@@ -400,7 +400,7 @@ check('login verdict and manual force-push are NOT gated on the academic feeds',
 
 console.log('--- Public portal (rebuild source changes, output unchanged) ---');
 
-check('portal rebuild reads subjects, exams and examSubjectAssignments from the new collections, main_store stays the fallback', () => {
+check('portal rebuild reads subjects, exams and examSubjectAssignments from the new collections only (Job 16 freeze)', () => {
   const src = readSource('context/AppContext.tsx');
   const at = src.indexOf('const rebuildPublicPortalFromCloud = async () => {');
   assert.ok(at > -1, 'rebuildPublicPortalFromCloud must exist');
@@ -409,7 +409,7 @@ check('portal rebuild reads subjects, exams and examSubjectAssignments from the 
   for (const field of ['subjects', 'exams', 'examSubjectAssignments']) {
     assert.ok(body.includes(`'${field}'`), `portal rebuild must overlay the ${field} field from its new collection`);
   }
-  assert.ok(body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild still reads main_store as the fallback');
+  assert.ok(!body.includes("getDoc(doc(db, 'institution', 'main_store'))"), 'portal rebuild must NOT read main_store anymore (Job 16 freeze)');
 });
 
 check('buildPublicPortalData output is unchanged (same keys, same pickLists)', () => {

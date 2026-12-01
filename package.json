@@ -114,8 +114,14 @@
     "test:profile-routine-selected-exam": "tsx scripts/verify-profile-routine-selected-exam.ts",
     "test:job13-step5-trash": "tsx scripts/verify-job13-step5-trash.ts",
     "test:job2-step5-schedule": "tsx scripts/verify-job2-step5-schedule.ts",
+    "test:job3-step5-classes": "tsx scripts/verify-job3-step5-classes.ts",
+    "test:job4-step5-academic": "tsx scripts/verify-job4-step5-academic.ts",
+    "test:job5-step5-fees": "tsx scripts/verify-job5-step5-fees.ts",
     "test:job7-step5-promotion": "tsx scripts/verify-job7-step5-promotion.ts",
     "test:job6-step5-remarks": "tsx scripts/verify-job6-step5-remarks.ts",
+    "test:job9-step5-attendance": "tsx scripts/verify-job9-step5-attendance.ts",
+    "test:job15-step5-staff": "tsx scripts/verify-job15-step5-staff.ts",
+    "test:job16-freeze-main-store": "tsx scripts/verify-job16-freeze-main-store.ts",
     "test:profile-roll-gender": "tsx scripts/verify-profile-roll-gender-2026-11-28.ts"
   },
   "dependencies": {
