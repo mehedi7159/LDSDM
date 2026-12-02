@@ -7849,6 +7849,9 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       } else {
         setLastRetryError(null);
         try { localStorage.removeItem('ldsdm_last_retry_error'); } catch {}
+        // Batch G (2 Dec 2026): a successful retry IS a cloud sync —
+        // move the "last cloud sync" time, like confirmUpsertSuccess does.
+        setCloudLastSynced(new Date().toLocaleTimeString());
       }
 
       return {

@@ -127,7 +127,8 @@
     "test:todo-debtors-count": "tsx scripts/verify-todo-debtors-count.ts",
     "test:trash-takeover-superset": "tsx scripts/verify-trash-takeover-superset.ts",
     "test:delete-writes-serialized": "tsx scripts/verify-delete-writes-serialized.ts",
-    "test:fee-paid-this-month": "tsx scripts/verify-fee-paid-this-month.ts"
+    "test:fee-paid-this-month": "tsx scripts/verify-fee-paid-this-month.ts",
+    "test:retry-updates-last-synced": "tsx scripts/verify-retry-updates-last-synced.ts"
   },
   "dependencies": {
     "@google/genai": "^1.38.0",
