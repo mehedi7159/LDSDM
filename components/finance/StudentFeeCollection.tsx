@@ -358,7 +358,9 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
         behaviorLabelEn = 'Partial Payer';
         behaviorColor = 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800';
         behaviorBadge = '🔵';
-      } else if (countTx === 0) {
+      } else if (countTx === 0 && totalDue > 0) {
+        // 2 Dec 2026 (Bug 4): chronic needs aged dues — a
+        // current-month-only never-payer is DELAYED, not chronic.
         behavior = 'CHRONIC_DUE';
         behaviorLabelBn = 'ক্রনিক বকেয়া / উচ্চ ঝুঁকি';
         behaviorLabelEn = 'Chronic Defaulter';
@@ -409,7 +411,10 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
       totalDueFees: duesSummary.totalDue,
       currentMonthDueFees: duesSummary.currentMonthDue,
       agedDueFees: duesSummary.agedDue,
-      totalPaidStudentsCount: duesSummary.paidStudentsCount,
+      // 2 Dec 2026 (Bug 4): count profiles with nothing owed anywhere
+      // instead of the arithmetic residual (total − debtors), which
+      // counted a current-month-only student as "paid".
+      totalPaidStudentsCount: studentFeeProfiles.filter(p => p.totalDue === 0 && p.dueThisMonth === 0).length,
       totalDueStudentsCount: duesSummary.dueStudentsCount,
       chronicDefaulterCount,
       collectionRate,
