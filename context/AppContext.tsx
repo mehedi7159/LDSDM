@@ -184,6 +184,7 @@ import {
   TRASH_CLOUD_FAILURE_MESSAGE,
   clearPendingConfirm,
   readPendingConfirms,
+  serializeFieldConfirm,
   type CloudConfirmResult,
 } from '../services/cloudConfirm';
 import { migrateNoticesToCollection, migrateFieldToCollection, trashCollectionTakeoverList, migrateSettingsToCollection, attendanceRecordKey } from '../services/migrationSplit';
@@ -7205,6 +7206,13 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     trashEntries: { id: string }[],
     failureMessage?: string
   ): Promise<CloudConfirmResult> => {
+    // 2 Dec 2026 reload-race fix (E.2i): pre-queue the delete
+    // SYNCHRONOUSLY before the write — the confirmStudentDeleteCloudSync
+    // pattern (25 Nov). A reload mid-confirm then leaves a queue entry
+    // and the boot retry replays the delete instead of resurrecting it.
+    // The failure path re-queues the same op (merged by ids, no dupes).
+    queuePendingPayload({ op: 'delete', removals, trashEntries, updatedBy: confirmActorName() });
+    refreshPendingPayloads();
     const result = await confirmCloudWrite(
       () => writeDeleteFieldsToCloud(removals, trashEntries, confirmActorName()),
       failureMessage || DELETE_CLOUD_FAILURE_MESSAGE
@@ -7214,6 +7222,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         const keyFn = fieldKeyFn(removal.field);
         lastConfirmedRef.current[removal.field] = (lastConfirmedRef.current[removal.field] || []).filter((r: any) => !removal.ids.includes(keyFn(r)));
         clearPendingPayloadsForField(removal.field);
+      }
+      // The pre-queued op survives the field clears with its trash
+      // entries alone — drop those too once the write is confirmed
+      // (the student-delete path does the same).
+      if (trashEntries.length > 0) {
+        clearPendingPayloadsForField('trashBin');
       }
       if (trashEntries.length > 0) {
         lastConfirmedRef.current['trashBin'] = mergeRecordsByKey(lastConfirmedRef.current['trashBin'] || [], trashEntries, (r: any) => (r.id ? String(r.id) : ''));
@@ -7360,13 +7374,21 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       queuePendingPayload({ field: 'students', op: 'upsert', records: delta, updatedBy: confirmActorName() });
       refreshPendingPayloads();
     }
-    const result = await confirmCloudWrite(
-      () => writeStudentsFieldToCloud(list, confirmActorName()),
-      STUDENTS_CLOUD_FAILURE_MESSAGE,
-      // 7 Nov 2026 emergency: the student form must SHOW the real reason
-      // (timeout vs refusal) — a swallowed generic message looks exactly
-      // like a dead Save button.
-      { includeRawError: true }
+    // 2 Dec 2026 reload-race fix (E.1): serialize same-field confirms —
+    // two concurrent full-list writes raced last-write-wins (ADD then
+    // EDIT: the stale ADD write could commit after the EDIT write and
+    // silently lose the edit, because the queue was already empty).
+    // The chain makes the newest list commit last; the delta queued
+    // above stays queued until its own write lands.
+    const result = await serializeFieldConfirm('students', () =>
+      confirmCloudWrite(
+        () => writeStudentsFieldToCloud(list, confirmActorName()),
+        STUDENTS_CLOUD_FAILURE_MESSAGE,
+        // 7 Nov 2026 emergency: the student form must SHOW the real reason
+        // (timeout vs refusal) — a swallowed generic message looks exactly
+        // like a dead Save button.
+        { includeRawError: true }
+      )
     );
     if (result.success) {
       confirmUpsertSuccess('students', list, 'students');
@@ -7445,14 +7467,19 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       queuePendingPayload({ field: 'users', op: 'upsert', records: userDelta, updatedBy: confirmActorName() });
     }
     if (teacherDelta.length > 0 || userDelta.length > 0) refreshPendingPayloads();
-    const result = await confirmCloudWrite(
-      () => writeStaffFieldsToCloud(teacherList, userList, confirmActorName()),
-      STAFF_CLOUD_FAILURE_MESSAGE,
-      // 7 Nov 2026 Job 3 (staff instant save): the background confirm
-      // must SHOW the real reason (timeout vs refusal) — a swallowed
-      // generic message looks exactly like a dead Save button. Same as
-      // the student and fee fixes.
-      { includeRawError: true }
+    // 2 Dec 2026 reload-race fix (E.1): same-field serialization as
+    // the students confirm — the teachers+users write goes out as one
+    // call, so one 'staff' chain orders it against other staff saves.
+    const result = await serializeFieldConfirm('staff', () =>
+      confirmCloudWrite(
+        () => writeStaffFieldsToCloud(teacherList, userList, confirmActorName()),
+        STAFF_CLOUD_FAILURE_MESSAGE,
+        // 7 Nov 2026 Job 3 (staff instant save): the background confirm
+        // must SHOW the real reason (timeout vs refusal) — a swallowed
+        // generic message looks exactly like a dead Save button. Same as
+        // the student and fee fixes.
+        { includeRawError: true }
+      )
     );
     if (result.success) {
       confirmUpsertSuccess('teachers', teacherList, 'staff');

@@ -1743,6 +1743,26 @@ function serializeMainStoreTrashWrite<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * 2 Dec 2026 reload-race fix (E.1): one promise chain per confirm
+ * field. Two concurrent full-list confirms for one field raced
+ * last-write-wins (ADD then EDIT: the stale ADD write could commit
+ * after the EDIT write and silently lose the edit, because the
+ * success callback clears the queue by "what I wrote"). Chaining
+ * each field's writes in call order makes the newest list commit
+ * last. A failing write still releases the chain for the next
+ * caller, and each caller still sees its own result.
+ */
+const fieldConfirmChains = new Map<string, (run: () => Promise<any>) => Promise<any>>();
+export function serializeFieldConfirm<T>(field: string, run: () => Promise<T>): Promise<T> {
+  let chain = fieldConfirmChains.get(field);
+  if (!chain) {
+    chain = createWriteChain();
+    fieldConfirmChains.set(field, chain);
+  }
+  return chain(run) as Promise<T>;
+}
+
+/**
  * Phase 1 DELETE writer (upsert/delete split): removes EXACTLY the
  * named ids from their fields AND appends the given trash entries in
  * the SAME write, failing closed if the write itself fails. An id
