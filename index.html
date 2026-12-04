@@ -77,6 +77,14 @@
         --ui-font: 'Anek Bangla', 'Inter', sans-serif;
       }
 
+      /* View Transition (Dashboard tab switch, 4 Dec 2026): the wipe
+         is drawn by WAAPI on ::view-transition-new(root) — the default
+         cross-fade is off so the old page stays put underneath. */
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation: none;
+      }
+
       [data-theme="indigo"] {
         --color-brand: #4f46e5;
         --color-brand-hover: #4338ca;
