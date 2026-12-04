@@ -130,7 +130,8 @@
     "test:fee-paid-this-month": "tsx scripts/verify-fee-paid-this-month.ts",
     "test:retry-updates-last-synced": "tsx scripts/verify-retry-updates-last-synced.ts",
     "test:reload-race-2026-12-02": "tsx scripts/verify-reload-race-2026-12-02.ts",
-    "test:batch-i-2026-12-03": "tsx scripts/verify-batch-i-2026-12-03.ts"
+    "test:batch-i-2026-12-03": "tsx scripts/verify-batch-i-2026-12-03.ts",
+    "test:cache-first-2026-12-04": "tsx scripts/verify-cache-first-2026-12-04.ts"
   },
   "dependencies": {
     "@google/genai": "^1.38.0",

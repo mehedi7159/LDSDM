@@ -321,6 +321,12 @@ interface AppState {
   // localStorage-backed staff rows until then (or the timeout below).
   cloudHydrated: boolean;
   cloudHydrationTimedOut: boolean;
+  // Cache-first (4 Dec 2026): 'cache' while the saved local copy is
+  // showing, 'live' once the feeds settled with a snapshot, 'empty'
+  // when there is no local copy at all. cacheSavedAt is the local
+  // copy's age (ms since epoch, null when never stamped).
+  dataSource: 'cache' | 'live' | 'empty';
+  cacheSavedAt: number | null;
   mode: AppMode;
   isAdmin: boolean;
   authUser: User | null;
@@ -1048,11 +1054,33 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // read); cloudHydrationTimedOut turns true ONLY when the 30 s
   // backstop below expires with still no settled snapshot. While the
   // first snapshot is merely still on its way, the syncing spinner
-  // keeps showing and the unavailable panel must NOT appear. Server-only
-  // display is preserved exactly: no localStorage-derived row is ever
-  // rendered, not on boot, not after timeout, not offline.
+  // keeps showing and the unavailable panel must NOT appear.
+  // Cache-first (4 Dec 2026, principal's yes — reverses his 1 Nov
+  // server-only rule): the saved local copy renders first (the gate
+  // lets it through with an honest saved-date banner) and the server
+  // data replaces it when the feeds hydrate. dataSource is 'cache'
+  // while the local copy is showing, 'live' once the feeds settled
+  // with a snapshot, 'empty' when there is no local copy at all.
   const [cloudHydrated, setCloudHydrated] = useState(false);
   const [cloudHydrationTimedOut, setCloudHydrationTimedOut] = useState(false);
+  // Boot-time cache presence (first render only — the lists are the
+  // localStorage mirrors until the first snapshot replaces them).
+  const bootHasCacheRef = useRef(students.length > 0 || marks.length > 0 || classes.length > 0);
+  const [dataSource, setDataSource] = useState<'cache' | 'live' | 'empty'>(() =>
+    bootHasCacheRef.current ? 'cache' : 'empty'
+  );
+  const [cacheSavedAt, setCacheSavedAt] = useState<number | null>(() => {
+    try {
+      const v = Number(localStorage.getItem('ldsdm_cache_saved_at'));
+      return Number.isFinite(v) && v > 0 ? v : null;
+    } catch { return null; }
+  });
+  // Ref mirror of cloudHydrated for the confirm/retry write gates
+  // (state is stale inside the listener-effect closures).
+  const cloudHydratedRef = useRef(false);
+  // Set ONLY when a collection snapshot is actually applied (never by
+  // a manual force-pull, which re-reads without a snapshot).
+  const snapshotArrivedRef = useRef(false);
   
   // Auth state - Authoritative Firebase Auth & Custom Claims (Zero Trust in LocalStorage flags)
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -1800,6 +1828,25 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       && hasLoadedSettingsCollectionRef.current
       && hasLoadedAttendanceCollectionsRef.current
       && hasLoadedStaffCollectionRef.current;
+  };
+
+  // Cache-first (4 Dec 2026): hydration is a property of the settled
+  // flags, not of the last snapshot — the last flag can settle via an
+  // error callback with no further snapshot arriving, which used to
+  // strand the gate on the spinner until the 30 s red panel. Called
+  // from applyRemoteData and from every mark*Settled function.
+  const maybeSetHydrated = () => {
+    if (cloudHydratedRef.current) return;
+    if (feedKindRef.current === 'public' || !allCollectionsSettled()) return;
+    // No snapshot and no saved copy: nothing to show — withhold
+    // hydration so the 30 s backstop still raises the red panel
+    // (pre-change behaviour for a fresh device / first login).
+    if (!snapshotArrivedRef.current && !bootHasCacheRef.current) return;
+    cloudHydratedRef.current = true;
+    setCloudHydrated(true);
+    // Live only if a snapshot actually arrived; an all-error settle
+    // keeps the cached banner (honest) while the gate still opens.
+    if (snapshotArrivedRef.current) setDataSource('live');
   };
   // Job 1 (notices split): once the notices collection feed has
   // delivered docs, it is the read source — main_store notices are
@@ -3196,6 +3243,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   const applyRemoteData = (data: any, opts?: { fromNoticesCollection?: boolean; fromScheduleCollection?: ScheduleSplitField; fromClassesCollection?: boolean; fromAcademicCollection?: boolean; fromFeesCollection?: boolean; fromRemarksCollection?: boolean; fromPromotionHistoryCollection?: boolean; fromStaffLeavesCollection?: boolean; fromTransactionsCollection?: boolean; fromMarksCollection?: boolean; fromStudentsCollection?: boolean; fromStaffCollection?: boolean; fromTrashCollection?: boolean; fromSettingsCollection?: boolean; fromAttendanceCollection?: boolean }) => {
     if (!data) return;
     hasLoadedRemoteRef.current = true;
+    snapshotArrivedRef.current = true;
     isRemoteUpdateRef.current = true;
     // Phase 1: the values this snapshot actually applied, so the
     // queued-payload preservation at the end can merge over them.
@@ -3580,11 +3628,19 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const timeStr = new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     setCloudLastSynced(timeStr);
 
+    // Cache-first: stamp the local copy's age (non-public only — the
+    // portal subset must never pose as the full cache).
+    if (feedKindRef.current !== 'public') {
+      const now = Date.now();
+      try { localStorage.setItem('ldsdm_cache_saved_at', String(now)); } catch {}
+      setCacheSavedAt(now);
+    }
+
     // Job 16: the app is hydrated once every collection feed has
     // delivered its first snapshot (or errored) — main_store is frozen
     // and no longer the hydration signal. Public sessions never set
     // it (their data is the portal subset, not the full store).
-    if (feedKindRef.current !== 'public' && allCollectionsSettled()) setCloudHydrated(true);
+    maybeSetHydrated();
 
     setTimeout(() => {
       isRemoteUpdateRef.current = false;
@@ -3865,6 +3921,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       if (scheduleFeedSettledRef.current.classRoutines && scheduleFeedSettledRef.current.syllabusItems && scheduleFeedSettledRef.current.calendarEvents) {
         hasLoadedScheduleCollectionsRef.current = true;
       }
+      maybeSetHydrated();
     };
 
     const startScheduleFeeds = () => {
@@ -3930,6 +3987,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       if (classesFeedSettledRef.current.classes && classesFeedSettledRef.current.sections && classesFeedSettledRef.current.academicYears) {
         hasLoadedClassesCollectionsRef.current = true;
       }
+      maybeSetHydrated();
     };
 
     const startClassesFeeds = () => {
@@ -3986,6 +4044,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       if (academicFeedSettledRef.current.subjects && academicFeedSettledRef.current.exams && academicFeedSettledRef.current.examSubjectAssignments && academicFeedSettledRef.current.classSubjectAssignments && academicFeedSettledRef.current.teacherSubjectAssignments && academicFeedSettledRef.current.classTeacherAssignments) {
         hasLoadedAcademicCollectionsRef.current = true;
       }
+      maybeSetHydrated();
     };
 
     const startAcademicFeeds = () => {
@@ -4039,6 +4098,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       if (feesFeedSettledRef.current.feeTypes && feesFeedSettledRef.current.feeStructures) {
         hasLoadedFeesCollectionsRef.current = true;
       }
+      maybeSetHydrated();
     };
 
     const startFeesFeeds = () => {
@@ -4091,6 +4151,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const markRemarksFeedSettled = () => {
       remarksFeedSettledRef.current = true;
       hasLoadedRemarksCollectionRef.current = true;
+      maybeSetHydrated();
     };
 
     const startRemarksFeed = () => {
@@ -4148,6 +4209,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const markPromotionHistoryFeedSettled = () => {
       promotionHistoryFeedSettledRef.current = true;
       hasLoadedPromotionHistoryCollectionRef.current = true;
+      maybeSetHydrated();
     };
 
     const startPromotionHistoryFeed = () => {
@@ -4203,6 +4265,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // only settles the auto-sync guard; main_store keeps showing.
     const markLeavesFeedSettled = () => {
       hasLoadedLeavesCollectionRef.current = true;
+      maybeSetHydrated();
     };
 
     const startLeavesFeed = () => {
@@ -4263,6 +4326,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // applied at takeover).
     const markTransactionsFeedSettled = () => {
       hasLoadedTransactionsCollectionRef.current = true;
+      maybeSetHydrated();
     };
 
     const startTransactionsFeed = () => {
@@ -4325,6 +4389,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const markMarksFeedSettled = () => {
       marksFeedSettledRef.current = true;
       hasLoadedMarksCollectionRef.current = true;
+      maybeSetHydrated();
     };
 
     const startMarksFeed = () => {
@@ -4382,6 +4447,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // settles the auto-sync guard; main_store keeps showing.
     const markStudentsFeedSettled = () => {
       hasLoadedStudentsCollectionRef.current = true;
+      maybeSetHydrated();
     };
 
     const startStudentsFeed = () => {
@@ -4454,6 +4520,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // main_store keeps showing.
     const markStaffFeedSettled = () => {
       hasLoadedStaffCollectionRef.current = true;
+      maybeSetHydrated();
     };
 
     const startStaffFeed = () => {
@@ -4551,6 +4618,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const markTrashFeedSettled = () => {
       trashFeedSettledRef.current = true;
       hasLoadedTrashCollectionRef.current = true;
+      maybeSetHydrated();
     };
 
     const startTrashFeed = () => {
@@ -4645,6 +4713,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
           const data = snapshot.exists() ? (snapshot.data() as any) : null;
           lastCollectionSettingsRef.current = data;
           hasLoadedSettingsCollectionRef.current = true;
+          maybeSetHydrated();
           // Attendance-cleanup marker (28 Nov 2026): the Backup Hub
           // cleanup action writes attendanceClearedAt to this doc;
           // every device clears its own local attendance mirrors
@@ -4675,6 +4744,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
           console.warn('Settings snapshot listener notice:', error?.message || error);
           // Fallback stays in place: main_store settings keep showing.
           hasLoadedSettingsCollectionRef.current = true;
+          maybeSetHydrated();
         }
       );
     };
@@ -4684,6 +4754,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       if (attendanceFeedSettledRef.current.dailyStudentAttendance && attendanceFeedSettledRef.current.dailyStaffAttendance) {
         hasLoadedAttendanceCollectionsRef.current = true;
       }
+      maybeSetHydrated();
     };
 
     // Job 9 read-switch: the attendance collection feeds. Once a feed
@@ -6946,6 +7017,31 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     setCloudStatus('error');
   };
 
+  // Cache-first (4 Dec 2026): while the feeds have not hydrated, an
+  // explicit save must queue-only — a stale full list must never
+  // overwrite newer cloud records for the same id. Returns true when
+  // the caller must skip its cloud write (delta already queued; the
+  // hydration retry replays it). The caller returns { success: true }
+  // — the save landed locally + queued, the modal stays closed and
+  // the Diagnostics queue shows it pending. Never call
+  // confirmUpsertSuccess on this path: it would clear the queue
+  // unconfirmed and mark the local list as confirmed.
+  const queueOnlyWhileCached = (field: string, list: any[]): boolean => {
+    if (cloudHydratedRef.current) return false;
+    const delta = diffRecords(field, lastConfirmedRef.current[field], list);
+    if (delta.length > 0) {
+      queuePendingPayload({ field, op: 'upsert', records: delta, updatedBy: confirmActorName() });
+      refreshPendingPayloads();
+    }
+    return true;
+  };
+  const queueScalarOnlyWhileCached = (field: string, value: any): boolean => {
+    if (cloudHydratedRef.current) return false;
+    queuePendingPayload({ field, op: 'upsert', scalarValue: value, hasScalar: true, updatedBy: confirmActorName() });
+    refreshPendingPayloads();
+    return true;
+  };
+
   const confirmScalarSuccess = (field: string, value: any) => {
     lastConfirmedRef.current[field] = value;
     clearPendingPayloadsForField(field);
@@ -7213,6 +7309,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // The failure path re-queues the same op (merged by ids, no dupes).
     queuePendingPayload({ op: 'delete', removals, trashEntries, updatedBy: confirmActorName() });
     refreshPendingPayloads();
+    if (!cloudHydratedRef.current) return { success: true };
     const result = await confirmCloudWrite(
       () => writeDeleteFieldsToCloud(removals, trashEntries, confirmActorName()),
       failureMessage || DELETE_CLOUD_FAILURE_MESSAGE
@@ -7250,6 +7347,11 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     upserts: Record<string, any[]>,
     failureMessage?: string
   ): Promise<CloudConfirmResult> => {
+    if (!cloudHydratedRef.current) {
+      queuePendingPayload({ op: 'trashOp', removeTrashIds, upserts, updatedBy: confirmActorName() });
+      refreshPendingPayloads();
+      return { success: true };
+    }
     const result = await confirmCloudWrite(
       () => writeTrashOpToCloud(removeTrashIds, upserts, confirmActorName()),
       failureMessage || TRASH_CLOUD_FAILURE_MESSAGE
@@ -7277,6 +7379,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   const confirmAttendanceCloudSync = async (): Promise<CloudConfirmResult> => {
     const records = dailyAttendanceService.getAllStudentRecords();
     setDailyStudentAttendance(records);
+    if (queueOnlyWhileCached('dailyStudentAttendance', records)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeAttendanceFieldToCloud(records, confirmActorName()),
       ATTENDANCE_CLOUD_FAILURE_MESSAGE,
@@ -7295,6 +7398,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   const confirmStaffAttendanceCloudSync = async (): Promise<CloudConfirmResult> => {
     const records = dailyAttendanceService.getAllStaffRecords();
     setDailyStaffAttendance(records);
+    if (queueOnlyWhileCached('dailyStaffAttendance', records)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeStaffAttendanceFieldToCloud(records, confirmActorName()),
       ATTENDANCE_CLOUD_FAILURE_MESSAGE,
@@ -7318,6 +7422,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // setState from addTransaction has not landed yet at save time.
     // The no-arg retry path reads through transactionsRef instead.
     const list = nextTransactions ?? transactionsRef.current;
+    if (queueOnlyWhileCached('transactions', list)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeTransactionsFieldToCloud(list, confirmActorName()),
       failureMessage || FEE_CLOUD_FAILURE_MESSAGE,
@@ -7343,6 +7448,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     nextMarks?: MarkRecord[]
   ): Promise<CloudConfirmResult> => {
     const list = nextMarks ?? marksRef.current;
+    if (queueOnlyWhileCached('marks', list)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeMarksFieldToCloud(list, confirmActorName()),
       MARKS_CLOUD_FAILURE_MESSAGE,
@@ -7380,6 +7486,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // silently lose the edit, because the queue was already empty).
     // The chain makes the newest list commit last; the delta queued
     // above stays queued until its own write lands.
+    if (!cloudHydratedRef.current) return { success: true };
     const result = await serializeFieldConfirm('students', () =>
       confirmCloudWrite(
         () => writeStudentsFieldToCloud(list, confirmActorName()),
@@ -7425,6 +7532,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // duplicate write).
     queuePendingPayload({ op: 'delete', removals: [{ field: 'students', ids: op.deletedIds }], trashEntries: op.trashEntries, updatedBy: confirmActorName() });
     refreshPendingPayloads();
+    if (!cloudHydratedRef.current) return { success: true };
     const result = await confirmCloudWrite(
       () => writeDeleteFieldsToCloud([{ field: 'students', ids: op.deletedIds }], op.trashEntries, confirmActorName()),
       STUDENT_DELETE_CLOUD_FAILURE_MESSAGE
@@ -7470,6 +7578,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // 2 Dec 2026 reload-race fix (E.1): same-field serialization as
     // the students confirm — the teachers+users write goes out as one
     // call, so one 'staff' chain orders it against other staff saves.
+    if (!cloudHydratedRef.current) return { success: true };
     const result = await serializeFieldConfirm('staff', () =>
       confirmCloudWrite(
         () => writeStaffFieldsToCloud(teacherList, userList, confirmActorName()),
@@ -7495,6 +7604,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     nextNotices?: NoticeItem[]
   ): Promise<CloudConfirmResult> => {
     const list = nextNotices ?? noticesRef.current;
+    if (queueOnlyWhileCached('notices', list)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeNoticesFieldToCloud(list, confirmActorName()),
       NOTICES_CLOUD_FAILURE_MESSAGE,
@@ -7512,6 +7622,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   };
 
   const confirmScheduleCloudSync = async (): Promise<CloudConfirmResult> => {
+    if (!cloudHydratedRef.current) {
+      queueOnlyWhileCached('classRoutines', academicScheduleService.getRoutines());
+      queueOnlyWhileCached('syllabusItems', academicScheduleService.getSyllabusItems());
+      queueOnlyWhileCached('calendarEvents', academicScheduleService.getCalendarEvents());
+      return { success: true };
+    }
     const result = await confirmCloudWrite(
       () => writeScheduleFieldsToCloud(
         academicScheduleService.getRoutines(),
@@ -7545,6 +7661,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     nextLeaves?: StaffLeaveRecord[]
   ): Promise<CloudConfirmResult> => {
     const list = nextLeaves ?? staffLeavesRef.current;
+    if (queueOnlyWhileCached('staffLeaves', list)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeStaffLeavesFieldToCloud(list, confirmActorName()),
       LEAVE_CLOUD_FAILURE_MESSAGE,
@@ -7568,6 +7685,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     nextStructures?: ClassFeeStructure[]
   ): Promise<CloudConfirmResult> => {
     const list = nextStructures ?? feeStructuresRef.current;
+    if (queueOnlyWhileCached('feeStructures', list)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeFeeStructuresFieldToCloud(list, confirmActorName()),
       FEE_STRUCTURES_CLOUD_FAILURE_MESSAGE
@@ -7584,6 +7702,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     nextTypes?: FeeTypeDef[]
   ): Promise<CloudConfirmResult> => {
     const list = nextTypes ?? feeTypesRef.current;
+    if (queueOnlyWhileCached('feeTypes', list)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeFeeTypesFieldToCloud(list, confirmActorName()),
       FEE_TYPES_CLOUD_FAILURE_MESSAGE
@@ -7601,6 +7720,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // confirms (explicit next-list or ref, confirmed-or-payload-queued).
   const confirmExamsCloudSync = async (nextExams?: Exam[]): Promise<CloudConfirmResult> => {
     const list = nextExams ?? examsRef.current;
+    if (queueOnlyWhileCached('exams', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeExamsFieldToCloud(list, confirmActorName()), EXAMS_CLOUD_FAILURE_MESSAGE, { includeRawError: true });
     if (result.success) { confirmUpsertSuccess('exams', list); } else { confirmUpsertFailure('exams', list); }
     return result;
@@ -7608,6 +7728,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmExamSubjectAssignmentsCloudSync = async (next?: ExamSubjectAssignment[]): Promise<CloudConfirmResult> => {
     const list = next ?? examSubjectAssignmentsRef.current;
+    if (queueOnlyWhileCached('examSubjectAssignments', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeExamSubjectAssignmentsFieldToCloud(list, confirmActorName()), ASSIGNMENTS_CLOUD_FAILURE_MESSAGE, { includeRawError: true });
     if (result.success) { confirmUpsertSuccess('examSubjectAssignments', list); } else { confirmUpsertFailure('examSubjectAssignments', list); }
     return result;
@@ -7615,6 +7736,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmClassSubjectAssignmentsCloudSync = async (next?: ClassSubjectAssignment[]): Promise<CloudConfirmResult> => {
     const list = next ?? classSubjectAssignmentsRef.current;
+    if (queueOnlyWhileCached('classSubjectAssignments', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeClassSubjectAssignmentsFieldToCloud(list, confirmActorName()), ASSIGNMENTS_CLOUD_FAILURE_MESSAGE);
     if (result.success) { confirmUpsertSuccess('classSubjectAssignments', list); } else { confirmUpsertFailure('classSubjectAssignments', list); }
     return result;
@@ -7622,6 +7744,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmTeacherSubjectAssignmentsCloudSync = async (next?: TeacherSubjectAssignment[]): Promise<CloudConfirmResult> => {
     const list = next ?? teacherSubjectAssignmentsRef.current;
+    if (queueOnlyWhileCached('teacherSubjectAssignments', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeTeacherSubjectAssignmentsFieldToCloud(list, confirmActorName()), ASSIGNMENTS_CLOUD_FAILURE_MESSAGE);
     if (result.success) { confirmUpsertSuccess('teacherSubjectAssignments', list); } else { confirmUpsertFailure('teacherSubjectAssignments', list); }
     return result;
@@ -7629,6 +7752,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmClassTeacherAssignmentsCloudSync = async (next?: ClassTeacherAssignment[]): Promise<CloudConfirmResult> => {
     const list = next ?? classTeacherAssignmentsRef.current;
+    if (queueOnlyWhileCached('classTeacherAssignments', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeClassTeacherAssignmentsFieldToCloud(list, confirmActorName()), ASSIGNMENTS_CLOUD_FAILURE_MESSAGE);
     if (result.success) { confirmUpsertSuccess('classTeacherAssignments', list); } else { confirmUpsertFailure('classTeacherAssignments', list); }
     return result;
@@ -7636,6 +7760,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmPromotionHistoryCloudSync = async (next?: PromotionHistoryRecord[]): Promise<CloudConfirmResult> => {
     const list = next ?? promotionHistoryRef.current;
+    if (queueOnlyWhileCached('promotionHistory', list)) return { success: true };
     const result = await confirmCloudWrite(
       () => writePromotionHistoryFieldToCloud(list, confirmActorName()),
       PROMOTION_CLOUD_FAILURE_MESSAGE,
@@ -7649,6 +7774,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmRemarksCloudSync = async (next?: RemarkRecord[]): Promise<CloudConfirmResult> => {
     const list = next ?? remarksRef.current;
+    if (queueOnlyWhileCached('remarks', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeRemarksFieldToCloud(list, confirmActorName()), REMARKS_CLOUD_FAILURE_MESSAGE);
     if (result.success) { confirmUpsertSuccess('remarks', list); } else { confirmUpsertFailure('remarks', list); }
     return result;
@@ -7656,6 +7782,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmSubjectsCloudSync = async (next?: Subject[]): Promise<CloudConfirmResult> => {
     const list = next ?? subjectsRef.current;
+    if (queueOnlyWhileCached('subjects', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeSubjectsFieldToCloud(list, confirmActorName()), SUBJECTS_CLOUD_FAILURE_MESSAGE, { includeRawError: true });
     if (result.success) { confirmUpsertSuccess('subjects', list); } else { confirmUpsertFailure('subjects', list); }
     return result;
@@ -7663,6 +7790,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmClassesCloudSync = async (next?: SchoolClass[]): Promise<CloudConfirmResult> => {
     const list = next ?? classesRef.current;
+    if (queueOnlyWhileCached('classes', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeClassesFieldToCloud(list, confirmActorName()), CLASSES_CLOUD_FAILURE_MESSAGE, { includeRawError: true });
     if (result.success) { confirmUpsertSuccess('classes', list); } else { confirmUpsertFailure('classes', list); }
     return result;
@@ -7670,6 +7798,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmAcademicYearsCloudSync = async (next?: AcademicYear[]): Promise<CloudConfirmResult> => {
     const list = next ?? academicYearsRef.current;
+    if (queueOnlyWhileCached('academicYears', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeAcademicYearsFieldToCloud(list, confirmActorName()), EXAMS_CLOUD_FAILURE_MESSAGE);
     if (result.success) { confirmUpsertSuccess('academicYears', list); } else { confirmUpsertFailure('academicYears', list); }
     return result;
@@ -7677,6 +7806,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmSectionsCloudSync = async (next?: Section[]): Promise<CloudConfirmResult> => {
     const list = next ?? sectionsRef.current;
+    if (queueOnlyWhileCached('sections', list)) return { success: true };
     const result = await confirmCloudWrite(() => writeSectionsFieldToCloud(list, confirmActorName()), SECTIONS_CLOUD_FAILURE_MESSAGE, { includeRawError: true });
     if (result.success) { confirmUpsertSuccess('sections', list); } else { confirmUpsertFailure('sections', list); }
     return result;
@@ -7684,6 +7814,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmSchoolProfileCloudSync = async (nextProfile?: SchoolProfile): Promise<CloudConfirmResult> => {
     const profile = nextProfile ?? schoolProfileRef.current;
+    if (queueScalarOnlyWhileCached('schoolProfile', profile)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeSchoolProfileFieldToCloud(profile as any, confirmActorName()),
       SCHOOL_PROFILE_CLOUD_FAILURE_MESSAGE,
@@ -7699,6 +7830,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmMarkEntryEnabledCloudSync = async (nextValue?: boolean): Promise<CloudConfirmResult> => {
     const value = nextValue ?? markEntryEnabledRef.current;
+    if (queueScalarOnlyWhileCached('markEntryEnabled', value)) return { success: true };
     const result = await confirmCloudWrite(
       () => writeMarkEntryEnabledFieldToCloud(value, confirmActorName()),
       MARK_ENTRY_CLOUD_FAILURE_MESSAGE,
@@ -7736,6 +7868,21 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         try { localStorage.removeItem('ldsdm_last_retry_error'); } catch {}
       }
       return { success: true };
+    }
+    // Cache-first: never replay stored payloads before hydration — a
+    // pre-hydration delta is diffed against an empty confirmed list,
+    // so replaying it would write the whole stale list over newer
+    // cloud records. The hydration effect below replays it instead.
+    if (!cloudHydratedRef.current) {
+      const errObj = {
+        message: 'সার্ভার তথ্য এখনো আসেনি — সিঙ্ক হলেই আবার চেষ্টা হবে',
+        timestamp: new Date().toLocaleTimeString('bn-BD')
+      };
+      if (options?.isManual) {
+        setLastRetryError(errObj);
+        try { localStorage.setItem('ldsdm_last_retry_error', JSON.stringify(errObj)); } catch {}
+      }
+      return { success: false, error: errObj.message };
     }
     const hasSession = !!(auth.currentUser || localStorage.getItem('madrasha_active_auth_session') || localStorage.getItem('madrasha_active_app_user_id'));
     if (!hasSession) {
@@ -7912,6 +8059,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     if (authUser) retryPendingCloudConfirms();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUser]);
+
+  // Cache-first: replay anything queued while cached, once the feeds hydrate.
+  useEffect(() => {
+    if (cloudHydrated) void retryPendingCloudConfirms();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloudHydrated]);
 
   // One-time banner fee seeding (2 Nov 2026): the principal's confirmed
   // banner fee chart becomes the saved Fee Setup defaults. Runs once per
@@ -8954,6 +9107,8 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       cloudLastSynced,
       cloudHydrated,
       cloudHydrationTimedOut,
+      dataSource,
+      cacheSavedAt,
       mode,
       isAdmin,
       authUser,
