@@ -193,10 +193,15 @@ const appCtx = readSource('context/AppContext.tsx');
 {
   // (5) The else-branch must only re-apply the confirmed list when it
   // is NON-empty — an empty confirmed list is "not yet known".
+  // 4 Dec 2026 (Batch L): the re-applied list is deduped first
+  // (dedupeTrashEntries([], known)) — the guard is what this check
+  // protects; the deduped form is equally accepted.
   const knownIdx = appCtx.indexOf("const known = lastConfirmedRef.current['trashBin'] || [];");
   const knownBlock = knownIdx >= 0 ? appCtx.slice(knownIdx, knownIdx + 700) : '';
   check('(5) null-branch: confirmed list re-applied only when non-empty (known.length > 0 guard)',
-    knownBlock.includes('known.length > 0') && knownBlock.includes('applyRemoteData({ trashBin: known })'));
+    knownBlock.includes('known.length > 0') &&
+    (knownBlock.includes('applyRemoteData({ trashBin: known })') ||
+     knownBlock.includes('applyRemoteData({ trashBin: dedupeTrashEntries([], known) })')));
 }
 {
   // (6) One shared takeover helper, called from the feed callback AND

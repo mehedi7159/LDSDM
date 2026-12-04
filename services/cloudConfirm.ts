@@ -1927,6 +1927,35 @@ export async function writeDeleteFieldsToCloud(
  * restored records are unioned into their lists in the same write,
  * so a restore can never leave a record in neither list nor trash.
  */
+/**
+ * Pure trash-removal computation for writeTrashOpToCloud (testable
+ * without Firestore). Removes the named entries AND every stacked
+ * copy of the same record (same type + data.id): the displayed bin is
+ * deduped (Batch L), so the caller names only one copy's id — a hidden
+ * twin must not survive, or its data.id would block the restore in the
+ * tombstone guard. Returns the remaining trash list and the data ids
+ * that still block an upsert (entries still in trash after this write).
+ */
+export function computeTrashOpRemoval(
+  existingTrash: any[],
+  removeTrashIds: string[]
+): { remainingTrash: any[]; blockedDataIds: Set<string> } {
+  const idSet = new Set((removeTrashIds || []).filter((id) => typeof id === 'string' && id.length > 0));
+  const removedKeys = new Set(
+    (existingTrash || [])
+      .filter((t: any) => t?.id && idSet.has(String(t.id)) && t?.data?.id != null && String(t.data.id) !== '')
+      .map((t: any) => `${t.type ?? ''}:${String(t.data.id)}`)
+  );
+  const remainingTrash = (existingTrash || []).filter((t: any) =>
+    !t.id || (!idSet.has(String(t.id)) && !removedKeys.has(`${t.type ?? ''}:${t.data?.id != null ? String(t.data.id) : ''}`))
+  );
+  const blockedDataIds = new Set<string>();
+  remainingTrash.forEach((t: any) => {
+    if (t?.id && t?.data?.id) blockedDataIds.add(String(t.data.id));
+  });
+  return { remainingTrash, blockedDataIds };
+}
+
 export async function writeTrashOpToCloud(
   removeTrashIds: string[],
   upserts: Record<string, Record<string, any>[]>,
@@ -1941,18 +1970,16 @@ export async function writeTrashOpToCloud(
     const data = (snap.exists() ? snap.data() : {}) as Record<string, unknown>;
     const payload: Record<string, unknown> = { updatedBy, updatedAt: new Date().toISOString() };
     const existingTrash = (data.trashBin as { id: string }[] | undefined) || [];
-    const idSet = new Set(ids);
-    payload.trashBin = existingTrash.filter((t) => !t.id || !idSet.has(String(t.id)));
+    // 4 Dec 2026 (Batch L): removal + tombstone guard via the pure
+    // helper — stacked copies of a removed record go too.
+    const { remainingTrash, blockedDataIds: trashedDataIds } = computeTrashOpRemoval(existingTrash, ids);
+    payload.trashBin = remainingTrash;
     // RC (13 Nov 2026 live audit): tombstone guard — a restore
     // replayed after its record was trashed again (stale queued
     // payload, another tab, in-flight confirm) must not resurrect
-    // it. The record's OWN trash entry is removed by THIS call, so
-    // it never blocks its own restore; any OTHER trash entry for
-    // the same record does.
-    const trashedDataIds = new Set<string>();
-    existingTrash.forEach((t: any) => {
-      if (t?.id && !idSet.has(String(t.id)) && t?.data?.id) trashedDataIds.add(String(t.data.id));
-    });
+    // it. The record's OWN trash entries are removed by THIS call
+    // (all stacked copies), so they never block their own restore;
+    // any OTHER trash entry for the same record does.
     const writtenFields: [string, Record<string, any>[]][] = [];
     for (const [field, records] of upsertFields) {
       const keyFn = fieldKeyFn(field);
