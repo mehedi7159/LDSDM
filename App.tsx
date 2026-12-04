@@ -4,6 +4,7 @@ import { resolveGuardianChildren } from './services/guardianScope';
 import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { loadUserPrefs, applyPrefPreview } from './services/userPreferences';
+import { switchTabWithTransition, type ViewTransitionOrigin } from './services/viewTransition';
 import { AppProvider, useApp } from './context/AppContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastContainer } from './components/ui/ToastContainer';
@@ -111,9 +112,14 @@ const AppContent = () => {
   // only — no permission gate is changed: the principal already opens
   // this same backup centre via Settings > Backup.
   const [settingsSubTab, setSettingsSubTab] = useState<ReportsSettingsSubTab | null>(null);
-  const handleLayoutTabChange = (tab: string) => {
+  const handleLayoutTabChange = (tab: string, origin?: ViewTransitionOrigin) => {
     if (tab === 'settings') setSettingsSubTab(null);
-    setActiveTab(tab);
+    // Circular wipe from the clicked tab; scroll-to-top runs inside
+    // the update so the new snapshot already shows the tab at top.
+    switchTabWithTransition(() => {
+      setActiveTab(tab);
+      window.scrollTo(0, 0);
+    }, origin);
   };
   const openSettingsSubTab = (subTab: string) => {
     setActiveTab('settings');

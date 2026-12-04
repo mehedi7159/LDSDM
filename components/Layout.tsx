@@ -3,6 +3,7 @@ import { normalizeRoleKey, roleHomeTab } from '../services/roleResolution';
 import { roleLabelBn } from '../services/staffRole';
 import { findLinkedEmployeeCode } from '../services/staffCode';
 import { topbarAvatarKind } from '../services/profileAvatar';
+import type { ViewTransitionOrigin } from '../services/viewTransition';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   LayoutDashboard, 
@@ -65,7 +66,7 @@ import { RailFlyoutMenu } from './ui/RailFlyoutMenu';
 interface LayoutProps {
   children: React.ReactNode;
   activeTab: string;
-  setActiveTab: (tab: string) => void;
+  setActiveTab: (tab: string, origin?: ViewTransitionOrigin) => void;
   // Sidebar §10 opens a Settings sub-tab instead of its own tab (see
   // the `settingsSubTab` field on MainMenuItem below).
   onOpenSettingsSubTab?: (subTab: string) => void;
@@ -455,7 +456,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
   // Rail state is deliberately left untouched on navigation: a persistent
   // sidebar stays expanded until the user collapses it (the old drawer
   // auto-closed because it was an overlay; the rail is not).
-  const handleTabClick = (itemId: string) => {
+  const handleTabClick = (itemId: string, event?: React.MouseEvent) => {
     // A menu item with a settingsSubTab opens that Settings sub-tab
     // instead of its own tab (sidebar §10 — see the field above).
     const menu = mainMenuItems.find(m => m.targetTab === itemId);
@@ -463,7 +464,9 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
       onOpenSettingsSubTab(menu.settingsSubTab);
       return;
     }
-    setActiveTab(itemId);
+    // Wipe origin: centre of the clicked tab (undefined = screen centre).
+    const rect = event?.currentTarget.getBoundingClientRect();
+    setActiveTab(itemId, rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined);
   };
 
   return (
@@ -480,7 +483,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
           <div className={`w-full ${isRailExpanded ? 'px-3' : 'flex justify-center'}`}>
             <button
               type="button"
-              onClick={() => handleTabClick(homeTab)}
+              onClick={(e) => handleTabClick(homeTab, e)}
  className={`flex items-center gap-2.5 rounded-2xl text-white hover:scale-[1.02] active:scale-95 transition-all cursor-pointer ${
                 isRailExpanded ? 'w-full px-3 py-2.5 justify-start' : 'w-10 h-10 justify-center'
               }`}
@@ -530,7 +533,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
                   <button
                     key={menu.id}
                     type="button"
-                    onClick={() => handleTabClick(menu.targetTab)}
+                    onClick={(e) => handleTabClick(menu.targetTab, e)}
                     title={language === 'bn' ? menu.titleBn : menu.titleEn}
                     className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
                       isActive
@@ -587,7 +590,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
                   <button
                     key={menu.id}
                     type="button"
-                    onClick={() => handleTabClick(menu.targetTab)}
+                    onClick={(e) => handleTabClick(menu.targetTab, e)}
                     className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
                       isActive
  ? 'text-white font-bold'
@@ -626,7 +629,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
                     >
                       <button
                         type="button"
-                        onClick={() => handleTabClick(menu.targetTab)}
+                        onClick={(e) => handleTabClick(menu.targetTab, e)}
                         className="flex-1 min-w-0 px-3 py-2.5 rounded-l-xl text-xs font-semibold flex items-center gap-2.5 text-left cursor-pointer"
                       >
                         <div
@@ -659,7 +662,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
                     <div className="pl-6 mt-1">
                       <button
                         type="button"
-                        onClick={() => handleTabClick('student_profile')}
+                        onClick={(e) => handleTabClick('student_profile', e)}
  className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-left cursor-pointer transition-all ${isProfileActive ? 'text-white font-bold' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
                         style={isProfileActive ? { backgroundColor: 'var(--color-brand, #0d9488)' } : undefined}
                       >
@@ -761,7 +764,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
             <div className="flex min-w-0 flex-1 items-center">
               <button
                 type="button"
-                onClick={() => handleTabClick(homeTab)}
+                onClick={(e) => handleTabClick(homeTab, e)}
                 title={language === 'bn' ? 'হোমে যান' : 'Go to home'}
                 className="min-w-0 flex-1 truncate text-left text-base sm:text-lg lg:text-xl font-extrabold tracking-wide text-slate-900 dark:text-white hover:text-[var(--color-brand)] transition-colors cursor-pointer"
               >
@@ -903,7 +906,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
           <div className="flex items-center justify-around max-w-lg mx-auto">
             {/* 1. Dashboard */}
             <button
-              onClick={() => handleTabClick('dashboard')}
+              onClick={(e) => handleTabClick('dashboard', e)}
               className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
                 activeTab === 'dashboard'
                   ? 'text-[var(--color-brand)] font-bold scale-105'
@@ -916,7 +919,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
 
             {/* 2. Students */}
             <button
-              onClick={() => handleTabClick('students')}
+              onClick={(e) => handleTabClick('students', e)}
               className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
                 activeTab === 'students'
                   ? 'text-[var(--color-brand)] font-bold scale-105'
@@ -929,7 +932,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
 
             {/* 3. Attendance */}
             <button
-              onClick={() => handleTabClick('attendance')}
+              onClick={(e) => handleTabClick('attendance', e)}
               className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
                 activeTab === 'attendance'
                   ? 'text-[var(--color-brand)] font-bold scale-105'
@@ -942,7 +945,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
 
             {/* 4. Results */}
             <button
-              onClick={() => handleTabClick('results')}
+              onClick={(e) => handleTabClick('results', e)}
               className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
                 activeTab === 'results'
                   ? 'text-[var(--color-brand)] font-bold scale-105'
@@ -956,7 +959,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
             {/* 5. Role-Adaptive Quick Slot: Finance for Admin/Accountant, Marks for Teacher, Notices for others */}
             {(isOwnerEmail || isAdmin || isSuperAdmin || hasPermission('finance.view') || hasPermission('finance.collect_fee')) ? (
               <button
-                onClick={() => handleTabClick('finance')}
+                onClick={(e) => handleTabClick('finance', e)}
                 className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
                   activeTab === 'finance'
                     ? 'text-[var(--color-brand)] font-bold scale-105'
@@ -968,7 +971,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
               </button>
             ) : (currentMember?.roleId === 'role_teacher' || currentMember?.role === 'Teacher') ? (
               <button
-                onClick={() => handleTabClick('marks')}
+                onClick={(e) => handleTabClick('marks', e)}
                 className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
                   activeTab === 'marks'
                     ? 'text-[var(--color-brand)] font-bold scale-105'
@@ -980,7 +983,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
               </button>
             ) : (
               <button
-                onClick={() => handleTabClick('notices')}
+                onClick={(e) => handleTabClick('notices', e)}
                 className={`min-h-[48px] min-w-[48px] flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
                   activeTab === 'notices'
                     ? 'text-[var(--color-brand)] font-bold scale-105'
