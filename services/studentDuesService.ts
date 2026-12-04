@@ -453,9 +453,10 @@ export interface TotalDuesSummary {
   totalPaid: number; // target month's recorded payments
   totalStudents: number;
   dueStudentsCount: number; // students with totalDue > 0
-  paidStudentsCount: number; // students with totalDue == 0 (nothing
-  // due at all — a student who paid this month but still owes old
-  // months is NOT counted as paid here).
+  paidStudentsCount: number; // students with totalDue == 0 AND
+  // dueThisMonth == 0 (nothing due at all — a student who paid this
+  // month but still owes old months is NOT counted as paid here, and
+  // neither is a student who only owes this month's fee).
   profiles: StudentDueProfile[]; // current-month profiles (as before)
   entries: TotalDueEntry[]; // per-student combined totals
 }
@@ -501,7 +502,11 @@ export function calculateTotalDues(
     totalPaid: summary.totalPaid,
     totalStudents: students.length,
     dueStudentsCount,
-    paidStudentsCount: summary.totalStudents - dueStudentsCount,
+    // 4 Dec 2026 (Batch J): paid means NO aged dues AND nothing
+    // payable this month — the old residual (total − debtors) counted
+    // a current-month-only debtor as paid (audit: summary 3/174 vs
+    // directory 2/174). Same definition the fee directory uses.
+    paidStudentsCount: entries.filter((e) => e.totalDue === 0 && e.profile.dueThisMonth === 0).length,
     profiles: summary.profiles,
     entries,
   };

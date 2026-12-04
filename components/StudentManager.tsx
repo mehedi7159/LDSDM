@@ -900,7 +900,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-bold text-sm text-gray-900 dark:text-white truncate">{displayName}</span>
                 <span className="text-[10px] font-mono font-bold bg-[var(--color-brand-light)] dark:bg-teal-950/50 text-[var(--color-brand)] dark:text-teal-300 px-1.5 py-0.5 rounded border border-[var(--color-brand-ring)] dark:border-teal-800 shrink-0">
-                  {student.studentId}
+                  {(student.studentId || '').trim() || '—'}
                 </span>
               </div>
               {/* Job 0 (instant save): a record whose background cloud

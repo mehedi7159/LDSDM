@@ -669,17 +669,27 @@ export function pruneQueueAgainstRemoteData(data: Record<string, any>): boolean 
         }
       }
     } else if (item.op === 'delete' && item.removals) {
-      // Check if removals have already taken effect in remote data
+      // Check if removals have already taken effect in remote data.
+      // A removal is confirmed ONLY when its field IS present in the
+      // snapshot and none of its ids are still there. An absent field
+      // is no evidence: every single-field feed snapshot (e.g. the
+      // trash feed's {trashBin: ...}) would otherwise drop the queued
+      // delete as "confirmed" before the boot retry replays it
+      // (4 Dec 2026: teacher trash lost on mid-sync reload — the
+      // upsert branch keeps the item when its field is absent, so
+      // edit held and trash did not).
       let allRemovalsConfirmed = true;
       for (const removal of item.removals) {
-        if (data[removal.field] && Array.isArray(data[removal.field])) {
-          const keyFn = fieldKeyFn(removal.field);
-          const presentIds = new Set(data[removal.field].map((r: any) => keyFn(r)));
-          const stillPresent = removal.ids.some((id) => presentIds.has(id));
-          if (stillPresent) {
-            allRemovalsConfirmed = false;
-            break;
-          }
+        if (!data[removal.field] || !Array.isArray(data[removal.field])) {
+          allRemovalsConfirmed = false;
+          break;
+        }
+        const keyFn = fieldKeyFn(removal.field);
+        const presentIds = new Set(data[removal.field].map((r: any) => keyFn(r)));
+        const stillPresent = removal.ids.some((id) => presentIds.has(id));
+        if (stillPresent) {
+          allRemovalsConfirmed = false;
+          break;
         }
       }
       if (allRemovalsConfirmed) {
