@@ -194,3 +194,38 @@ export function roleHomeTab(role?: string | null): string {
     default: return 'dashboard';
   }
 }
+
+/**
+ * Is the signed-in user's role KNOWN yet — i.e. is the role the
+ * navigation guard would decide on final? Only signals whose role is
+ * final count: the login account's own stored role (a users[] match
+ * by uid or email, or the active local-session user id), the
+ * auth-claims role, or a guardian PIN session (guardian-only by
+ * construction). Deliberately NOT the institution-member document:
+ * its roleId can be stale (a stale 'role_teacher' member doc once
+ * shadowed an accountant account), so it alone must never declare
+ * the role known — the guard waits for an authoritative signal
+ * instead, and the render guards still show AccessRestrictedView
+ * for disallowed tabs meanwhile. Likewise a linked staff record's
+ * designation is not final (the account role outranks it when the
+ * users[] snapshot lands), so teachers[] alone does not resolve.
+ * (4 Dec 2026, Batch K: the reload→Dashboard bug — the guard
+ * redirected on the synthetic 'teacher' fallback while these
+ * signals were still loading, overwriting the persisted tab.)
+ */
+export function isRoleResolvedFor(input: {
+  authUser?: { uid: string; email?: string | null } | null;
+  users?: { id: string; email?: string | null }[];
+  activeAppUserId?: string | null;
+  authRole?: string | null;
+  pinGuardianStudentId?: string | null;
+}): boolean {
+  if (input.pinGuardianStudentId) return true;
+  if (input.authRole) return true;
+  const users = input.users || [];
+  if (input.activeAppUserId && users.some(u => u.id === input.activeAppUserId)) return true;
+  const authUser = input.authUser;
+  if (!authUser) return false;
+  if (users.some(u => u.id === authUser.uid)) return true;
+  return users.some(u => u.email && authUser.email && u.email.toLowerCase() === authUser.email.toLowerCase());
+}

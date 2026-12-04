@@ -55,7 +55,8 @@ import {
   pickBestStaffRecord,
   effectiveRoleKeys,
   sanitizeAdditionalRoles,
-  roleKeyToRoleId
+  roleKeyToRoleId,
+  isRoleResolvedFor
 } from '../services/roleResolution';
 import { SUPER_ADMIN_EMAIL } from '../services/appConfig';
 import type { FeeTypeDef } from '../services/feeTypes';
@@ -340,6 +341,12 @@ interface AppState {
 
 interface AppContextType extends AppState {
   isAuthReady: boolean;
+  // 4 Dec 2026 (Batch K): true once the signed-in user's role is
+  // known — a real users[] record matched, the member record landed,
+  // the claims role landed, or a guardian PIN session is open. While
+  // false, currentUser is the synthetic 'teacher' fallback and the
+  // navigation guard must not redirect on it.
+  isRoleResolved: boolean;
   activeTab: string;
   isOwnerAdmin: boolean;
   users: AppUser[];
@@ -1541,6 +1548,15 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   }, [users, activeAppUserId, authUser, currentMember, isSuperAdmin, authRole, teachers]);
 
   const userRole: UserRole | null = currentUser?.role || (authRole as UserRole) || null;
+
+  // 4 Dec 2026 (Batch K): the navigation guard must not redirect
+  // before the role is known — see isRoleResolvedFor
+  // (services/roleResolution.ts) for which signals count and why the
+  // member document alone does not.
+  const isRoleResolved = React.useMemo(
+    () => isRoleResolvedFor({ authUser, users, activeAppUserId, authRole, pinGuardianStudentId }),
+    [pinGuardianStudentId, authRole, activeAppUserId, authUser, users]
+  );
 
   // ------------------------------------------------------------------
   // Role resolution — precedence (see services/roleResolution.ts):
@@ -9276,6 +9292,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       isDataSecurityModalOpen,
       setIsDataSecurityModalOpen,
       isAuthReady,
+      isRoleResolved,
       activeTab,
       setActiveTab,
       selectedExamId,

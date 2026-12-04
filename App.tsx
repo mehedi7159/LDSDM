@@ -87,6 +87,7 @@ const AppContent = () => {
     isRecoveryModalOpen, 
     setIsRecoveryModalOpen,
     isAuthReady,
+    isRoleResolved,
     activeTab,
     setActiveTab
   } = useApp();
@@ -376,6 +377,16 @@ const AppContent = () => {
       return;
     }
 
+    // 2b. While the role is still resolving, NEVER redirect: on boot
+    // the principal still evaluates as the synthetic 'teacher'
+    // fallback (users[]/claims not landed yet) — a redirect decided
+    // on it overwrites the persisted tab, so every later reload boots
+    // to the redirected tab (4 Dec 2026). The render guards still
+    // show AccessRestrictedView for disallowed tabs meanwhile.
+    if (!isRoleResolved) {
+      return;
+    }
+
     // 3. Clear any pending debounce timeout
     if (debounceRedirectRef.current) {
       clearTimeout(debounceRedirectRef.current);
@@ -420,7 +431,7 @@ const AppContent = () => {
     // layer), so all four are deps: without them a §10 click while
     // `users` is still hydrating schedules the bounce on stale values
     // and nothing re-runs the effect when the principal's role lands.
-  }, [activeTab, authUser, authClaims, authRole, isAdmin, isSuperAdmin, currentMember, isAuthReady, isNonAdminRole, homeTab, currentUser, userRole, effectiveRoles, institutionRoles]);
+  }, [activeTab, authUser, authClaims, authRole, isAdmin, isSuperAdmin, currentMember, isAuthReady, isRoleResolved, isNonAdminRole, homeTab, currentUser, userRole, effectiveRoles, institutionRoles]);
   
   // States for Result switching
   const [resultMode, setResultMode] = useState<'individual' | 'class'>('individual');

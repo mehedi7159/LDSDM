@@ -299,6 +299,20 @@ export function trashCollectionTakeoverList(
   const colIds = new Set(docs.map(idOf));
   for (const c of confirmed) if (!colIds.has(idOf(c))) return null;
   const known = new Set(confirmed.map(idOf));
+  // 4 Dec 2026 (Batch K): a re-trashed record already has an entry in
+  // the confirmed list (same type + data.id, different entry id) —
+  // showing the extra too duplicates the bin (2026189: three entries).
+  // Same key format as dedupeTrashEntries. This hides the stranded
+  // orphans permanently and deletes nothing. Precondition (first-wins,
+  // same as dedupeTrashEntries): if a record was edited between a
+  // restore and a re-trash AND the confirmed entry survived the
+  // restore, restoring the displayed (oldest) entry brings back stale
+  // data while the newer snapshot stays hidden.
+  const confirmedRecordKeys = new Set(
+    confirmed
+      .map(c => (c && typeof c.type === 'string' && c.data && c.data.id != null ? `${c.type}:${String(c.data.id)}` : ''))
+      .filter(k => k !== '')
+  );
   const list: any[] = [];
   for (const d of docs) {
     if (known.has(idOf(d))) {
@@ -307,6 +321,7 @@ export function trashCollectionTakeoverList(
     }
     // Extra doc: include only a genuinely-trashed record.
     const recordId = d && d.data && d.data.id != null ? String(d.data.id) : '';
+    if (recordId && typeof d.type === 'string' && confirmedRecordKeys.has(`${d.type}:${recordId}`)) continue;
     const active =
       recordId && d && typeof d.type === 'string' ? activeIdsByType[d.type] : undefined;
     if (active && !active.has(recordId)) list.push(d);

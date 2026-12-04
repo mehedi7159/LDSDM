@@ -28,11 +28,10 @@
  *     needing Sagor's per-item decision — never invented here.
  *
  * Fix:
- *   1 — one window.scrollTo(0, 0) in the existing [activeTab] effect
- *       in App.tsx (runs on tab change AND on mount, which is what
- *       defeats native scroll restoration after a reload; no second
- *       mount effect in ReportsSettingsManager — that would duplicate
- *       the same timing).
+ *   1 — scrollPageToTop() in the existing [activeTab] effect
+ *       (PR #92 helper: window.scrollTo alone was a no-op — desktop
+ *       scroll lives on Layout <main> — so both call sites use the
+ *       helper; exactly one literal window.scrollTo lives inside it).
  *   2 — remember the last Finance tab + fee sub-tab in localStorage
  *       (keys ldsdm-finance-tab / ldsdm-fee-subtab, same ldsdm-
  *       prefix as the existing UI prefs) and restore on mount; the
@@ -50,9 +49,9 @@
  *
  * Checks:
  *   (1) App.tsx scrolls to top in the [activeTab] effect.
- *   (2) Both tab-switch scrollTos exist in App.tsx — the [activeTab]
- *       effect AND PR #91's transition handler (a second scrollTo
- *       inside switchTabWithTransition); no other scrollTo may appear.
+ *   (2) Both tab-switch scrolls call scrollPageToTop() — the
+ *       [activeTab] effect AND the transition handler; exactly one
+ *       literal window.scrollTo may appear, inside the helper.
  *   (3) FinanceManager restores the saved tab on mount.
  *   (4) FinanceManager persists the tab on change.
  *   (5) FinanceManager initialTab sync does not overwrite on mount.
@@ -100,17 +99,25 @@ await check('(1) App.tsx scrolls to top in the [activeTab] effect', () => {
   const effectEnd = src.indexOf('}, [activeTab]);', effectStart);
   assert.ok(effectEnd > effectStart, 'the [activeTab] effect must close');
   const body = src.slice(effectStart, effectEnd);
-  assert.ok(body.includes('window.scrollTo(0, 0)'), 'the [activeTab] effect must scroll to top');
+  // 4 Dec 2026 (PR #92): both call sites now use the scrollPageToTop()
+  // helper (window.scrollTo alone was a no-op — desktop scroll lives
+  // on Layout <main>). The effect must call the helper.
+  assert.ok(body.includes('scrollPageToTop()'), 'the [activeTab] effect must scroll to top');
 });
 
-await check('(2) both tab-switch scrollTos exist in App.tsx (effect + transition handler)', () => {
+await check('(2) both tab-switch scrolls use the helper; one window.scrollTo inside it', () => {
   const src = readSource('App.tsx');
   const count = (src.match(/window\.scrollTo\(0, 0\)/g) || []).length;
-  // 4 Dec 2026 (PR #91): a second scrollTo lives in handleLayoutTabChange's
-  // switchTabWithTransition callback — same purpose (land at the top on a
-  // tab switch), inside the view transition so the new snapshot shows the
-  // tab at top. Both must exist; no other scrollTo may appear.
-  assert.strictEqual(count, 2, 'exactly two window.scrollTo(0, 0) must exist in App.tsx');
+  // 4 Dec 2026 (PR #92): the two tab-switch scrolls (the [activeTab]
+  // effect + handleLayoutTabChange's switchTabWithTransition callback)
+  // both call scrollPageToTop(); exactly one literal window.scrollTo
+  // may exist, inside that helper. No other scrollTo may appear.
+  assert.strictEqual(count, 1, 'exactly one window.scrollTo(0, 0) must exist in App.tsx (inside scrollPageToTop)');
+  // The definition is `const scrollPageToTop = () => {` (no parens
+  // after the name), so the call count is the two call sites only.
+  const helperCalls = (src.match(/scrollPageToTop\(\)/g) || []).length;
+  assert.ok(helperCalls >= 2, `scrollPageToTop() must be called at both tab-switch sites, found ${helperCalls}`);
+  assert.ok(src.includes('const scrollPageToTop ='), 'the scrollPageToTop helper must exist');
   assert.ok(src.includes('switchTabWithTransition(() => {'), 'the transition tab-switch handler must exist');
 });
 
