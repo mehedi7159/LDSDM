@@ -112,13 +112,18 @@ const AppContent = () => {
   // only — no permission gate is changed: the principal already opens
   // this same backup centre via Settings > Backup.
   const [settingsSubTab, setSettingsSubTab] = useState<ReportsSettingsSubTab | null>(null);
+  // Desktop scrolls inside Layout's <main>, mobile scrolls the window — scroll both.
+  const scrollPageToTop = () => {
+    document.getElementById('ldsdm-main')?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+  };
   const handleLayoutTabChange = (tab: string, origin?: ViewTransitionOrigin) => {
     if (tab === 'settings') setSettingsSubTab(null);
     // Circular wipe from the clicked tab; scroll-to-top runs inside
     // the update so the new snapshot already shows the tab at top.
     switchTabWithTransition(() => {
       setActiveTab(tab);
-      window.scrollTo(0, 0);
+      scrollPageToTop();
     }, origin);
   };
   const openSettingsSubTab = (subTab: string) => {
@@ -134,7 +139,7 @@ const AppContent = () => {
     if (activeTab !== 'student_profile') setProfileStudentId(undefined);
     // 3 Dec 2026: a tab change must land at the top — the Reports header
     // button was only scrolled out of view (no scroll-to-top existed).
-    window.scrollTo(0, 0);
+    scrollPageToTop();
   }, [activeTab]);
 
   // Open the full staff profile tab for one student (from the compact modal).

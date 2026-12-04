@@ -897,7 +897,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
         </header>
 
         {/* Content Area with responsive bottom padding for mobile dock */}
-        <main className="flex-1 overflow-auto p-3.5 sm:p-6 pb-24 md:pb-6 print:p-0 bg-slate-50/60 dark:bg-slate-950 transition-colors">
+        <main id="ldsdm-main" className="flex-1 overflow-auto p-3.5 sm:p-6 pb-24 md:pb-6 print:p-0 bg-slate-50/60 dark:bg-slate-950 transition-colors">
           {children}
         </main>
 

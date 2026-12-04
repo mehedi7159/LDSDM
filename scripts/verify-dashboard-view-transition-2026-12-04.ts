@@ -27,6 +27,16 @@
  * tabs never go through App.tsx's handler). Sub-tabs inside
  * managers and programmatic setActiveTab calls stay instant.
  *
+ * Follow-up (4 Dec 2026, same day): Dashboard return landed ~600px
+ * down. Root cause — the desktop app scrolls inside Layout's
+ * <main className="flex-1 overflow-auto">, not the window (the
+ * shell is h-screen overflow-hidden), so window.scrollTo(0, 0)
+ * never moved the real scroll position, and <main> keeps its
+ * scrollTop across tab switches. Fix: id="ldsdm-main" on Layout's
+ * <main>; App.tsx scrolls that container AND the window (mobile
+ * scrolls the window — StaffMobileApp's window.scrollTo calls
+ * stay load-bearing, so the window call must not be dropped).
+ *
  * Checks:
  *   (1) Supported browser: update runs inside startViewTransition.
  *   (2) Wipe starts at the clicked origin, ~250ms, ease-out, on
@@ -39,6 +49,11 @@
  *   (8) Layout passes the clicked tab's centre as the wipe origin.
  *   (9) index.html disables the default cross-fade on old/new(root).
  *   (10) package.json exposes test:dashboard-view-transition.
+ *   (11) Layout's <main> carries id="ldsdm-main" (the real scroll
+ *       container on desktop).
+ *   (12) App.tsx scrolls #ldsdm-main on tab change, from both call
+ *       sites (transition update + activeTab effect).
+ *   (13) App.tsx still scrolls the window too (mobile path kept).
  *
  * Run: npx tsx scripts/verify-dashboard-view-transition-2026-12-04.ts
  * (or npm run test:dashboard-view-transition).
@@ -167,7 +182,7 @@ await check('(7) App.tsx wires the Layout tab handler through the helper', () =>
   assert.ok(src.includes("import { switchTabWithTransition, type ViewTransitionOrigin } from './services/viewTransition';"), 'App.tsx must import the helper');
   assert.ok(src.includes('const handleLayoutTabChange = (tab: string, origin?: ViewTransitionOrigin) => {'), 'the handler must accept the wipe origin');
   assert.ok(src.includes('switchTabWithTransition(() => {'), 'the handler must go through the helper');
-  assert.ok(src.includes('window.scrollTo(0, 0);'), 'scroll-to-top must stay (inside the update, so the new snapshot is at top)');
+  assert.ok(src.includes('scrollPageToTop();'), 'scroll-to-top must run inside the update, so the new snapshot is at top');
 });
 
 await check('(8) Layout passes the clicked tab centre as the wipe origin', () => {
@@ -190,6 +205,26 @@ await check('(9) index.html disables the default cross-fade on old/new(root)', (
 await check('(10) package.json exposes test:dashboard-view-transition', () => {
   const pkg = JSON.parse(readSource('package.json'));
   assert.strictEqual(pkg.scripts?.['test:dashboard-view-transition'], 'tsx scripts/verify-dashboard-view-transition-2026-12-04.ts');
+});
+
+console.log('--- Dashboard-return scroll (4 Dec follow-up) ---');
+
+await check('(11) Layout\'s <main> carries id="ldsdm-main"', () => {
+  const src = readSource('components/Layout.tsx');
+  assert.ok(src.includes('<main id="ldsdm-main"'), 'Layout\'s <main> must carry the scroll-target id');
+});
+
+await check('(12) App.tsx scrolls #ldsdm-main from both tab-change sites', () => {
+  const src = readSource('App.tsx');
+  assert.ok(src.includes("document.getElementById('ldsdm-main')?.scrollTo(0, 0);"), 'the helper must scroll the Layout main container');
+  const calls = (src.match(/scrollPageToTop\(\);/g) ?? []).length;
+  assert.strictEqual(calls, 2, `scrollPageToTop() must be called from both sites (transition update + activeTab effect), got ${calls}`);
+});
+
+await check('(13) App.tsx still scrolls the window too (mobile path)', () => {
+  const src = readSource('App.tsx');
+  const wins = (src.match(/window\.scrollTo\(0, 0\);/g) ?? []).length;
+  assert.strictEqual(wins, 1, `exactly one window.scrollTo must remain (inside the helper, for mobile), got ${wins}`);
 });
 
 if (failed > 0) {
