@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Wallet, 
   Receipt, 
@@ -72,13 +72,40 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
   const isBn = language === 'bn';
 
-  const [activeTab, setActiveTab] = useState<FinanceTab>(initialTab);
+  // 3 Dec 2026 (audit fix, Bug 2): remember the last Finance tab — a fresh
+  // load always landed on overview, so the dues directory looked "gone".
+  const FINANCE_TAB_KEY = 'ldsdm-finance-tab';
+  const VALID_FINANCE_TABS: FinanceTab[] = ['overview', 'student-fee', 'donation', 'salary', 'development', 'general-entry', 'ledger', 'fee-settings', 'reports'];
+  const readSavedFinanceTab = (): FinanceTab | null => {
+    try {
+      const saved = localStorage.getItem(FINANCE_TAB_KEY);
+      return saved && (VALID_FINANCE_TABS as string[]).includes(saved) ? (saved as FinanceTab) : null;
+    } catch {
+      return null;
+    }
+  };
 
+  const [activeTab, setActiveTab] = useState<FinanceTab>(() => readSavedFinanceTab() ?? initialTab);
+
+  // Apply initialTab only when it actually changes (Finance ↔ Financial
+  // Reports switch) — never on mount, or it would overwrite the restored tab.
+  const initialTabRef = useRef(initialTab);
   useEffect(() => {
-    if (initialTab) {
-      setActiveTab(initialTab);
+    if (initialTabRef.current !== initialTab) {
+      initialTabRef.current = initialTab;
+      if (initialTab) {
+        setActiveTab(initialTab);
+      }
     }
   }, [initialTab]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FINANCE_TAB_KEY, activeTab);
+    } catch {
+      // Storage unavailable — the tab just resets next load.
+    }
+  }, [activeTab]);
 
   const [selectedVoucherForPrint, setSelectedVoucherForPrint] = useState<FinanceTransaction | null>(null);
   // Truthful receipt (25 Oct 2026): false only when the fee collection's
