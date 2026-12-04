@@ -39,6 +39,7 @@ import { db } from './firebase';
 import { noticesCollectionRef, scheduleCollectionRef, classesCollectionRef, academicCollectionRef, feesCollectionRef, remarksCollectionRef, promotionHistoryCollectionRef, staffLeavesCollectionRef, transactionsCollectionRef, marksCollectionRef, studentsCollectionRef, teachersCollectionRef, usersCollectionRef, trashCollectionRef, writeSettingsToCollection, attendanceCollectionRef, stripUndefinedRecord, type ScheduleSplitField, type ClassesSplitField, type AcademicSplitField, type FeesSplitField, type AttendanceSplitField } from './cloudConfirm';
 import { assertUpsertRecords } from './mainStoreWrite';
 import { fieldKeyFn } from './payloadQueue';
+import { dedupeTrashEntries } from './trashRestore';
 import type { NoticeItem, RemarkRecord } from '../types';
 
 /**
@@ -327,7 +328,11 @@ export function trashCollectionTakeoverList(
     if (active && !active.has(recordId)) list.push(d);
     // Orphan (record active again) or unverifiable: leave it out.
   }
-  return list;
+  // 4 Dec 2026 (Batch L): collapse the final list by (type, data.id),
+  // first-wins — the confirmed entries themselves can stack duplicates
+  // (re-trash mint), and extras can stack against each other. The
+  // Batch K extras-only check never ran on confirmed duplicates.
+  return dedupeTrashEntries([], list);
 }
 
 /**

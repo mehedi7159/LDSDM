@@ -170,6 +170,7 @@ import {
   writeMarkEntryEnabledFieldToCloud,
   writeDeleteFieldsToCloud,
   writeTrashOpToCloud,
+  computeTrashOpRemoval,
   deriveStudentDeleteOp,
   mergeRecordsByKey,
   EXAMS_CLOUD_FAILURE_MESSAGE,
@@ -3711,7 +3712,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         // non-empty confirmed list can briefly flicker a
         // just-trashed entry out — it heals on the next
         // snapshot, and no data is ever lost.
-        if (known.length > 0) applyRemoteData({ trashBin: known });
+        // 4 Dec 2026 (Batch L): collapse stacked duplicates here
+        // too — the confirmed list itself can hold two entries
+        // for one record (re-trash mint, 2026189).
+        if (known.length > 0) applyRemoteData({ trashBin: dedupeTrashEntries([], known) });
       }
       void backfillTrashOnce();
     }
@@ -6607,9 +6611,18 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     if (!st) return { success: false, message: 'শিক্ষার্থীটি তালিকায় পাওয়া যায়নি।' };
     // Dedupe: reuse an existing trash entry for this student instead of
     // minting a duplicate on every re-delete (deleteTeacher pattern).
-    const existingEntry = trashBin.find(t => t.type === 'student' && t.data?.id === id);
+    // 4 Dec 2026 (Batch L): read the CONFIRMED bin, not the displayed
+    // one — the displayed bin can hide an entry the reuse check needs
+    // (orphan filter / stale snapshot), minting a duplicate (2026189).
+    // String()-normalize both ids: data.id may be a number.
+    const confirmedBin = lastConfirmedRef.current['trashBin'] || [];
+    const existingEntry = confirmedBin.find(t => t.type === 'student' && t.data?.id != null && String(t.data.id) === String(id));
     const trashEntry: TrashItem = existingEntry ?? { id: generateId(), type: 'student', data: st, deletedAt: new Date().toLocaleString() };
-    const nextTrashBin = existingEntry ? trashBin : [trashEntry, ...trashBin];
+    // 4 Dec 2026 (Batch L): carry the reused entry into the write when
+    // it is absent from state — deriveStudentDeleteOp reads ONLY
+    // nextTrashBin, so without this the delete silently does nothing
+    // in the divergence case (confirmed entry, stale state).
+    const nextTrashBin = existingEntry ? (trashBin.some(t => t.id === existingEntry.id) ? trashBin : [existingEntry, ...trashBin]) : [trashEntry, ...trashBin];
     const nextStudents = students.filter(s => s.id !== id);
     setTrashBin(nextTrashBin);
     setStudents(nextStudents);
@@ -7388,8 +7401,11 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       failureMessage || TRASH_CLOUD_FAILURE_MESSAGE
     );
     if (result.success) {
-      const idSet = new Set(removeTrashIds);
-      lastConfirmedRef.current['trashBin'] = (lastConfirmedRef.current['trashBin'] || []).filter((t: any) => !t.id || !idSet.has(String(t.id)));
+      // 4 Dec 2026 (Batch L): mirror the writer's key-removal — the
+      // cloud bin lost the stacked twins too, so the local baseline
+      // must drop them as well, or a twin briefly reappears in the
+      // bin until the next snapshot heals it.
+      lastConfirmedRef.current['trashBin'] = computeTrashOpRemoval(lastConfirmedRef.current['trashBin'] || [], removeTrashIds).remainingTrash;
       for (const [field, records] of Object.entries(upserts)) {
         lastConfirmedRef.current[field] = mergeRecordsByKey(lastConfirmedRef.current[field] || [], records, fieldKeyFn(field));
         clearPendingPayloadsForField(field);
@@ -8008,8 +8024,9 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
             applyTrashTakeover(lastCollectionTrashRef.current);
           } else if (item.op === 'trashOp') {
             await writeTrashOpToCloud(item.removeTrashIds || [], item.upserts || {}, actor);
-            const idSet = new Set(item.removeTrashIds || []);
-            lastConfirmedRef.current['trashBin'] = (lastConfirmedRef.current['trashBin'] || []).filter((t: any) => !t.id || !idSet.has(String(t.id)));
+            // 4 Dec 2026 (Batch L): same key-removal mirror as the
+            // confirm success path above — stacked twins go too.
+            lastConfirmedRef.current['trashBin'] = computeTrashOpRemoval(lastConfirmedRef.current['trashBin'] || [], item.removeTrashIds || []).remainingTrash;
             for (const [field, records] of Object.entries(item.upserts || {})) {
               lastConfirmedRef.current[field] = mergeRecordsByKey(lastConfirmedRef.current[field] || [], records, fieldKeyFn(field));
             }

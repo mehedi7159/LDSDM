@@ -134,7 +134,8 @@
     "test:cache-first-2026-12-04": "tsx scripts/verify-cache-first-2026-12-04.ts",
     "test:dashboard-view-transition": "tsx scripts/verify-dashboard-view-transition-2026-12-04.ts",
     "test:batch-j-2026-12-04": "tsx scripts/verify-batch-j-2026-12-04.ts",
-    "test:batch-k-2026-12-04": "tsx scripts/verify-batch-k-2026-12-04.ts"
+    "test:batch-k-2026-12-04": "tsx scripts/verify-batch-k-2026-12-04.ts",
+    "test:batch-l-2026-12-04": "tsx scripts/verify-batch-l-2026-12-04.ts"
   },
   "dependencies": {
     "@google/genai": "^1.38.0",
