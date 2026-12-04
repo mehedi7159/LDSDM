@@ -383,7 +383,10 @@ const read = (p: string) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8
     /const totalDue = r\.aging \? r\.aging\.totalAged : 0;/.test(mob),
     'the guardian card must not add dueThisMonth');
   check('(11) Mobile per-month ledger still uses the class summary for the selected month',
-    /const viewDuesSummary = useMemo\(\(\) => \{[\s\S]{0,400}?return calculateClassDuesSummary\(classStudents/.test(mob),
+    // 4 Dec 2026 (Batch J): the window is 1200, not 400 — the
+    // viewDuesSummary comment now documents the month-scoped paid
+    // definition (review R3), pushing the return line further down.
+    /const viewDuesSummary = useMemo\(\(\) => \{[\s\S]{0,1200}?return calculateClassDuesSummary\(classStudents/.test(mob),
     'viewDuesSummary must stay a per-month class summary');
 }
 

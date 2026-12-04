@@ -85,7 +85,23 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     }
   };
 
-  const [activeTab, setActiveTab] = useState<FinanceTab>(() => readSavedFinanceTab() ?? initialTab);
+  const [activeTab, setActiveTab] = useState<FinanceTab>(() =>
+    initialTab !== 'overview' ? initialTab : (readSavedFinanceTab() ?? initialTab)
+  );
+
+  // 4 Dec 2026 (Batch J): only the user's own tab clicks persist.
+  // A prop-driven change (App switching Finance ↔ Reports ↔ Fee
+  // Structure for the same instance) must never overwrite the saved
+  // tab — it wiped 'student-fee' to 'overview' on every switch.
+  const persistTabRef = useRef(false);
+  const handleTabChange = (tab: FinanceTab) => {
+    // A click on the already-active tab changes nothing — React bails
+    // out, so the flag must NOT be armed, or the next prop-driven
+    // change would persist by mistake (review, 4 Dec 2026).
+    if (tab === activeTab) return;
+    persistTabRef.current = true;
+    setActiveTab(tab);
+  };
 
   // Apply initialTab only when it actually changes (Finance ↔ Financial
   // Reports switch) — never on mount, or it would overwrite the restored tab.
@@ -93,13 +109,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   useEffect(() => {
     if (initialTabRef.current !== initialTab) {
       initialTabRef.current = initialTab;
-      if (initialTab) {
+      if (initialTab && initialTab !== 'overview') {
+        // Explicit navigation (Reports / Fee Structure): go there.
         setActiveTab(initialTab);
+      } else if (initialTab === 'overview') {
+        // Back on Finance with no explicit destination: restore the
+        // user's saved tab instead of forcing 'overview'.
+        setActiveTab(readSavedFinanceTab() ?? 'overview');
       }
     }
   }, [initialTab]);
 
   useEffect(() => {
+    if (!persistTabRef.current) return;
+    persistTabRef.current = false;
     try {
       localStorage.setItem(FINANCE_TAB_KEY, activeTab);
     } catch {
@@ -337,7 +360,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleTabChange(tab.id)}
               className={`flex items-center gap-2 py-2.5 px-3.5 font-bold text-xs rounded-xl transition-all cursor-pointer whitespace-nowrap ${
                 isActive 
                   ? 'bg-slate-900 text-white'
@@ -368,7 +391,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             feeTypes={feeTypes}
             academicYears={academicYears}
             language={language}
-            onNavigateTab={(t) => setActiveTab(t as FinanceTab)}
+            onNavigateTab={(t) => handleTabChange(t as FinanceTab)}
             onOpenReceipt={openVoucher}
           />
         )}
@@ -385,7 +408,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             onAddTransaction={addTransaction}
             onShowReceipt={(tx) => setSelectedVoucherForPrint(tx)}
             showToast={showToast}
-            onNavigateTab={(t) => setActiveTab(t as FinanceTab)}
+            onNavigateTab={(t) => handleTabChange(t as FinanceTab)}
             onConfirmFeeCloudSync={confirmFeeCloudSync}
             onReceiptCloudStatus={setVoucherCloudConfirmed}
           />

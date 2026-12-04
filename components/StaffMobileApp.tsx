@@ -1806,7 +1806,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const viewDuesSummary = useMemo(() => {
     // Always the selected month's own ledger (calculateClassDuesSummary):
     // the class summary above is the shared TOTAL now, so it must not
-    // stand in for a single month's view.
+    // stand in for a single month's view. Its paid count is month-scoped
+    // BY DESIGN (dueThisMonth === 0 for the selected month) — a student
+    // who paid this month but still owes old months counts as paid HERE,
+    // while the fee page's "পরিশোধ করেছে" counts only students with
+    // nothing due at all (totalDue 0 AND dueThisMonth 0). Different
+    // question, different figure — the two counts are not meant to match
+    // (Batch J review, 4 Dec 2026).
     return calculateClassDuesSummary(classStudents, feeStructures, transactions, duesViewMonth, feeTypes);
   }, [duesViewMonth, classStudents, feeStructures, transactions, feeTypes]);
 

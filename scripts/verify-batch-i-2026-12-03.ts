@@ -50,7 +50,9 @@
  *
  * Checks:
  *   (1) App.tsx scrolls to top in the [activeTab] effect.
- *   (2) That scrollTo is the only one in App.tsx.
+ *   (2) Both tab-switch scrollTos exist in App.tsx — the [activeTab]
+ *       effect AND PR #91's transition handler (a second scrollTo
+ *       inside switchTabWithTransition); no other scrollTo may appear.
  *   (3) FinanceManager restores the saved tab on mount.
  *   (4) FinanceManager persists the tab on change.
  *   (5) FinanceManager initialTab sync does not overwrite on mount.
@@ -101,10 +103,15 @@ await check('(1) App.tsx scrolls to top in the [activeTab] effect', () => {
   assert.ok(body.includes('window.scrollTo(0, 0)'), 'the [activeTab] effect must scroll to top');
 });
 
-await check('(2) that scrollTo is the only one in App.tsx', () => {
+await check('(2) both tab-switch scrollTos exist in App.tsx (effect + transition handler)', () => {
   const src = readSource('App.tsx');
   const count = (src.match(/window\.scrollTo\(0, 0\)/g) || []).length;
-  assert.strictEqual(count, 1, 'exactly one window.scrollTo(0, 0) must exist in App.tsx');
+  // 4 Dec 2026 (PR #91): a second scrollTo lives in handleLayoutTabChange's
+  // switchTabWithTransition callback — same purpose (land at the top on a
+  // tab switch), inside the view transition so the new snapshot shows the
+  // tab at top. Both must exist; no other scrollTo may appear.
+  assert.strictEqual(count, 2, 'exactly two window.scrollTo(0, 0) must exist in App.tsx');
+  assert.ok(src.includes('switchTabWithTransition(() => {'), 'the transition tab-switch handler must exist');
 });
 
 console.log('--- Fix 2: remember the last Finance tab + sub-tab ---');
@@ -181,7 +188,10 @@ console.log('--- Fix 3: ID card fallbacks ---');
 
 await check("(9) all three ID render sites show '—' when the ID is missing", () => {
   const src = readSource('components/StudentIDCardGenerator.tsx');
-  const fallbackCount = (src.match(/student\.studentId \|\| '—'/g) || []).length;
+  // 4 Dec 2026 (Batch J): the fallback is now whitespace-proof —
+  // (student.studentId || '').trim() || '—' — count both forms.
+  const fallbackCount = (src.match(/student\.studentId \|\| '—'/g) || []).length
+    + (src.match(/\(student\.studentId \|\| ''\)\.trim\(\) \|\| '—'/g) || []).length;
   assert.ok(fallbackCount >= 3, `at least 3 studentId fallbacks must exist, found ${fallbackCount}`);
   assert.ok(!src.includes('{student.studentId}</strong>'), 'no bare {student.studentId} render must remain');
 });

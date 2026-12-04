@@ -3647,6 +3647,60 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     }, 400);
   };
 
+  // 4 Dec 2026 (Batch J): one shared trash-takeover evaluation — the
+  // trash-feed snapshot callback AND confirm/retry (after they filter
+  // lastConfirmedRef) call it, so hidden collection entries surface
+  // without waiting for the next collection snapshot.
+  const applyTrashTakeover = (docs: TrashItem[]) => {
+    if (docs.length === 0) return;
+    // Batch F (30 Nov 2026): superset takeover with an orphan
+    // filter — see trashCollectionTakeoverList. The active sets
+    // come from the confirmed main_store lists.
+    const takeoverList = trashCollectionTakeoverList(
+      lastConfirmedRef.current['trashBin'] || [],
+      docs,
+      {
+        student: new Set(
+          (lastConfirmedRef.current['students'] || [])
+            .map((s: any) => (s && s.id != null ? String(s.id) : ''))
+            .filter(Boolean)
+        ),
+        teacher: new Set(
+          (lastConfirmedRef.current['teachers'] || [])
+            .map((s: any) => (s && s.id != null ? String(s.id) : ''))
+            .filter(Boolean)
+        ),
+        user: new Set(
+          (lastConfirmedRef.current['users'] || [])
+            .map((s: any) => (s && s.id != null ? String(s.id) : ''))
+            .filter(Boolean)
+        ),
+      }
+    );
+    if (takeoverList) {
+      trashFromCollectionRef.current = true;
+      applyRemoteData({ trashBin: takeoverList }, { fromTrashCollection: true });
+    } else {
+      // Incomplete (backfill still running) or orphaned
+      // (extra docs main_store no longer has): stay on
+      // main_store, and relinquish a previous takeover so the
+      // next main_store snapshot applies again.
+      const wasSource = trashFromCollectionRef.current;
+      trashFromCollectionRef.current = false;
+      if (wasSource) {
+        const known = lastConfirmedRef.current['trashBin'] || [];
+        // An empty confirmed list means "not yet known", not
+        // "empty bin" — never wipe the bin on an unevaluated
+        // snapshot (boot race, 4 Dec 2026). Re-applying a
+        // non-empty confirmed list can briefly flicker a
+        // just-trashed entry out — it heals on the next
+        // snapshot, and no data is ever lost.
+        if (known.length > 0) applyRemoteData({ trashBin: known });
+      }
+      void backfillTrashOnce();
+    }
+  };
+
   // One-time startup sweep to purge any legacy demo data from localStorage across all modules
   useEffect(() => {
     try {
@@ -4635,50 +4689,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
           lastCollectionTrashRef.current = docs;
           markTrashFeedSettled();
           if (docs.length > 0) {
-            // Batch F (30 Nov 2026): superset takeover with an orphan
-            // filter — see trashCollectionTakeoverList. The active sets
-            // come from the confirmed main_store lists.
-            const takeoverList = trashCollectionTakeoverList(
-              lastConfirmedRef.current['trashBin'] || [],
-              docs,
-              {
-                student: new Set(
-                  (lastConfirmedRef.current['students'] || [])
-                    .map((s: any) => (s && s.id != null ? String(s.id) : ''))
-                    .filter(Boolean)
-                ),
-                teacher: new Set(
-                  (lastConfirmedRef.current['teachers'] || [])
-                    .map((s: any) => (s && s.id != null ? String(s.id) : ''))
-                    .filter(Boolean)
-                ),
-                user: new Set(
-                  (lastConfirmedRef.current['users'] || [])
-                    .map((s: any) => (s && s.id != null ? String(s.id) : ''))
-                    .filter(Boolean)
-                ),
-              }
-            );
-            if (takeoverList) {
-              trashFromCollectionRef.current = true;
-              applyRemoteData({ trashBin: takeoverList }, { fromTrashCollection: true });
-            } else {
-              // Incomplete (backfill still running) or orphaned
-              // (extra docs main_store no longer has): stay on
-              // main_store, and relinquish a previous takeover so the
-              // next main_store snapshot applies again. Re-applying the
-              // confirmed list now can briefly flicker a just-trashed
-              // entry out when this snapshot beats the main_store one
-              // — it heals on the main_store snapshot a moment later,
-              // and no data is ever lost.
-              const wasSource = trashFromCollectionRef.current;
-              trashFromCollectionRef.current = false;
-              if (wasSource) {
-                const known = lastConfirmedRef.current['trashBin'] || [];
-                applyRemoteData({ trashBin: known });
-              }
-              void backfillTrashOnce();
-            }
+            applyTrashTakeover(docs);
           } else if (trashFromCollectionRef.current) {
             applyRemoteData({ trashBin: [] }, { fromTrashCollection: true });
           } else {
@@ -7329,6 +7340,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       if (trashEntries.length > 0) {
         lastConfirmedRef.current['trashBin'] = mergeRecordsByKey(lastConfirmedRef.current['trashBin'] || [], trashEntries, (r: any) => (r.id ? String(r.id) : ''));
       }
+      // Batch J (4 Dec 2026): re-evaluate the trash takeover now that
+      // lastConfirmedRef moved — hidden collection entries surface
+      // without waiting for the next trash snapshot.
+      applyTrashTakeover(lastCollectionTrashRef.current);
       refreshPendingPayloads();
       void rebuildPublicPortalFromCloud();
       setCloudStatus('connected');
@@ -7971,6 +7986,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
               lastConfirmedRef.current['trashBin'] = mergeRecordsByKey(lastConfirmedRef.current['trashBin'] || [], item.trashEntries, (r: any) => (r.id ? String(r.id) : ''));
             }
             clearPendingPayload(item.id);
+            // Batch J (4 Dec 2026): re-evaluate the trash takeover now
+            // that lastConfirmedRef moved — hidden collection entries
+            // surface without waiting for the next trash snapshot.
+            applyTrashTakeover(lastCollectionTrashRef.current);
           } else if (item.op === 'trashOp') {
             await writeTrashOpToCloud(item.removeTrashIds || [], item.upserts || {}, actor);
             const idSet = new Set(item.removeTrashIds || []);

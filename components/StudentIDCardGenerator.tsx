@@ -267,7 +267,7 @@ export const StudentIDCardGenerator: React.FC = () => {
                         <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 pt-1 text-[11px]">
                           <div><span className="text-slate-400 font-semibold">শ্রেণি:</span> <strong>{student.classLevel}</strong></div>
                           <div><span className="text-slate-400 font-semibold">রোল:</span> <strong className="font-mono text-indigo-700">{getStudentRoll(student)}</strong></div>
-                          <div className="col-span-2"><span className="text-slate-400 font-semibold">আইডি:</span> <strong className="font-mono">{student.studentId || '—'}</strong></div>
+                          <div className="col-span-2"><span className="text-slate-400 font-semibold">আইডি:</span> <strong className="font-mono">{(student.studentId || '').trim() || '—'}</strong></div>
                           {student.bloodGroup && (
                             <div className="col-span-2 flex items-center gap-1 text-rose-600 font-bold">
                               <Droplet size={11} /> <span>রক্তের গ্রুপ: {student.bloodGroup}</span>
@@ -323,7 +323,7 @@ export const StudentIDCardGenerator: React.FC = () => {
                       <div><span className="text-slate-400 font-semibold">নাম:</span> <strong className="block text-slate-900 text-sm font-bold">{student.name}</strong></div>
                       <div><span className="text-slate-400 font-semibold">শ্রেণি:</span> <strong className="block text-slate-900 font-bold">{student.classLevel}</strong></div>
                       <div><span className="text-slate-400 font-semibold">রোল:</span> <strong className="block text-indigo-700 font-black text-sm font-mono">{getStudentRoll(student)}</strong></div>
-                      <div><span className="text-slate-400 font-semibold">আইডি:</span> <strong className="block text-slate-900 font-bold font-mono">{student.studentId || '—'}</strong></div>
+                      <div><span className="text-slate-400 font-semibold">আইডি:</span> <strong className="block text-slate-900 font-bold font-mono">{(student.studentId || '').trim() || '—'}</strong></div>
                     </div>
 
                     <div className="py-3 text-xs text-slate-600 space-y-1">
@@ -371,7 +371,7 @@ export const StudentIDCardGenerator: React.FC = () => {
                     </div>
 
                     <div className="py-8 text-sm leading-loose text-slate-800 text-justify font-bangla">
-                      এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, <strong className="text-indigo-900 text-base">{student.name}</strong>, পিতা: <strong>{student.fatherName || '—'}</strong>, মাতা: <strong>{student.motherName || '—'}</strong>, রোল: <strong>{getStudentRoll(student)}</strong>, শিক্ষার্থী আইডি: <strong>{student.studentId || '—'}</strong>, অত্র প্রতিষ্ঠানের <strong>{student.classLevel}</strong> শ্রেণির একজন নিয়মিত শিক্ষার্থী ছিলেন। অত্র মাদ্রাসায় অধ্যয়নকালে তিনি উত্তম চরিত্রের অধিকারী ছিলেন এবং প্রতিষ্ঠানের কোনো নিয়ম-শৃঙ্খলা ভঙ্গ করেননি। 
+                      এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, <strong className="text-indigo-900 text-base">{student.name}</strong>, পিতা: <strong>{student.fatherName || '—'}</strong>, মাতা: <strong>{student.motherName || '—'}</strong>, রোল: <strong>{getStudentRoll(student)}</strong>, শিক্ষার্থী আইডি: <strong>{(student.studentId || '').trim() || '—'}</strong>, অত্র প্রতিষ্ঠানের <strong>{student.classLevel}</strong> শ্রেণির একজন নিয়মিত শিক্ষার্থী ছিলেন। অত্র মাদ্রাসায় অধ্যয়নকালে তিনি উত্তম চরিত্রের অধিকারী ছিলেন এবং প্রতিষ্ঠানের কোনো নিয়ম-শৃঙ্খলা ভঙ্গ করেননি। 
                       <p className="mt-4">আমি তার ইহলৌকিক ও পরলৌকিক জীবনের সর্বাঙ্গীন উন্নতি ও সাফল্য কামনা করি।</p>
                     </div>
 
