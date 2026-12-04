@@ -126,6 +126,9 @@ const AppContent = () => {
   // prop over localStorage on mount).
   useEffect(() => {
     if (activeTab !== 'student_profile') setProfileStudentId(undefined);
+    // 3 Dec 2026: a tab change must land at the top — the Reports header
+    // button was only scrolled out of view (no scroll-to-top existed).
+    window.scrollTo(0, 0);
   }, [activeTab]);
 
   // Open the full staff profile tab for one student (from the compact modal).

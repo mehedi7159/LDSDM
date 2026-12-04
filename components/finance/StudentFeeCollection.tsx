@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   GraduationCap, 
   Receipt, 
@@ -103,9 +103,30 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
   const [isDuesPrintOpen, setIsDuesPrintOpen] = useState(false);
 
   // Active Sub-Tab View
-  const [activeSubTab, setActiveSubTab] = useState<
-    'collect' | 'dues' | 'salary-bridge' | 'class-breakdown' | 'history'
-  >('collect');
+  // 3 Dec 2026 (audit fix, Bug 2): remember the last sub-tab — a fresh load
+  // always reset to 'collect', so the dues directory looked "gone".
+  const FEE_SUBTAB_KEY = 'ldsdm-fee-subtab';
+  type FeeSubTab = 'collect' | 'dues' | 'salary-bridge' | 'class-breakdown' | 'history';
+  const VALID_FEE_SUBTABS: FeeSubTab[] = ['collect', 'dues', 'salary-bridge', 'class-breakdown', 'history'];
+  const readSavedFeeSubTab = (): FeeSubTab | null => {
+    try {
+      const saved = localStorage.getItem(FEE_SUBTAB_KEY);
+      return saved && (VALID_FEE_SUBTABS as string[]).includes(saved) ? (saved as FeeSubTab) : null;
+    } catch {
+      return null;
+    }
+  };
+  const [activeSubTab, setActiveSubTab] = useState<FeeSubTab>(
+    () => readSavedFeeSubTab() ?? 'collect',
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FEE_SUBTAB_KEY, activeSubTab);
+    } catch {
+      // Storage unavailable — the sub-tab just resets next load.
+    }
+  }, [activeSubTab]);
 
   // Form State for Quick Collection
   const [selectedClass, setSelectedClass] = useState<string>(classes[0]?.name || 'Play');
