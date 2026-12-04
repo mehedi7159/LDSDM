@@ -73,12 +73,15 @@
  *       entry for the same student).
  *   (9) applyRemoteData's trash filter reads trashBinRef.current
  *       (fresh), not the stale trashBin closure.
- *  (10) The delete dialogs use the new async deleteStudent result
- *       (no separate confirmStudentDeleteCloudSync call in the
- *       delete path).
- *  (11) handleSave awaits the cloud confirm for EDITS before any
- *       success is shown, and reverts the local edit on failure
- *       (old value stays visible, no false "saved" banner).
+ *  (10) The delete dialogs use deleteStudent's result with no
+ *       separate confirmStudentDeleteCloudSync call; the
+ *       StudentManager dialog closes at once and the confirm runs
+ *       in the background (Batch C, 29 Nov 2026), re-opening with
+ *       the honest error on failure.
+ *  (11) handleSave closes the edit modal at once and runs the
+ *       cloud confirm in the background (Batch E/F, 29 Nov 2026);
+ *       on failure it reverts the local edit, drops the queued
+ *       upsert and offers Retry — never a false cloud-success.
  *  (12) retryStudentSave re-applies the pending list on success.
  *  (13) Teacher delete regression: deleteTeacher still awaits
  *       confirmDeleteRecordsCloudSync and returns {success, message}.
@@ -224,9 +227,18 @@ check('(9) applyRemoteData trash filter reads trashBinRef.current (fresh), not t
 
 console.log('--- callers: dialogs use the async deleteStudent result ---');
 
-check('(10) the delete dialogs use the new async deleteStudent result (no separate confirm call in the delete path)', () => {
-  assert.ok(/await deleteStudent\(/.test(studentManagerSrc), 'StudentManager delete dialog must await deleteStudent');
+check('(10) the delete dialogs use deleteStudent (no separate confirm call); StudentManager closes at once, confirm in background', () => {
+  // StudentManager (Batch C, 29 Nov 2026): the dialog closes AT ONCE and
+  // the confirm runs in the background — the old awaited confirm (30s+)
+  // left the dialog stuck on "প্রক্রিয়াধীন...".
+  assert.ok(/void deleteStudent\(target\.id\)\.then\(/.test(studentManagerSrc), 'StudentManager delete dialog must call deleteStudent in the background (.then, not await)');
   assert.ok(!studentManagerSrc.includes('confirmStudentDeleteCloudSync('), 'StudentManager must not call confirmStudentDeleteCloudSync separately — deleteStudent confirms internally');
+  // On failure the dialog re-opens with the honest error + Retry.
+  const dialogStart = studentManagerSrc.indexOf('void deleteStudent(target.id)');
+  assert.ok(dialogStart > -1, 'the delete dialog handler must exist');
+  const dialogBody = studentManagerSrc.slice(dialogStart, dialogStart + 600);
+  assert.ok(dialogBody.includes('setStudentToDelete(target)'), 'a failed delete must re-open the dialog with the record');
+  assert.ok(dialogBody.includes('setDeleteError('), 'a failed delete must show the honest error');
   assert.ok(/await deleteStudent\(/.test(staffMobileSrc), 'StaffMobileApp delete handler must await deleteStudent');
   assert.ok(!staffMobileSrc.includes('confirmStudentDeleteCloudSync(pendingStudentDelete'), 'StaffMobileApp must not re-confirm a stored pending delete — the retry is a fresh deleteStudent call');
 });
@@ -237,16 +249,23 @@ const handleSaveStart = studentManagerSrc.indexOf('const handleSave = ');
 assert.ok(handleSaveStart > -1, 'handleSave must exist in StudentManager');
 const handleSaveBody = studentManagerSrc.slice(handleSaveStart, studentManagerSrc.indexOf('\n  // Retry re-confirms', handleSaveStart));
 
-check('(11) handleSave awaits the cloud confirm for EDITS before any success, and reverts the local edit on failure', () => {
-  assert.ok(handleSaveBody.includes('await confirmStudentsCloudSync(nextStudents)'), 'the edit path must await the cloud confirm');
-  // The edit branch must not show success before the await.
+check('(11) handleSave closes the edit modal at once (confirm in background) and reverts the local edit on failure', () => {
+  // Batch E/F (29 Nov 2026): the old code awaited the confirm (a 60-120s
+  // full-list write) before closing, so the modal sat open with Save
+  // disabled and the user had to press × (28 Nov audit). Now the local
+  // edit applies, the modal closes at once, and the confirm runs in the
+  // background. The immediate setSuccess(true) is the LOCAL signal
+  // ("saved on this device, syncing"); the honest cloud state is the
+  // badge + pending banner, and a failure reverts visibly + offers Retry.
+  assert.ok(handleSaveBody.includes('void confirmStudentsCloudSync(nextStudents).then('), 'the edit path must run the cloud confirm in the background (void ... .then), not await it');
+  assert.ok(!handleSaveBody.includes('await confirmStudentsCloudSync(nextStudents)'), 'the edit path must not await the confirm before closing the modal');
+  // The edit branch must close the modal at once.
   const editBranch = handleSaveBody.slice(handleSaveBody.indexOf('if (editingId)'));
-  const awaitPos = editBranch.indexOf('await confirmStudentsCloudSync');
-  assert.ok(awaitPos > -1, 'the edit branch must contain the awaited confirm');
-  assert.ok(!editBranch.slice(0, awaitPos).includes('setSuccess(true)'), 'no "saved" banner may show before the confirm resolves');
+  assert.ok(editBranch.includes('setIsModalOpen(false)'), 'the edit branch must close the modal at once');
   // Failure path: revert + clear the queued upsert so the revert sticks.
-  assert.ok(handleSaveBody.includes('bulkUpdateStudents('), 'a failed edit must revert the local list (old value stays visible)');
-  assert.ok(handleSaveBody.includes('removePendingPayloadRecords('), 'a failed edit must drop its queued upsert, or the next snapshot re-applies the unconfirmed new value');
+  assert.ok(handleSaveBody.includes('bulkUpdateStudents(prevStudents)'), 'a failed edit must revert the local list (old value stays visible)');
+  assert.ok(handleSaveBody.includes("removePendingPayloadRecords('students', [savedStudentId])"), 'a failed edit must drop its queued upsert, or the next snapshot re-applies the unconfirmed new value');
+  assert.ok(handleSaveBody.includes('setPendingSaveError('), 'a failed edit must surface the error with a Retry path');
 });
 
 check('(12) retryStudentSave re-applies the pending list on success', () => {
