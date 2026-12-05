@@ -19,6 +19,7 @@ import { VerifiedResultModal } from './components/VerifiedResultModal';
 import { LocalDataRecoveryModal } from './components/LocalDataRecoveryModal';
 import { AuthPage } from './components/AuthPage';
 import { LandingView } from './components/LandingView';
+import { PublicAdmissionForm } from './components/PublicAdmissionForm';
 import { PendingApprovalView } from './components/PendingApprovalView';
 import { ServerDataGate } from './components/ui/ServerDataGate';
 import { StudentProfileView } from './components/StudentProfileView';
@@ -99,7 +100,7 @@ const AppContent = () => {
   // Debounced verification & redirection to prevent screen flashing/looping
   const debounceRedirectRef = useRef<NodeJS.Timeout | null>(null);
   const [bypassAuthLoading, setBypassAuthLoading] = useState(false);
-  const [unauthScreen, setUnauthScreen] = useState<'landing' | 'results' | 'login' | 'student_profile'>('landing');
+  const [unauthScreen, setUnauthScreen] = useState<'landing' | 'results' | 'login' | 'student_profile' | 'admission'>('landing');
 
   // Staff-path full-profile entry: the student id requested from the
   // compact StudentProfileModal ('বিস্তারিত প্রোফাইল'). Passed to the staff
@@ -857,6 +858,12 @@ const AppContent = () => {
             onViewResults={() => setUnauthScreen('results')}
             onAdminLogin={() => setUnauthScreen('login')}
             onStudentProfile={() => setUnauthScreen('student_profile')}
+            onAdmissionApply={() => setUnauthScreen('admission')}
+          />
+        )}
+        {unauthScreen === 'admission' && (
+          <PublicAdmissionForm
+            onBack={() => setUnauthScreen('landing')}
           />
         )}
         {unauthScreen === 'student_profile' && (

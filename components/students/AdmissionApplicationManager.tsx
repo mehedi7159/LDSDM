@@ -45,7 +45,11 @@ export type AdmissionApplication = OfficeAdmissionApplication;
 
 export const AdmissionApplicationManager: React.FC<{
   onEnrollStudent?: (app: AdmissionApplication) => void;
-}> = ({ onEnrollStudent }) => {
+  // Guardian automation Flow 1 (4 Dec 2026): opens the Add Student
+  // form pre-filled from an approved application (office assigns
+  // roll/ID by hand). StudentManager implements it.
+  onAdmitApplication?: (app: AdmissionApplication) => void;
+}> = ({ onEnrollStudent, onAdmitApplication }) => {
   const { classes, students, trashBin = [], addStudent, confirmStudentsCloudSync, isRecordUnconfirmed, language } = useApp();
   const { showToast } = useTheme();
   const isBn = language === 'bn';
@@ -346,6 +350,23 @@ export const AdmissionApplicationManager: React.FC<{
     setApplications(prev => prev.map(a => a.id === appId ? { ...a, status: 'REJECTED' } : a));
   };
 
+  // Guardian automation Flow 1 (4 Dec 2026): the office shape maps
+  // both canonical 'approved' and 'admitted' to APPROVED, so the
+  // canonical list decides whether a row is "approved, awaiting
+  // enrolment" (gets the ভর্তি করুন button) or already admitted.
+  const canonicalStatus = new Map(
+    getAdmissionApplications().map(r => [r.id, r.status] as const)
+  );
+
+  // Approve only (no enrolment): the application sits at APPROVED
+  // until the office admits it via ভর্তি করুন (Add Student form,
+  // roll/ID by hand). The tracker already had this step; the office
+  // screen only had approve+enrol in one tap.
+  const handleApproveOnly = (appId: string) => {
+    setApplications(prev => prev.map(a => a.id === appId ? { ...a, status: 'APPROVED' } : a));
+    updateAdmissionApplicationStatus(appId, 'approved');
+  };
+
   // Filtered applications
   const filteredApps = applications.filter(app => {
     const matchesStatus = filterStatus === 'ALL' || app.status === filterStatus;
@@ -531,7 +552,13 @@ export const AdmissionApplicationManager: React.FC<{
                       {app.status === 'PENDING' && enrollFailures[app.id] && isRecordUnconfirmed('students', enrollFailures[app.id].studentId) && (
                         <UnconfirmedBadge isBn={isBn} />
                       )}
-                      {app.status === 'APPROVED' && (
+                      {app.status === 'APPROVED' && canonicalStatus.get(app.id) === 'approved' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-100 dark:bg-teal-900/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                          <CheckCircle2 size={12} />
+                          <span>{isBn ? 'অনুমোদিত' : 'Approved'}</span>
+                        </span>
+                      )}
+                      {app.status === 'APPROVED' && canonicalStatus.get(app.id) !== 'approved' && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                           <CheckCircle2 size={12} />
                           <span>{isBn ? 'ভর্তি সম্পন্ন' : 'Enrolled'}</span>
@@ -573,6 +600,14 @@ export const AdmissionApplicationManager: React.FC<{
                                 <span>{enrollingAppIds.has(app.id) ? (isBn ? 'ভর্তি হচ্ছে…' : 'Enrolling…') : (isBn ? 'ভর্তি অনুমোদন' : 'Enroll')}</span>
                               </button>
                               <button
+                                onClick={() => handleApproveOnly(app.id)}
+                                className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                                title={isBn ? 'শুধু অনুমোদন দিন — ভর্তি পরে ফরম থেকে করা হবে' : 'Approve only — enrol later from the student form'}
+                              >
+                                <CheckCircle2 size={13} />
+                                <span>{isBn ? 'অনুমোদন' : 'Approve'}</span>
+                              </button>
+                              <button
                                 onClick={() => handleReject(app.id)}
                                 className="px-2 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-rose-100 text-slate-600 dark:text-slate-300 hover:text-rose-700 rounded-lg text-xs font-bold transition cursor-pointer"
                                 title={isBn ? 'বাতিল করুন' : 'Reject'}
@@ -581,6 +616,17 @@ export const AdmissionApplicationManager: React.FC<{
                               </button>
                             </>
                           )}
+                        </div>
+                      ) : canonicalStatus.get(app.id) === 'approved' && onAdmitApplication ? (
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => onAdmitApplication(app)}
+                            className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                            title={isBn ? 'Add Student ফরম তথ্য ভরে খুলবে — রোল ও আইডি অফিস দেবে' : 'Opens the Add Student form pre-filled — the office assigns roll and ID'}
+                          >
+                            <UserCheck size={13} />
+                            <span>{isBn ? 'ভর্তি করুন' : 'Admit'}</span>
+                          </button>
                         </div>
                       ) : (
                         <span className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold">{isBn ? 'কার্যকর হয়েছে' : 'Processed'}</span>

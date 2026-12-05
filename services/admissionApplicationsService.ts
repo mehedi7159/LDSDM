@@ -1,3 +1,14 @@
+import { onSnapshot } from 'firebase/firestore';
+import { auth } from './firebase';
+import {
+  admissionApplicationsCollectionRef,
+  writeAdmissionApplicationsToCollection,
+} from './cloudConfirm';
+// Pure identity helpers live in the import-free identity module so
+// the public form and the server endpoint can share them exactly.
+import { normalizePhone, admissionDedupeKey } from './admissionApplicationIdentity';
+export { normalizePhone, admissionDedupeKey } from './admissionApplicationIdentity';
+
 /**
  * Admission Applications — SINGLE canonical store (Phase 2, Batch 2).
  *
@@ -112,39 +123,10 @@ export interface OnlineAdmissionApplication {
 // ---------------------------------------------------------------------------
 // Normalization / dedupe
 // ---------------------------------------------------------------------------
-
-function normalizePhone(raw?: string): string {
-  let digits = String(raw || '').replace(/\D/g, '');
-  if (digits.length === 13 && digits.startsWith('880')) digits = '0' + digits.slice(3);
-  if (digits.length === 10 && digits.startsWith('1')) digits = '0' + digits;
-  return digits;
-}
-
-function normalizeText(raw?: string): string {
-  return String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-/**
- * Stable identity of an applicant across the two ledgers: same guardian
- * phone + same applicant name + same desired class + same applied date
- * means the same application typed into both systems.
- * Records without a phone can only be matched by their own id.
- */
-export function admissionDedupeKey(a: {
-  guardianPhone?: string;
-  applicantName?: string;
-  desiredClass?: string;
-  appliedDate?: string;
-}): string | null {
-  const phone = normalizePhone(a.guardianPhone);
-  if (!phone) return null;
-  return [
-    phone,
-    normalizeText(a.applicantName),
-    normalizeText(a.desiredClass),
-    String(a.appliedDate || '').slice(0, 10),
-  ].join('|');
-}
+// normalizePhone + admissionDedupeKey live in
+// ./admissionApplicationIdentity.ts (import-free, shared with the
+// public form and the server endpoint) — re-exported above so existing
+// importers keep working.
 
 function isEmpty(v: unknown): boolean {
   return v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
@@ -351,6 +333,83 @@ function persist(list: UnifiedAdmissionApplication[]) {
   } catch (e) {
     console.error('Failed to persist admission applications:', e);
   }
+  // Guardian automation Flow 1 (4 Dec 2026): the cloud is the shared
+  // home now — every local save also writes the full list to the
+  // collection (setDoc merge by id: additive, idempotent, never
+  // deletes). Fire-and-forget: the office screens show local state at
+  // once, and the feed below re-delivers the cloud list. Skipped
+  // without auth (the public form never uses this store — it posts to
+  // /api/admission/apply instead).
+  if (cloudSyncStarted && auth.currentUser) {
+    void writeAdmissionApplicationsToCollection(list).catch((e) => {
+      console.warn('Admission applications cloud write notice:', e?.message || e);
+    });
+  }
+}
+
+// Guardian automation Flow 1 (4 Dec 2026): cloud sync for the office
+// screens. Started once by AppContext for signed-in sessions (public
+// sessions never start it — they cannot read the collection). The feed
+// merges cloud docs into the cache by union (absorb): a record the
+// cloud has never seen stays local, so a failed cloud write can never
+// shrink the list. On the first snapshot, local-only records are
+// backfilled to the cloud once (same one-time rule as the notices
+// backfill).
+let cloudSyncStarted = false;
+let cloudUnsubscribe: (() => void) | null = null;
+let backfilledOnce = false;
+
+export function startAdmissionApplicationsCloudSync() {
+  if (cloudSyncStarted || typeof window === 'undefined') return;
+  if (!auth.currentUser) return;
+  cloudSyncStarted = true;
+  cloudUnsubscribe = onSnapshot(admissionApplicationsCollectionRef(), (snapshot) => {
+      const docs = snapshot.docs.map((d) => {
+        const data = d.data() as UnifiedAdmissionApplication;
+        return { ...data, id: (data as any).id || d.id };
+      });
+      if (!backfilledOnce) {
+        backfilledOnce = true;
+        const local = getAdmissionApplications();
+        const colIds = new Set(docs.map((d) => String(d.id)));
+        const pending = local.filter((r) => r && r.id && !colIds.has(String(r.id)));
+        if (pending.length > 0) {
+          void writeAdmissionApplicationsToCollection(pending).catch((e) => {
+            console.warn('Admission applications backfill notice:', e?.message || e);
+          });
+        }
+      }
+      if (docs.length === 0) return;
+      let list = getAdmissionApplications();
+      docs.forEach((docRec) => {
+        list = absorb(list, docRec);
+      });
+      // Local-only persist: the merge above must not echo back to the
+      // cloud (the docs are already there) — and absorb always returns
+      // a new array, so compare content, not identity.
+      if (JSON.stringify(list) !== JSON.stringify(cache)) {
+        cache = list;
+        try {
+          localStorage.setItem(ADMISSION_APPLICATIONS_STORAGE_KEY, JSON.stringify(list));
+        } catch (e) {
+          console.error('Failed to persist admission applications:', e);
+        }
+        notify();
+      }
+    },
+    (error) => {
+      console.warn('Admission applications collection snapshot listener notice:', error?.message || error);
+      // Fallback stays in place: the local list keeps showing.
+    }
+  );
+}
+
+/** Stops the cloud feed (used only by tests / teardown). */
+export function stopAdmissionApplicationsCloudSync() {
+  cloudUnsubscribe?.();
+  cloudUnsubscribe = null;
+  cloudSyncStarted = false;
+  backfilledOnce = false;
 }
 
 function notify() {

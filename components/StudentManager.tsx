@@ -55,6 +55,7 @@ import type { FeeDiscountType } from '../types/student';
 import { amountFor, isFeeTypeEnabled } from '../services/feeTypes';
 import { RETRY_LABEL, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE } from '../services/cloudConfirm';
 import { recordStudentAuditEvent, resolveUniqueStudentId, toAsciiDigits } from '../services/studentService';
+import { updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
 import { StudentProfileModal } from './StudentProfileModal';
 import { AccessRestrictedView } from './AccessRestrictedView';
 import { ClassPromotionModal } from './ClassPromotionModal';
@@ -417,6 +418,10 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     let nextStudents: Student[];
     let savedStudentId: string;
     if (editingId) {
+      // Guardian automation Flow 1: an edit save is never an admit —
+      // drop any pending application id (e.g. left by a cancelled
+      // admit) so it cannot mark the wrong application later.
+      admitApplicationRef.current = null;
       let res: { student: Student; students: Student[]; error?: string };
       try {
         res = updateStudent({ ...dataToSave, id: editingId });
@@ -453,10 +458,23 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       // the error in the modal instead of a false success.
       if (res.error || !res.student) {
         setError(res.error || (language === 'bn' ? 'শিক্ষার্থীর তথ্য সঠিক নয় — সংরক্ষণ হয়নি।' : 'Invalid student data — not saved.'));
+        // Guardian automation Flow 1: the admit attempt failed with
+        // this save — drop the pending id instead of risking a wrong
+        // mark later; the office can press "ভর্তি করুন" again.
+        admitApplicationRef.current = null;
         return;
       }
       nextStudents = res.students;
       savedStudentId = res.student.id;
+      // Guardian automation Flow 1 (4 Dec 2026): this student came
+      // from an approved application — mark it admitted now that the
+      // student record exists (the cloud confirm for the student runs
+      // in the background as usual; the status update itself syncs
+      // through the admission service).
+      if (admitApplicationRef.current) {
+        updateAdmissionApplicationStatus(admitApplicationRef.current, 'admitted');
+        admitApplicationRef.current = null;
+      }
       // Badge visibility: hold the new row's amber badge for the minimum
       // window (confirm usually lands in ~1s, before anyone sees the
       // row). The confirm below still runs at once; only the badge
@@ -674,6 +692,45 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     setSuccess(false);
     setIsModalOpen(true);
     setTimeout(() => nameInputRef.current?.focus(), 0);
+  };
+
+  // Guardian automation Flow 1 (4 Dec 2026): an approved application
+  // opens the Add Student form pre-filled — the office assigns roll
+  // and student ID by hand (no auto creation). The application id is
+  // kept until the save lands, so the save can mark it admitted.
+  const admitApplicationRef = useRef<string | null>(null);
+  const handleAdmitApplication = (app: AdmissionApplication) => {
+    resetForm(app.desiredClass);
+    setFormData((prev) => ({
+      ...prev,
+      name: app.applicantName,
+      nameBn: app.applicantNameBn || app.applicantName,
+      gender: app.gender,
+      dateOfBirth: app.dateOfBirth || '',
+      classLevel: app.desiredClass,
+      fatherName: app.fatherName,
+      fatherNameBn: app.fatherNameBn || app.fatherName,
+      motherName: app.motherName || '',
+      guardianPhone: app.guardianPhone,
+      guardianEmail: app.guardianEmail || '',
+      address: app.address || '',
+      admissionDate: new Date().toISOString().split('T')[0],
+    }));
+    admitApplicationRef.current = app.id;
+    setError(null);
+    setSuccess(false);
+    setIsModalOpen(true);
+    setTimeout(() => nameInputRef.current?.focus(), 0);
+  };
+
+  // Guardian automation Flow 1 (4 Dec 2026): closing the form without
+  // a save ends the admit attempt — drop the pending application id
+  // so a later unrelated save cannot mark the wrong application
+  // admitted (review Critical 1: the ref was cleared only on a
+  // successful add, so cancel-then-add marked the cancelled one).
+  const closeStudentModal = () => {
+    admitApplicationRef.current = null;
+    setIsModalOpen(false);
   };
 
   const promptMoveToFormer = (student: Student) => {
@@ -1242,7 +1299,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
 
       {/* View switching for Sub-Tabs */}
       {subTab === 'applications' && (
-        <AdmissionApplicationManager onEnrollStudent={() => setSubTab('list')} />
+        <AdmissionApplicationManager onEnrollStudent={() => setSubTab('list')} onAdmitApplication={handleAdmitApplication} />
       )}
 
       {subTab === 'classes' && (
@@ -1937,7 +1994,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
               </div>
               <button 
                 type="button"
-                onClick={() => setIsModalOpen(false)} 
+                onClick={closeStudentModal}
                 className="text-slate-400 dark:text-slate-500 hover:text-white cursor-pointer p-1.5 rounded-lg hover:bg-slate-800"
               >
                 <span className="text-2xl leading-none">&times;</span>
@@ -2394,7 +2451,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                 {pendingStudentSave && (
                   <button type="button" onClick={retryStudentSave} disabled={isRetrying} className="shrink-0 px-3 py-2 rounded-md bg-amber-600 text-white text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed">{RETRY_LABEL}</button>
                 )}
-                <Button type="button" variant="secondary" onClick={() => setIsModalOpen(false)}>{t('cancel')}</Button>
+                <Button type="button" variant="secondary" onClick={closeStudentModal}>{t('cancel')}</Button>
                 {!editingId && (
                   <Button 
                     type="button" 

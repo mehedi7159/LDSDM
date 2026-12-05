@@ -887,6 +887,25 @@ export async function deleteNoticesFromCollection(ids: string[]): Promise<void> 
   }
 }
 
+/**
+ * Guardian automation Flow 1 (online admission, 4 Dec 2026): the new
+ * home of admission applications. The path is built from
+ * CANONICAL_PRIMARY_INSTITUTION_ID, never hardcoded — same shape as
+ * the notices collection above.
+ */
+export function admissionApplicationsCollectionRef() {
+  return collection(db, 'institutions', CANONICAL_PRIMARY_INSTITUTION_ID, 'admissionApplications');
+}
+
+/** Write admission application docs into the new collection (setDoc merge by id). */
+export async function writeAdmissionApplicationsToCollection(applications: any[]): Promise<void> {
+  const col = admissionApplicationsCollectionRef();
+  for (const a of applications || []) {
+    if (!a || !a.id) continue; // id assertion happens in the caller
+    await setDoc(doc(col, String(a.id)), stripUndefinedRecord(a), { merge: true });
+  }
+}
+
 export async function writeNoticesFieldToCloud(
   notices: NoticeItem[],
   updatedBy: string
