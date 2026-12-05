@@ -190,6 +190,7 @@ import {
   type CloudConfirmResult,
 } from '../services/cloudConfirm';
 import { migrateNoticesToCollection, migrateFieldToCollection, trashCollectionTakeoverList, migrateSettingsToCollection, attendanceRecordKey } from '../services/migrationSplit';
+import { startAdmissionApplicationsCloudSync } from '../services/admissionApplicationsService';
 import type { ScheduleSplitField } from '../services/cloudConfirm';
 import type { ClassesSplitField } from '../services/cloudConfirm';
 import type { AcademicSplitField } from '../services/cloudConfirm';
@@ -4856,6 +4857,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       // collection (the read-switch). Public sessions never start it —
       // they read notices from the public_portal document instead.
       startNoticesFeed();
+      // Guardian automation Flow 1 (4 Dec 2026): same for the admission
+      // applications collection — the office screens read the shared
+      // service store, which the feed keeps in sync with the cloud.
+      // Public sessions never start it (they cannot read the
+      // collection; the public form posts to /api/admission/apply).
+      startAdmissionApplicationsCloudSync();
       // Job 2: same for the three schedule collections.
       startScheduleFeeds();
       // Job 3: same for the three classes collections.

@@ -6,6 +6,7 @@ import { handleAdminBootstrapApi } from './server/adminApi';
 import { handleStaffPasswordSyncApi } from './server/staffPasswordApi';
 import { handleAdminGrantApi } from './server/grantAdminApi';
 import { handleAiAdvisorApi } from './server/aiAssistantApi';
+import { handleAdmissionApplyApi } from './server/admissionApi';
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
@@ -111,6 +112,9 @@ export default defineConfig(({ mode }) => {
             server.middlewares.use('/api/ai/advisor', (req, res) => {
               handleAiAdvisorApi(req, res);
             });
+            server.middlewares.use('/api/admission/apply', (req, res) => {
+              handleAdmissionApplyApi(req, res);
+            });
           },
           configurePreviewServer(server) {
             server.middlewares.use('/api/admin/bootstrap-owner', (req, res) => {
@@ -124,6 +128,9 @@ export default defineConfig(({ mode }) => {
             });
             server.middlewares.use('/api/ai/advisor', (req, res) => {
               handleAiAdvisorApi(req, res);
+            });
+            server.middlewares.use('/api/admission/apply', (req, res) => {
+              handleAdmissionApplyApi(req, res);
             });
           }
         }

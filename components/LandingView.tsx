@@ -25,12 +25,14 @@ interface LandingViewProps {
   onViewResults?: () => void;
   onAdminLogin?: () => void;
   onStudentProfile?: () => void;
+  onAdmissionApply?: () => void;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({ 
   onViewResults, 
   onAdminLogin,
-  onStudentProfile 
+  onStudentProfile,
+  onAdmissionApply
 }) => {
   const { 
     schoolProfile, 
@@ -156,7 +158,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
 
           {/* THREE PROMINENT ACTION CARDS */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
             
             {/* CARD 1: STUDENT PROFILE PORTAL */}
             <div 
@@ -323,6 +325,62 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 >
                   <Shield size={16} />
                   <span>{language === 'bn' ? 'অ্যাডমিন প্রবেশ' : 'Sign In to Portal'}</span>
+                  <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
+                </button>
+              </div>
+            </div>
+
+            {/* CARD 4: ADMISSION APPLICATION (Guardian automation Flow 1) */}
+            <div
+              onClick={onAdmissionApply}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onAdmissionApply?.(); }}
+ className="group relative bg-white dark:bg-slate-900 hover:bg-white border border-slate-200/80 dark:border-slate-800 hover:border-teal-300 dark:hover:border-teal-500/60 rounded-3xl p-6 sm:p-7 transition-all duration-300 cursor-pointer flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="w-14 h-14 rounded-2xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 text-teal-600 dark:text-teal-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                    <GraduationCap size={28} />
+                  </div>
+                  <span className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/60 px-2.5 py-1 rounded-full">
+                    {language === 'bn' ? 'লগইন ছাড়াই' : 'No Login Needed'}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white group-hover:text-teal-600 dark:group-hover:text-teal-400 transition-colors flex items-center justify-between">
+                    <span>{language === 'bn' ? 'ভর্তির আবেদন' : 'Apply for Admission'}</span>
+                    <ChevronRight size={20} className="text-slate-400 group-hover:text-teal-500 group-hover:translate-x-1 transition-all" />
+                  </h3>
+                </div>
+
+                {/* Key Points */}
+                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-300">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-teal-500 dark:text-teal-400 shrink-0" />
+                    <span>{language === 'bn' ? 'অনলাইনে ভর্তির আবেদন জমা দিন' : 'Submit an admission application online'}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-teal-500 dark:text-teal-400 shrink-0" />
+                    <span>{language === 'bn' ? 'আবেদন নম্বর সাথে সাথে পাবেন' : 'Get your application number at once'}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-teal-500 dark:text-teal-400 shrink-0" />
+                    <span>{language === 'bn' ? 'অফিস অনুমোদনের পর জানাবে' : 'The office informs you after approval'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Button */}
+              <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onAdmissionApply?.(); }}
+ className="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <GraduationCap size={16} />
+                  <span>{language === 'bn' ? 'ভর্তির আবেদন করুন' : 'Apply for Admission'}</span>
                   <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
                 </button>
               </div>
