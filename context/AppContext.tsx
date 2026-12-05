@@ -47,7 +47,7 @@ import {
 } from '../services/rbac';
 import { generateId, ensureUniqueVoucherNo, deriveRoleFromDesignation } from '../services/utils';
 import { signInGateForStatus } from '../services/staffRole';
-import { verifyGuardianPin, readGuardianPinSession, clearGuardianPinSession } from '../services/guardianPin';
+import { verifyGuardianPin, normalizeGuardianPin, readGuardianPinSession, clearGuardianPinSession } from '../services/guardianPin';
 import {
   normalizeRoleKey,
   bestDesignationRole,
@@ -191,6 +191,8 @@ import {
 } from '../services/cloudConfirm';
 import { migrateNoticesToCollection, migrateFieldToCollection, trashCollectionTakeoverList, migrateSettingsToCollection, attendanceRecordKey } from '../services/migrationSplit';
 import { startAdmissionApplicationsCloudSync } from '../services/admissionApplicationsService';
+import { startGuardianMessagesCloudSync } from '../services/guardianMessagesService';
+import { startTrxSubmissionsCloudSync } from '../services/trxSubmissionsService';
 import type { ScheduleSplitField } from '../services/cloudConfirm';
 import type { ClassesSplitField } from '../services/cloudConfirm';
 import type { AcademicSplitField } from '../services/cloudConfirm';
@@ -519,6 +521,12 @@ interface AppContextType extends AppState {
   loginWithGuardianPin: (studentId: string, pin: string) => Promise<{ success: boolean; error?: string }>;
   logoutGuardianPin: () => void;
   pinGuardianStudentId: string | null;
+  // Guardian /api transport (5 Dec 2026): the PIN itself, in memory
+  // ONLY — never persisted. The portal's PIN session calls
+  // /api/guardian/inbox + /api/guardian/submit-trx with it (the
+  // endpoints verify it server-side). A restored session (refresh)
+  // has no PIN until the guardian re-enters it.
+  pinGuardianPin: string;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   logoutAdmin: () => Promise<void>;
   authDeniedMessage: string | null;
@@ -1475,6 +1483,11 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   const [pinGuardianStudentId, setPinGuardianStudentId] = useState<string | null>(() => {
     try { return readGuardianPinSession()?.studentId ?? null; } catch { return null; }
   });
+
+  // The PIN itself, in memory only (see the type note above) — set
+  // at PIN login, cleared on logout. Never written to storage: the
+  // session restore above recovers only the student id.
+  const [pinGuardianPin, setPinGuardianPin] = useState<string>('');
 
   // A PIN session for a deleted/trashed student is a dead end — clear
   // it once the list has loaded (length 0 = not loaded yet, skip).
@@ -4863,6 +4876,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       // Public sessions never start it (they cannot read the
       // collection; the public form posts to /api/admission/apply).
       startAdmissionApplicationsCloudSync();
+      // Guardian automation Flows 2–4 (5 Dec 2026): same for the
+      // guardian inbox + TrxID claims collections. Public (PIN)
+      // sessions never start them — they cannot read the collections;
+      // guardians on their own phones are reached by WhatsApp/SMS.
+      startGuardianMessagesCloudSync();
+      startTrxSubmissionsCloudSync();
       // Job 2: same for the three schedule collections.
       startScheduleFeeds();
       // Job 3: same for the three classes collections.
@@ -6177,12 +6196,14 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       return { success: false, error: result.message };
     }
     setPinGuardianStudentId(result.student.id);
+    setPinGuardianPin(normalizeGuardianPin(pin));
     return { success: true };
   };
 
   const logoutGuardianPin = () => {
     clearGuardianPinSession();
     setPinGuardianStudentId(null);
+    setPinGuardianPin('');
   };
 
   const resetPassword = async (email: string): Promise<{ success: boolean; error?: string }> => {
@@ -6215,6 +6236,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     localStorage.removeItem('madrasha_active_auth_session');
     clearGuardianPinSession();
     setPinGuardianStudentId(null);
+    setPinGuardianPin('');
     localStorage.setItem('madrasha_app_mode', 'viewer');
     localStorage.setItem('madrasha_active_tab', 'dashboard');
   };
@@ -9304,6 +9326,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       loginWithGuardianPin,
       logoutGuardianPin,
       pinGuardianStudentId,
+      pinGuardianPin,
       resetPassword,
       logoutAdmin,
       authDeniedMessage,

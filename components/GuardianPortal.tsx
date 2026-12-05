@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
   Calendar, 
@@ -17,6 +17,20 @@ import { resolveGuardianChildren } from '../services/guardianScope';
 import { calculateStudentAttendanceForExamFromRecords } from '../services/dailyAttendanceService';
 import { calculateTotalDues, localMonthStr, academicYearFallbackStartMonth } from '../services/studentDuesService';
 import { VerifiedResultModal } from './VerifiedResultModal';
+import { VoucherPrintModal } from './finance/VoucherPrintModal';
+import {
+  getGuardianMessagesForStudent,
+  subscribeGuardianMessages,
+  type GuardianMessage,
+} from '../services/guardianMessagesService';
+import {
+  submitTrxSubmission,
+  getTrxSubmissions,
+  subscribeTrxSubmissions,
+  type TrxSubmission,
+} from '../services/trxSubmissionsService';
+import { isValidMobileNumber, normalizePhoneNumber } from '../services/smsNotificationService';
+import { buildWhatsAppShareLink } from '../services/guardianMessageRules';
 import { PageHeader, StatCard, EmptyState } from './ui';
 
 type GuardianPortalTab = 'results' | 'attendance' | 'fees';
@@ -61,6 +75,8 @@ export const GuardianPortal: React.FC = () => {
     academicYears = [],
     dailyStudentAttendance = [],
     pinGuardianStudentId,
+    pinGuardianPin,
+    loginWithGuardianPin,
     logoutUser,
     language
   } = useApp();
@@ -95,6 +111,173 @@ export const GuardianPortal: React.FC = () => {
     if (children.length === 0) return null;
     return children.find(c => c.id === selectedChildId) || children[0];
   }, [children, selectedChildId]);
+
+  // Guardian automation Flows 2–4 (5 Dec 2026): the inbox (messages
+  // sent to this child's guardian) + the TrxID claims this guardian
+  // submitted. Both stores are module singletons — subscribe so the
+  // portal re-renders when a message lands or a claim changes state.
+  // A PIN session has no Firebase auth, so it reads them through
+  // the /api transport instead (the in-memory PIN proves the
+  // session server-side); a signed-in account guardian keeps the
+  // local-store path below, whose cloud feed already syncs.
+  const [inboxMessages, setInboxMessages] = useState<GuardianMessage[]>([]);
+  const [trxList, setTrxList] = useState<TrxSubmission[]>([]);
+  const [needsPinReentry, setNeedsPinReentry] = useState(false);
+  const [inboxError, setInboxError] = useState(false);
+  const [pinReentry, setPinReentry] = useState('');
+  const [pinReentryError, setPinReentryError] = useState('');
+  const fetchTransportInbox = async (student: typeof linkedStudent, pin: string) => {
+    if (!student) return;
+    setInboxError(false);
+    try {
+      const res = await fetch('/api/guardian/inbox', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId: student.studentId, pin }),
+      });
+      if (res.status === 401) {
+        // PIN changed / session stale: never leave the previous
+        // student's messages on screen (review Minor 5, 5 Dec).
+        setInboxMessages([]);
+        setTrxList([]);
+        setNeedsPinReentry(true);
+        return;
+      }
+      if (!res.ok) { setInboxError(true); return; }
+      const data = await res.json();
+      if (data?.success) {
+        setInboxMessages((data.messages || []) as GuardianMessage[]);
+        setTrxList((data.submissions || []) as TrxSubmission[]);
+        setNeedsPinReentry(false);
+      } else {
+        setInboxError(true);
+      }
+    } catch {
+      // Offline / server down: say so — never show "no messages"
+      // when the fetch never ran (review Important 3, 5 Dec).
+      setInboxError(true);
+    }
+  };
+  useEffect(() => {
+    if (!linkedStudent) { setInboxMessages([]); setTrxList([]); return; }
+    if (pinGuardianStudentId) {
+      // PIN session: the transport is the only way the phone can
+      // read the cloud inbox. Without the in-memory PIN (restored
+      // session after a refresh) the guardian re-enters it below.
+      if (!pinGuardianPin) { setNeedsPinReentry(true); return; }
+      void fetchTransportInbox(linkedStudent, pinGuardianPin);
+      return;
+    }
+    const refresh = () => {
+      setInboxMessages(getGuardianMessagesForStudent(linkedStudent.id));
+      setTrxList(getTrxSubmissions().filter(s => s.studentId === linkedStudent.id));
+    };
+    refresh();
+    const off1 = subscribeGuardianMessages(refresh);
+    const off2 = subscribeTrxSubmissions(refresh);
+    return () => { off1(); off2(); };
+  }, [linkedStudent, pinGuardianStudentId, pinGuardianPin]);
+
+  const handlePinReentry = async () => {
+    if (!linkedStudent) return;
+    const res = await loginWithGuardianPin(linkedStudent.studentId, pinReentry);
+    if (!res.success) {
+      setPinReentryError(res.error || 'ভুল PIN। আবার চেষ্টা করুন।');
+      return;
+    }
+    setPinReentry('');
+    setPinReentryError('');
+    setNeedsPinReentry(false);
+    // The effect above re-runs on pinGuardianPin and fetches.
+  };
+
+  // Flow 3: where to pay — the madrasa's own numbers, only when the
+  // office entered valid ones (never invented, never a wrong number).
+  const paymentNumbers = useMemo(() => ({
+    bkash: isValidMobileNumber(schoolProfile?.bkashNumber) ? normalizePhoneNumber(schoolProfile?.bkashNumber) : '',
+    nagad: isValidMobileNumber(schoolProfile?.nagadNumber) ? normalizePhoneNumber(schoolProfile?.nagadNumber) : '',
+  }), [schoolProfile]);
+
+  // Flow 3 TrxID form: method + amount + TrxID. The submit creates a
+  // PENDING claim only — no money moves and no dues change until the
+  // office confirms it.
+  const [trxMethod, setTrxMethod] = useState<'BKASH' | 'NAGAD'>('BKASH');
+  const [trxAmount, setTrxAmount] = useState('');
+  const [trxId, setTrxId] = useState('');
+  const [trxNote, setTrxNote] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  // Flow 3 (review, 5 Dec): the last submitted claim — the v1 handoff.
+  // A PIN guardian has no Firebase auth, so the claim cannot reach the
+  // office's cloud yet; the guardian sends the TrxID to the office on
+  // WhatsApp (the office records it with the normal collection form)
+  // until the /api transport lands.
+  const [lastTrx, setLastTrx] = useState<{ method: 'BKASH' | 'NAGAD'; amount: number; referenceNo: string } | null>(null);
+  const [receiptTx, setReceiptTx] = useState<typeof transactions[number] | null>(null);
+
+  const handleTrxSubmit = async () => {
+    if (!linkedStudent) return;
+    // PIN session: the claim goes through the transport — the server
+    // writes it to the cloud, so the office sees it at once, and the
+    // server-side duplicate check closes the cross-device hole.
+    // Success is claimed only after the server confirms the write.
+    if (pinGuardianStudentId) {
+      if (!pinGuardianPin) {
+        setNeedsPinReentry(true);
+        setTrxNote({ type: 'error', text: 'PIN আবার দিন — উপরের বার্তা অংশে PIN লিখুন।' });
+        return;
+      }
+      try {
+        const res = await fetch('/api/guardian/submit-trx', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            studentId: linkedStudent.studentId,
+            pin: pinGuardianPin,
+            amount: Number(trxAmount) || 0,
+            method: trxMethod,
+            referenceNo: trxId,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.status === 401) {
+          setNeedsPinReentry(true);
+          setTrxNote({ type: 'error', text: 'PIN আবার দিন — উপরের বার্তা অংশে PIN লিখুন।' });
+          return;
+        }
+        if (!res.ok || !data?.success) {
+          setTrxNote({ type: 'error', text: (res.status === 409 ? 'এই TrxID ইতিমধ্যে ব্যবহার করা হয়েছে।' : (data?.message || 'TrxID জমা দেওয়া যায়নি — আবার চেষ্টা করুন।')) });
+          return;
+        }
+        setLastTrx({ method: trxMethod, amount: Number(trxAmount) || 0, referenceNo: data.submission?.referenceNo || trxId });
+        setTrxAmount('');
+        setTrxId('');
+        setTrxNote({ type: 'success', text: 'TrxID জমা হয়েছে — অফিস যাচাই করলে রসিদ পাবেন।' });
+        void fetchTransportInbox(linkedStudent, pinGuardianPin);
+      } catch {
+        setTrxNote({ type: 'error', text: 'TrxID জমা দেওয়া যায়নি — আবার চেষ্টা করুন।' });
+      }
+      return;
+    }
+    const res = submitTrxSubmission({
+      studentId: linkedStudent.id,
+      studentCode: linkedStudent.studentId,
+      studentName: linkedStudent.name,
+      studentNameBn: linkedStudent.nameBn,
+      classLevel: linkedStudent.classLevel,
+      guardianName: linkedStudent.guardianName,
+      guardianPhone: linkedStudent.guardianPhone,
+      amount: Number(trxAmount) || 0,
+      method: trxMethod,
+      referenceNo: trxId,
+    }, transactions);
+    if (!res.ok) {
+      setTrxNote({ type: 'error', text: res.error || 'জমা দেওয়া যায়নি।' });
+      return;
+    }
+    setLastTrx({ method: trxMethod, amount: Number(trxAmount) || 0, referenceNo: res.submission?.referenceNo || trxId });
+    setTrxAmount('');
+    setTrxId('');
+    setTrxNote({ type: 'success', text: 'TrxID জমা হয়েছে (এই ফোনে)। অফিসকে WhatsApp-এ পাঠান — যাচাই হলে রসিদ পাবেন।' });
+  };
 
   const selectedExam = exams.find(e => e.id === selectedExamId) || exams[0];
 
@@ -342,6 +525,59 @@ export const GuardianPortal: React.FC = () => {
                 {child.nameBn || child.name} • {child.classLevel}
               </button>
             ))}
+          </div>
+        )}
+
+        {/* Guardian automation Flows 2–4: the guardian inbox —
+            absence alerts, fee reminders and holiday notices for the
+            selected child, newest first. Shown on every tab: a message
+            matters whichever tab the guardian opened. */}
+        {linkedStudent && (
+          <div className="bg-white dark:bg-[#161c2e] rounded-3xl p-5 border border-slate-200/80 dark:border-white/10 space-y-3">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">নোটিশ / বার্তা</h4>
+            {/* Transport (5 Dec 2026): a restored PIN session has no
+                PIN in memory (refresh), so the phone cannot call the
+                inbox endpoint until the guardian re-enters it. */}
+            {pinGuardianStudentId && needsPinReentry && (
+              <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 space-y-2">
+                <p className="text-xs font-bold text-amber-800 dark:text-amber-200">বার্তা দেখতে PIN আবার দিন।</p>
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={pinReentry}
+                    onChange={e => setPinReentry(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="৪ সংখ্যার PIN"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none"
+                  />
+                  <button onClick={handlePinReentry} className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer shrink-0">প্রবেশ করুন</button>
+                </div>
+                {pinReentryError && <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400">{pinReentryError}</p>}
+              </div>
+            )}
+            {inboxMessages.length === 0 ? (
+              inboxError ? (
+                <p className="text-xs font-bold text-rose-600 dark:text-rose-400 py-2 text-center">বার্তা আনা যায়নি — আবার চেষ্টা করুন।</p>
+              ) : (
+                <p className="text-xs text-slate-400 dark:text-slate-500 py-2 text-center">এখনো কোনো বার্তা নেই।</p>
+              )
+            ) : (
+              <div className="space-y-2">
+                {inboxMessages.map(m => (
+                  <div key={m.id} className="p-3 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-100">{m.title}</span>
+                      <span className="text-[11px] text-slate-400 dark:text-slate-500 shrink-0">{m.date}</span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 whitespace-pre-line leading-relaxed">{m.body}</p>
+                    <span className="text-[11px] font-bold text-teal-700 dark:text-teal-300 mt-1 block">
+                      {m.kind === 'absence' ? 'অনুপস্থিতি' : m.kind === 'fee_reminder' ? 'ফি রিমাইন্ডার' : 'ছুটির নোটিশ'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -715,6 +951,66 @@ export const GuardianPortal: React.FC = () => {
               />
             </div>
 
+            {/* Flow 3: where to pay — the madrasa's own numbers, only
+                when the office entered them. */}
+            {(paymentNumbers.bkash || paymentNumbers.nagad) && (
+              <div className="bg-teal-50 dark:bg-teal-500/10 border border-teal-200 dark:border-teal-500/30 p-4 rounded-3xl space-y-1">
+                <h4 className="text-sm font-bold text-teal-900 dark:text-teal-200">পেমেন্টের নম্বর</h4>
+                {paymentNumbers.bkash && <p className="text-xs text-teal-800 dark:text-teal-300">বিকাশ (Send Money): <span className="font-mono font-bold">{paymentNumbers.bkash}</span></p>}
+                {paymentNumbers.nagad && <p className="text-xs text-teal-800 dark:text-teal-300">নগদ (Send Money): <span className="font-mono font-bold">{paymentNumbers.nagad}</span></p>}
+                <p className="text-[11px] text-teal-700 dark:text-teal-400">টাকা পাঠিয়ে নিচে TrxID জমা দিন — অফিস যাচাই করলে রসিদ পাবেন।</p>
+              </div>
+            )}
+
+            {/* Flow 3: "পেমেন্ট করেছি — TrxID দিন". Creates a PENDING
+                claim only — no money moves, no dues change, until the
+                office confirms it. */}
+            <div className="bg-white dark:bg-[#161c2e] rounded-3xl p-5 border border-slate-200/80 dark:border-white/10 space-y-3">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">পেমেন্ট করেছি — TrxID দিন</h4>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">মাধ্যম</label>
+                  <select value={trxMethod} onChange={(e) => setTrxMethod(e.target.value as 'BKASH' | 'NAGAD')} className="w-full px-3 py-2 bg-white dark:bg-white/5 border border-slate-300 dark:border-white/10 rounded-xl text-xs font-bold">
+                    <option value="BKASH">বিকাশ</option>
+                    <option value="NAGAD">নগদ</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">টাকার পরিমাণ (৳)</label>
+                  <input type="number" min="1" value={trxAmount} onChange={(e) => setTrxAmount(e.target.value)} placeholder="১৫০০" className="w-full px-3 py-2 bg-white dark:bg-white/5 border border-slate-300 dark:border-white/10 rounded-xl text-xs font-bold" />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">TrxID</label>
+                <input type="text" value={trxId} onChange={(e) => setTrxId(e.target.value)} placeholder="যেমন: 9HX7..." className="w-full px-3 py-2 bg-white dark:bg-white/5 border border-slate-300 dark:border-white/10 rounded-xl text-xs font-bold font-mono" />
+              </div>
+              {trxNote && (
+                <p className={`text-xs font-bold ${trxNote.type === 'success' ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>{trxNote.text}</p>
+              )}
+              {trxNote?.type === 'success' && lastTrx && linkedStudent && (
+                <a
+                  href={buildWhatsAppShareLink(`আসসালামু আলাইকুম। আমি ${linkedStudent.nameBn || linkedStudent.name} (${linkedStudent.classLevel})-এর অভিভাবক। ${lastTrx.method === 'BKASH' ? 'বিকাশ' : 'নগদ'} দিয়ে ৳${lastTrx.amount.toLocaleString()} পাঠিয়েছি। TrxID: ${lastTrx.referenceNo}। অনুগ্রহ করে যাচাই করে রসিদ দিন।`)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-2 text-center"
+                >
+                  WhatsApp-এ অফিসকে TrxID পাঠান
+                </a>
+              )}
+              <button onClick={handleTrxSubmit} className="w-full px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer">TrxID জমা দিন</button>
+              {trxList.filter(s => s.status === 'pending').length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">যাচাই অপেক্ষমাণ</span>
+                  {trxList.filter(s => s.status === 'pending').map(s => (
+                    <div key={s.id} className="flex items-center justify-between text-xs bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 rounded-xl px-3 py-2">
+                      <span className="font-bold text-slate-700 dark:text-slate-200">{s.method === 'BKASH' ? 'বিকাশ' : 'নগদ'} • {s.referenceNo}</span>
+                      <span className="font-mono font-bold text-slate-600 dark:text-slate-300">৳ {formatBanglaNumber(s.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Transactions History */}
  <div className="bg-white dark:bg-[#161c2e] rounded-3xl p-5 border border-slate-200/80 dark:border-white/10 space-y-3">
               <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">মানি রিসিট ও জমার ইতিহাস</h4>
@@ -728,7 +1024,10 @@ export const GuardianPortal: React.FC = () => {
                         <span className="font-bold text-slate-800 dark:text-slate-100 block">{t.categoryName || 'মাসিক ছাত্র বেতন'}</span>
                         <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono">রিসিট নং: {t.voucherNo} | তারিখ: {t.date}</span>
                       </div>
-                      <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono text-sm">৳ {formatBanglaNumber(t.amount)}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono text-sm">৳ {formatBanglaNumber(t.amount)}</span>
+                        <button onClick={() => setReceiptTx(t)} className="px-2.5 py-1.5 rounded-lg bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[11px] font-bold border border-teal-200 dark:border-teal-500/20 cursor-pointer">রসিদ</button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -750,6 +1049,16 @@ export const GuardianPortal: React.FC = () => {
           exams={exams}
           language={language}
           onClose={() => setShowQrModal(false)}
+        />
+      )}
+
+      {/* Receipt Modal (Flow 3: confirmed TrxID payments) */}
+      {receiptTx && (
+        <VoucherPrintModal
+          transaction={receiptTx}
+          schoolProfile={schoolProfile}
+          language={language}
+          onClose={() => setReceiptTx(null)}
         />
       )}
     </div>

@@ -7,6 +7,7 @@ import { handleStaffPasswordSyncApi } from './server/staffPasswordApi.ts';
 import { handleAdminGrantApi } from './server/grantAdminApi.ts';
 import { handleAiAdvisorApi } from './server/aiAssistantApi.ts';
 import { handleAdmissionApplyApi } from './server/admissionApi.ts';
+import { handleGuardianInboxApi, handleGuardianTrxSubmitApi } from './server/guardianTransportApi.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -117,6 +118,16 @@ const server = http.createServer((req, res) => {
 
   if (urlPath.startsWith('/api/admission/apply')) {
     handleAdmissionApplyApi(req, res);
+    return;
+  }
+
+  if (urlPath.startsWith('/api/guardian/inbox')) {
+    handleGuardianInboxApi(req, res);
+    return;
+  }
+
+  if (urlPath.startsWith('/api/guardian/submit-trx')) {
+    handleGuardianTrxSubmitApi(req, res);
     return;
   }
 

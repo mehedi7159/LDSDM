@@ -906,6 +906,61 @@ export async function writeAdmissionApplicationsToCollection(applications: any[]
   }
 }
 
+/**
+ * Guardian automation Flows 2–4 (5 Dec 2026): the new home of
+ * guardian inbox messages. The path is built from
+ * CANONICAL_PRIMARY_INSTITUTION_ID, never hardcoded — same shape as
+ * the notices/admission collections above.
+ */
+export function guardianMessagesCollectionRef() {
+  return collection(db, 'institutions', CANONICAL_PRIMARY_INSTITUTION_ID, 'guardianMessages');
+}
+
+/** Write guardian message docs into the new collection (setDoc merge by id).
+    One batch commit per 500 docs (Firestore's batch limit) — a 173-guardian
+    holiday send is a single commit instead of 173 sequential writes.
+    Bounded by the shared 40s confirm timeout: an offline write must fail
+    (local-only) instead of hanging the send forever. */
+export async function writeGuardianMessagesToCollection(messages: any[]): Promise<void> {
+  const write = async (): Promise<void> => {
+    const col = guardianMessagesCollectionRef();
+    const docs = (messages || []).filter(m => m && m.id);
+    for (let i = 0; i < docs.length; i += 500) {
+      const batch = writeBatch(db);
+      for (const m of docs.slice(i, i + 500)) {
+        batch.set(doc(col, String(m.id)), stripUndefinedRecord(m), { merge: true });
+      }
+      await batch.commit();
+    }
+  };
+  await withTimeout(write(), CONFIRM_TIMEOUT_MS, 'guardian messages cloud confirm');
+}
+
+/**
+ * Guardian automation Flow 3 (5 Dec 2026): the new home of TrxID
+ * payment claims (pending verification). Same shape as above.
+ */
+export function trxSubmissionsCollectionRef() {
+  return collection(db, 'institutions', CANONICAL_PRIMARY_INSTITUTION_ID, 'trxSubmissions');
+}
+
+/** Write Trx submission docs into the new collection (setDoc merge by id).
+    Batched like the messages above (500 per commit), same 40s bound. */
+export async function writeTrxSubmissionsToCollection(submissions: any[]): Promise<void> {
+  const write = async (): Promise<void> => {
+    const col = trxSubmissionsCollectionRef();
+    const docs = (submissions || []).filter(s => s && s.id);
+    for (let i = 0; i < docs.length; i += 500) {
+      const batch = writeBatch(db);
+      for (const s of docs.slice(i, i + 500)) {
+        batch.set(doc(col, String(s.id)), stripUndefinedRecord(s), { merge: true });
+      }
+      await batch.commit();
+    }
+  };
+  await withTimeout(write(), CONFIRM_TIMEOUT_MS, 'trx submissions cloud confirm');
+}
+
 export async function writeNoticesFieldToCloud(
   notices: NoticeItem[],
   updatedBy: string
