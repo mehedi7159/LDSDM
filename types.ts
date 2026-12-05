@@ -5,6 +5,12 @@ export interface SchoolProfile {
   addressBn?: string;
   phone: string;
   email: string;
+  /** Guardian automation Flow 3 (5 Dec 2026): the madrasa's own bKash /
+   * Nagad numbers guardians send money to. EMPTY by default — the
+   * office enters them in Settings; never invented. Shown in fee
+   * reminders + the guardian portal only when set (and valid). */
+  bkashNumber?: string;
+  nagadNumber?: string;
   academicYear: string;
   logoUrl?: string; // Data URL or placeholder
   signatureUrl?: string; // Headmaster signature

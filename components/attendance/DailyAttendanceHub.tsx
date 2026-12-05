@@ -11,6 +11,21 @@ import {
 } from '../../services/dailyAttendanceService';
 import { formatNumber, formatSafeDate } from '../../services/utils';
 import { ATTENDANCE_CLOUD_FAILURE_MESSAGE, RETRY_LABEL } from '../../services/cloudConfirm';
+import {
+  generateAbsentSmsText,
+} from '../../services/smsNotificationService';
+import {
+  sendInboxMessages,
+  logShareOpened,
+  type InboxSendInput,
+} from '../../services/guardianMessagesService';
+import {
+  absenceAlertSourceId,
+  buildWhatsAppLink,
+  buildSmsLink,
+  buildWhatsAppShareLink,
+  canShareViaPhone,
+} from '../../services/guardianMessageRules';
 import { UnconfirmedBadge } from '../ui/UnconfirmedBadge';
 import { Button } from '../ui/Button';
 import { RosterCard, RosterSummaryChips } from './RosterCard';
@@ -69,7 +84,8 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
     updateRemark, 
     schoolProfile, 
     language, 
-    t 
+    t,
+    authUser,
   } = useApp();
   const isBn = language === 'bn';
 
@@ -326,6 +342,30 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
     }
     setSaveStatus(confirmed ? 'saved' : 'error');
     setTimeout(() => setSaveStatus('idle'), confirmed ? 2500 : 5000);
+    // Flow 2: after a successful save, prompt the office to alert the
+    // guardians of today's absent students (manual send — the office
+    // reviews first; a wrong attendance must not auto-alert).
+    if (confirmed) {
+      setShowAbsentPrompt(recordsToSave.some(r => r.status === 'ABSENT'));
+    }
+  };
+
+  // Flow 2: send today's absence alerts to the guardian inbox
+  // (ABSENT only, one per student per day — planInboxSend skips the
+  // ones already sent today). No phone needed for the inbox; the
+  // WhatsApp/SMS actions are separate per-tap shares.
+  const handleSendAbsenceInbox = async () => {
+    const candidates: InboxSendInput[] = absentOnlyStudents.map(s => ({
+      studentId: s.id,
+      studentName: s.nameBn || s.name,
+      kind: 'absence',
+      title: isBn ? 'অনুপস্থিতির অ্যালার্ট' : 'Absence Alert',
+      body: generateAbsentSmsText(s, formatSafeDate(selectedDate, isBn), schoolProfile.nameBn || schoolProfile.name || 'মাদরাসা কর্তৃপক্ষ', isBn ? 'bn' : 'en'),
+      date: selectedDate,
+      sourceId: absenceAlertSourceId(selectedDate, s.id),
+    }));
+    const res = await sendInboxMessages(candidates, authUser?.email);
+    setInboxSendResult({ sent: res.sent.length, skipped: res.skipped.length, cloudConfirmed: res.cloudConfirmed });
   };
 
   // Save staff attendance — INSTANT/OPTIMISTIC (Job 7, staff only):
@@ -448,6 +488,11 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
   const [isSmsModalOpen, setIsSmsModalOpen] = useState<boolean>(false);
   const [smsCopiedNotice, setSmsCopiedNotice] = useState<string | null>(null);
   const [customSmsText, setCustomSmsText] = useState<string>('');
+
+  // Guardian automation Flow 2 (5 Dec 2026): inbox send result + the
+  // post-save prompt. Manual send only — the office reviews first.
+  const [inboxSendResult, setInboxSendResult] = useState<{ sent: number; skipped: number; cloudConfirmed: boolean } | null>(null);
+  const [showAbsentPrompt, setShowAbsentPrompt] = useState(false);
 
   // Remarks Table State & Auto-save for Exam Rollup / Fine-Tuning
   const [localRemarksData, setLocalRemarksData] = useState<Record<string, { workingDays?: number; totalPresent?: number; totalAbsent?: number; remark?: string }>>({});
@@ -679,6 +724,12 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
       const st = attendanceMap[s.id]?.status;
       return st === 'ABSENT' || st === 'LEAVE';
     });
+  }, [classStudents, attendanceMap]);
+
+  // Flow 2: inbox alerts go to ABSENT students only — LEAVE gets no
+  // alert in v1 (the table above lists both).
+  const absentOnlyStudents = useMemo(() => {
+    return classStudents.filter(s => attendanceMap[s.id]?.status === 'ABSENT');
   }, [classStudents, attendanceMap]);
 
   return (
@@ -1038,6 +1089,33 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
           )}
         </div>
 
+        {/* Flow 2: after saving, prompt the office to alert the
+            guardians of today's absent students — manual, reviewed. */}
+        {showAbsentPrompt && (
+          <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-3 print:hidden">
+            <div className="flex-1">
+              <p className="text-sm font-bold text-amber-900 dark:text-amber-200">আজ {formatNumber(absentOnlyStudents.length, language)} জন অনুপস্থিত — অভিভাবককে জানাবেন?</p>
+              <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">অনুপস্থিত শিক্ষার্থীদের অভিভাবকের ইনবক্সে অ্যালার্ট পাঠান।</p>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => { setShowAbsentPrompt(false); setActiveMode('absentees'); }}
+                className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+              >
+                অভিভাবককে জানান
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAbsentPrompt(false)}
+                className="px-4 py-2.5 rounded-xl bg-white dark:bg-white/5 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold cursor-pointer"
+              >
+                পরে
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Sticky save bar — mobile reference-এর মতো, PC-তেও নিচে আটকে থাকে। */}
         <div className="sticky bottom-0 z-10 print:hidden">
           <div className="bg-white dark:bg-[#161c2e] border border-slate-200 dark:border-white/10 rounded-2xl p-3 shadow-md">
@@ -1189,7 +1267,7 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
               className="bg-rose-700 hover:bg-rose-800 text-white font-bold flex items-center gap-2 cursor-pointer"
             >
               <Send size={15} />
-              <span>{isBn ? 'সকল অভিভাবককে SMS পাঠান' : 'Send Bulk SMS'}</span>
+              <span>{isBn ? 'অভিভাবককে জানান' : 'Notify Guardians'}</span>
             </Button>
           </div>
 
@@ -1215,7 +1293,23 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
                   </tr>
                 ) : (
                   absentStudents.map(student => {
-                    const smsBody = `${isBn ? 'সম্মানিত অভিভাবক, আপনার সন্তান' : 'Respected guardian, student'} ${student.nameBn || student.name} (${isBn ? 'রোল' : 'Roll'}: ${student.roll || student.rollNumber || '১'}) ${isBn ? 'আজ মাদরাসায় অনুপস্থিত। যোগাযোগ:' : 'is absent today. Contact:'} ${schoolProfile.phone || ''}`;
+                    // Flow 2: only ABSENT students get alert actions —
+                    // LEAVE students are listed but never alerted in v1.
+                    const isAbsent = attendanceMap[student.id]?.status === 'ABSENT';
+                    const smsBody = isAbsent
+                      ? generateAbsentSmsText(student, formatSafeDate(selectedDate, isBn), schoolProfile.nameBn || schoolProfile.name || 'মাদরাসা কর্তৃপক্ষ', isBn ? 'bn' : 'en')
+                      : '';
+                    const smsLink = isAbsent ? buildSmsLink(student.guardianPhone, smsBody) : null;
+                    const waLink = isAbsent ? buildWhatsAppLink(student.guardianPhone, smsBody) : null;
+                    const logOpen = (channel: 'sms' | 'whatsapp') => logShareOpened({
+                      kind: 'absence',
+                      studentId: student.id,
+                      studentName: student.nameBn || student.name,
+                      classLevel: student.classLevel,
+                      recipientPhone: student.guardianPhone || '',
+                      message: smsBody,
+                      channel,
+                    });
 
                     return (
                       <tr key={student.id} className="hover:bg-slate-50 dark:hover:bg-white/5">
@@ -1224,29 +1318,45 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
                         <td className="py-2.5 px-3 text-slate-800 dark:text-slate-300">{student.fatherNameBn || student.fatherName || '—'}</td>
                         <td className="py-2.5 px-3 font-mono font-bold text-teal-800 dark:text-teal-300">{student.guardianPhone || '—'}</td>
                         <td className="py-2.5 px-3 text-center">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300">
-                            {isBn ? 'অনুপস্থিত' : 'Absent'}
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isAbsent ? 'bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300' : 'bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300'}`}>
+                            {isAbsent ? (isBn ? 'অনুপস্থিত' : 'Absent') : (isBn ? 'ছুটি' : 'Leave')}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-right">
                           <div className="inline-flex items-center gap-1.5 justify-end">
                             {student.guardianPhone && (
-                              <>
-                                <a 
-                                  href={`tel:${student.guardianPhone}`} 
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 rounded-lg text-xs font-bold border border-emerald-200 dark:border-emerald-500/20 transition"
-                                >
-                                  <Phone size={12} />
-                                  <span>{isBn ? 'কল' : 'Call'}</span>
-                                </a>
-                                <a 
-                                  href={`sms:${student.guardianPhone}?body=${encodeURIComponent(smsBody)}`} 
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-50 hover:bg-teal-100 dark:bg-teal-500/10 dark:hover:bg-teal-500/20 text-teal-800 dark:text-teal-300 rounded-lg text-xs font-bold border border-teal-200 dark:border-teal-500/20 transition"
-                                >
-                                  <MessageSquare size={12} />
-                                  <span>SMS</span>
-                                </a>
-                              </>
+                              <a 
+                                href={`tel:${student.guardianPhone}`} 
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 rounded-lg text-xs font-bold border border-emerald-200 dark:border-emerald-500/20 transition"
+                              >
+                                <Phone size={12} />
+                                <span>{isBn ? 'কল' : 'Call'}</span>
+                              </a>
+                            )}
+                            {smsLink && (
+                              <a 
+                                href={smsLink}
+                                onClick={() => logOpen('sms')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-50 hover:bg-teal-100 dark:bg-teal-500/10 dark:hover:bg-teal-500/20 text-teal-800 dark:text-teal-300 rounded-lg text-xs font-bold border border-teal-200 dark:border-teal-500/20 transition"
+                              >
+                                <MessageSquare size={12} />
+                                <span>SMS</span>
+                              </a>
+                            )}
+                            {waLink && (
+                              <a 
+                                href={waLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={() => logOpen('whatsapp')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 rounded-lg text-xs font-bold border border-emerald-200 dark:border-emerald-500/20 transition"
+                              >
+                                <MessageSquare size={12} />
+                                <span>WhatsApp</span>
+                              </a>
+                            )}
+                            {isAbsent && student.guardianPhone && !canShareViaPhone(student.guardianPhone) && (
+                              <span className="text-[11px] text-rose-600 dark:text-rose-400 font-bold">নম্বর ঠিক নয়</span>
                             )}
                           </div>
                         </td>
@@ -1518,26 +1628,29 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
             {/* Target Recipients Summary */}
             <div className="bg-rose-50/80 dark:bg-rose-500/10 p-3.5 rounded-2xl border border-rose-200/80 dark:border-rose-500/20 text-xs text-rose-950 dark:text-rose-200 space-y-1">
               <div className="flex items-center justify-between font-bold">
-                <span>{isBn ? 'অনুপস্থিত মোট শিক্ষার্থী:' : 'Total Absentees:'}</span>
-                <span className="text-rose-700 dark:text-rose-300 font-mono text-sm">{formatNumber(absentStudents.length, language)} {isBn ? 'জন' : ''}</span>
+                <span>{isBn ? 'অনুপস্থিত (অ্যালার্ট যাবে):' : 'Absent (will be alerted):'}</span>
+                <span className="text-rose-700 dark:text-rose-300 font-mono text-sm">{formatNumber(absentOnlyStudents.length, language)} {isBn ? 'জন' : ''}</span>
               </div>
               <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                <span>{isBn ? 'সচল অভিভাবক মোবাইল নম্বর:' : 'Valid Phone Numbers:'}</span>
+                <span>{isBn ? 'সচল মোবাইল নম্বর (WhatsApp/SMS):' : 'Valid phone numbers (WhatsApp/SMS):'}</span>
                 <span className="font-mono font-bold text-teal-800 dark:text-teal-300">
-                  {formatNumber(absentStudents.filter(s => s.guardianPhone).length, language)} {isBn ? 'টি' : ''}
+                  {formatNumber(absentOnlyStudents.filter(s => canShareViaPhone(s.guardianPhone)).length, language)} {isBn ? 'টি' : ''}
                 </span>
               </div>
+              <p className="text-slate-500 dark:text-slate-400 pt-1">
+                {isBn ? 'ছুটির শিক্ষার্থীদের অ্যালার্ট যায় না — শুধু অনুপস্থিতদের যায়।' : 'Leave students get no alert — absent students only.'}
+              </p>
             </div>
 
-            {/* SMS Message Template Preview */}
+            {/* Message Preview — one per student, with their own name */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
-                {isBn ? 'প্রস্তুতকৃত বাংলা SMS বার্তা:' : 'Prepared SMS Message:'}
+                {isBn ? 'বার্তার নমুনা (প্রত্যেক অভিভাবকের মেসেজে নিজের সন্তানের নাম থাকবে):' : 'Message sample (each guardian’s message carries their own child’s name):'}
               </label>
-              <div className="p-3 bg-slate-50 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-slate-200 font-sans leading-relaxed">
-                {isBn 
-                  ? `সম্মানিত অভিভাবক, আপনার সন্তান আজ (${formatSafeDate(selectedDate, true)}) মাদরাসায় উপস্থিত হয়নি। জরুরি প্রয়োজনে মাদরাসা অফিসে যোগাযোগ করার জন্য অনুরোধ করা হলো। - ${schoolProfile.nameBn || schoolProfile.name || 'মাদরাসা কর্তৃপক্ষ'}`
-                  : `Dear Guardian, your student is absent today (${selectedDate}). Please contact the madrasah office for any queries. - ${schoolProfile.name || 'Administration'}`}
+              <div className="p-3 bg-slate-50 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-slate-200 font-sans leading-relaxed whitespace-pre-line">
+                {absentOnlyStudents[0]
+                  ? generateAbsentSmsText(absentOnlyStudents[0], formatSafeDate(selectedDate, isBn), schoolProfile.nameBn || schoolProfile.name || 'মাদরাসা কর্তৃপক্ষ', isBn ? 'bn' : 'en')
+                  : (isBn ? 'আজ কেউ অনুপস্থিত নেই।' : 'No absentees today.')}
               </div>
             </div>
 
@@ -1549,12 +1662,44 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
               </div>
             )}
 
-            {/* Modal Action Buttons */}
+            {/* Flow 2: one-click inbox send — the proven path. A student
+                already alerted today is skipped (no double alert). */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleSendAbsenceInbox}
+                disabled={absentOnlyStudents.length === 0}
+                className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 text-xs flex items-center justify-center gap-1.5 rounded-xl cursor-pointer disabled:opacity-50 transition"
+              >
+                <Send size={14} />
+                <span>{isBn ? 'সবাইকে পাঠান (অভিভাবকের ইনবক্সে)' : 'Send to all (guardian inbox)'}</span>
+              </button>
+              {inboxSendResult && (
+                <p className={`text-xs font-bold text-center ${inboxSendResult.sent > 0 && !inboxSendResult.cloudConfirmed ? 'text-amber-700 dark:text-amber-300' : 'text-teal-700 dark:text-teal-300'}`}>
+                  {isBn
+                    ? (inboxSendResult.sent > 0
+                        ? (inboxSendResult.cloudConfirmed
+                            ? `${formatNumber(inboxSendResult.sent, language)} জনের ইনবক্সে পৌঁছেছে${inboxSendResult.skipped > 0 ? ` • ${formatNumber(inboxSendResult.skipped, language)} জনকে আজ আগেই পাঠানো হয়েছে` : ''}`
+                            : `${formatNumber(inboxSendResult.sent, language)} জনের ইনবক্সে লেখা হয়েছে (এই ডিভাইসে) — cloud-এ যায়নি। সাইন ইন থাকলে অ্যাপ আবার খুললে যাবে।`)
+                        : `${formatNumber(inboxSendResult.skipped, language)} জনকে আজ আগেই পাঠানো হয়েছে`)
+                    : (inboxSendResult.sent > 0
+                        ? (inboxSendResult.cloudConfirmed
+                            ? `${inboxSendResult.sent} delivered to inbox${inboxSendResult.skipped > 0 ? ` • ${inboxSendResult.skipped} already sent today` : ''}`
+                            : `${inboxSendResult.sent} written to inbox on this device — not in the cloud yet.`)
+                        : `${inboxSendResult.skipped} already sent today`)}
+                </p>
+              )}
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center leading-relaxed">
+                {isBn ? 'ইনবক্সে পৌঁছেছে = প্রমাণিত। WhatsApp/SMS অ্যাপে খুলবে — পাঠাতে আপনাকে Send চাপতে হবে।' : 'Inbox delivery is proven. WhatsApp/SMS opens the app — you still tap Send.'}
+              </p>
+            </div>
+
+            {/* Modal Action Buttons — device SMS / WhatsApp shares */}
             <div className="flex flex-col sm:flex-row items-center gap-2 pt-2">
               <Button
                 type="button"
                 onClick={() => {
-                  const phones = absentStudents.map(s => s.guardianPhone).filter(Boolean).join(',');
+                  const phones = absentOnlyStudents.map(s => s.guardianPhone).filter(Boolean).join(',');
                   if (phones) {
                     navigator.clipboard.writeText(phones);
                     setSmsCopiedNotice(isBn ? 'সকল মোবাইল নম্বর ক্লিপবোর্ডে কপি হয়েছে!' : 'Copied all numbers to clipboard!');
@@ -1571,19 +1716,67 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
               </Button>
 
               {(() => {
-                const phones = absentStudents.map(s => s.guardianPhone).filter(Boolean).join(',');
+                // No absentees → no bulk share (an empty sms: link or a
+                // generic "absent" WhatsApp share would mislead).
+                if (absentOnlyStudents.length === 0) return null;
+                const validStudents = absentOnlyStudents.filter(s => canShareViaPhone(s.guardianPhone));
+                const phones = validStudents.map(s => s.guardianPhone).join(',');
                 const defaultMsg = isBn 
                   ? `সম্মানিত অভিভাবক, আপনার সন্তান আজ (${formatSafeDate(selectedDate, true)}) মাদরাসায় অনুপস্থিত। - ${schoolProfile.nameBn || schoolProfile.name || 'মাদরাসা'}`
                   : `Dear Guardian, student absent today (${selectedDate}). - ${schoolProfile.name || 'Madrasah'}`;
+                const waShare = buildWhatsAppShareLink(defaultMsg);
+                const logBulkOpen = (channel: 'sms' | 'whatsapp') => {
+                  if (channel === 'whatsapp') {
+                    // One tap opens ONE chat the sender picks — a single
+                    // summary entry, not one per student (review Minor 5,
+                    // 5 Dec). The SMS link really does address every
+                    // number, so its per-student entries stay.
+                    logShareOpened({
+                      kind: 'absence',
+                      studentId: '',
+                      studentName: isBn ? 'সব অনুপস্থিত শিক্ষার্থী' : 'All absent students',
+                      recipientPhone: '',
+                      message: defaultMsg,
+                      channel,
+                    });
+                    return;
+                  }
+                  validStudents.forEach(s => logShareOpened({
+                    kind: 'absence',
+                    studentId: s.id,
+                    studentName: s.nameBn || s.name,
+                    classLevel: s.classLevel,
+                    recipientPhone: s.guardianPhone || '',
+                    message: defaultMsg,
+                    channel,
+                  }));
+                };
 
                 return (
-                  <a
-                    href={`sms:${phones}?body=${encodeURIComponent(defaultMsg)}`}
-                    className="w-full sm:w-1/2 bg-rose-700 hover:bg-rose-800 text-white font-bold py-2.5 text-xs flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer text-center"
-                  >
-                    <Send size={14} />
-                    <span>{isBn ? 'SMS অ্যাপে খুলুন' : 'Open in SMS App'}</span>
-                  </a>
+                  <>
+                    {phones && (
+                      <a
+                        href={`sms:${phones}?body=${encodeURIComponent(defaultMsg)}`}
+                        onClick={() => logBulkOpen('sms')}
+                        className="w-full sm:w-1/2 bg-rose-700 hover:bg-rose-800 text-white font-bold py-2.5 text-xs flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer text-center"
+                      >
+                        <Send size={14} />
+                        <span>{isBn ? 'SMS অ্যাপে খুলুন' : 'Open in SMS App'}</span>
+                      </a>
+                    )}
+                    {waShare && (
+                      <a
+                        href={waShare}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() => logBulkOpen('whatsapp')}
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 text-xs flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer text-center"
+                      >
+                        <MessageSquare size={14} />
+                        <span>{isBn ? 'WhatsApp-এ শেয়ার করুন' : 'Share on WhatsApp'}</span>
+                      </a>
+                    )}
+                  </>
                 );
               })()}
             </div>

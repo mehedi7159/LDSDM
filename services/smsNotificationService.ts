@@ -27,8 +27,19 @@ export interface SmsDispatchLog {
   examName: string;
   gpa: string;
   grade: string;
-  status: 'sent' | 'delivered' | 'failed';
+  /**
+   * Guardian automation Flows 2–4 (5 Dec 2026) — honest statuses:
+   * 'inbox' = the message reached the portal inbox (proven: written
+   * to the cloud inbox); 'app_opened' = WhatsApp/SMS opened in the
+   * app (the sender still has to tap Send — NEVER a "sent" claim).
+   * The old 'sent'/'delivered'/'failed' values are untouched.
+   */
+  status: 'sent' | 'delivered' | 'failed' | 'inbox' | 'app_opened';
   gateway: string;
+  /** Delivery channel for Flows 2–4 (absent on old result-SMS logs). */
+  channel?: 'portal_inbox' | 'whatsapp' | 'sms';
+  /** Which automation flow produced this log entry. */
+  kind?: 'absence' | 'fee_reminder' | 'holiday_notice';
 }
 
 export const DEFAULT_SMS_TEMPLATES = {

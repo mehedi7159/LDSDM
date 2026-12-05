@@ -14,6 +14,12 @@ export interface NoticeItem {
   priority: NoticePriority;
   target: NoticeTarget;
   targetClass?: string;
+  /** Guardian automation Flow 4 (5 Dec 2026): holiday-notice dates —
+   * set only when category is 'holiday' (start–end of the holiday,
+   * and the day classes reopen). */
+  holidayStartDate?: string;
+  holidayEndDate?: string;
+  reopenDate?: string;
   isPinned?: boolean;
   isActive?: boolean;
   showMarquee?: boolean;

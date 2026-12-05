@@ -81,9 +81,11 @@ import {
   type DashboardLayout
 } from '../services/dashboardLayout';
 import { ProgressBar } from './ui/ProgressBar';
-import { calculateTotalDues, topDueEntries, localMonthStr, academicYearFallbackStartMonth, getDueReminderMessage, type StudentDueProfile } from '../services/studentDuesService';
+import { calculateTotalDues, topDueEntries, localMonthStr, academicYearFallbackStartMonth, type StudentDueProfile, type TotalDueEntry } from '../services/studentDuesService';
 import { getAdmissionApplications } from '../services/admissionApplicationsService';
-import { Phone, MessageCircle, UserPlus } from 'lucide-react';
+import { sendInboxMessages, logShareOpened } from '../services/guardianMessagesService';
+import { feeReminderSourceId, buildFeeReminderBody, buildWhatsAppLink, buildSmsLink } from '../services/guardianMessageRules';
+import { Phone, MessageCircle, UserPlus, Send, MessageSquare } from 'lucide-react';
 
 // =========================================================================
 // TYPES FOR MEMOIZED SUB-COMPONENTS
@@ -961,18 +963,44 @@ export const Dashboard = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classes, students, dailyStudentAttendance, examEvaluationMatrix, feeStructures, feeTypes, academicYears, transactions, staffLeaves, todayTasksRefreshTick]);
 
+  // Flow 3: the fee-reminder body — finished-months total + which
+  // months + the madrasa's bKash/Nagad numbers when set. One text for
+  // the inbox, WhatsApp and SMS, so a guardian never gets two versions.
+  const duesReminderBody = (e: TotalDueEntry) => buildFeeReminderBody({
+    studentName: e.profile.student.nameBn || e.profile.student.name,
+    classLevel: e.profile.classLevel,
+    dueAmount: e.totalDue,
+    dueMonths: e.aging.byMonth.map(b => b.month),
+    bkashNumber: schoolProfile?.bkashNumber,
+    nagadNumber: schoolProfile?.nagadNumber,
+    institutionName: schoolProfile?.nameBn || schoolProfile?.name || '',
+  });
+
   // WhatsApp fee-reminder link — the same pattern as StaffMobileApp.
-  const duesWhatsappLink = (profile: StudentDueProfile) => {
-    const phone = String(profile.student.guardianPhone || '').replace(/[^0-9]/g, '');
-    if (!phone) return null;
-    const intl = phone.startsWith('880') ? phone : '880' + phone.replace(/^0/, '');
-    const text = getDueReminderMessage(
-      profile.student.nameBn || profile.student.name,
-      profile.classLevel,
-      profile.dueThisMonth,
-      schoolProfile?.nameBn || schoolProfile?.name || ''
-    );
-    return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
+  const duesWhatsappLink = (e: TotalDueEntry) => buildWhatsAppLink(
+    e.profile.student.guardianPhone,
+    duesReminderBody(e),
+  );
+
+  // Flow 3: inbox fee reminder for one guardian (one per student per
+  // month — planInboxSend skips the ones already sent this month).
+  // 'sent' = the cloud has it; 'local' = written on this device only
+  // (the next signed-in start backfills it); 'already' = sent before.
+  const [reminderSent, setReminderSent] = useState<Record<string, 'sent' | 'local' | 'already'>>({});
+  const handleSendFeeReminder = async (e: TotalDueEntry) => {
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const res = await sendInboxMessages([{
+      studentId: e.profile.student.id,
+      studentName: e.profile.student.nameBn || e.profile.student.name,
+      kind: 'fee_reminder',
+      title: language === 'bn' ? 'ফি রিমাইন্ডার' : 'Fee Reminder',
+      body: duesReminderBody(e),
+      date: today,
+      sourceId: feeReminderSourceId(localMonthStr(), e.profile.student.id),
+      dueAmount: e.totalDue,
+    }], currentUser?.name);
+    setReminderSent(prev => ({ ...prev, [e.profile.student.id]: res.sent.length > 0 ? (res.cloudConfirmed ? 'sent' : 'local') : 'already' }));
   };
 
   // Filtered top performers for search query
@@ -1480,8 +1508,18 @@ export const Dashboard = () => {
         >
           {actionData.topDueProfiles.map(e => {
             const p = e.profile;
-            const waLink = duesWhatsappLink(p);
+            const waLink = duesWhatsappLink(e);
+            const smsLink = buildSmsLink(p.student.guardianPhone, duesReminderBody(e));
             const rawPhone = String(p.student.guardianPhone || '').replace(/[^0-9]/g, '');
+            const logShare = (channel: 'whatsapp' | 'sms') => logShareOpened({
+              kind: 'fee_reminder',
+              studentId: p.student.id,
+              studentName: p.student.nameBn || p.student.name,
+              classLevel: p.classLevel,
+              recipientPhone: p.student.guardianPhone || '',
+              message: duesReminderBody(e),
+              channel,
+            });
             return (
               <div
                 key={p.student.id}
@@ -1513,11 +1551,40 @@ export const Dashboard = () => {
                       href={waLink}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={() => logShare('whatsapp')}
                       className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center"
                       aria-label="WhatsApp reminder"
                     >
                       <MessageCircle size={14} />
                     </a>
+                  )}
+                  {smsLink && (
+                    <a
+                      href={smsLink}
+                      onClick={() => logShare('sms')}
+                      className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center justify-center"
+                      aria-label="SMS reminder"
+                    >
+                      <MessageSquare size={14} />
+                    </a>
+                  )}
+                  {reminderSent[p.student.id] ? (
+                    <span
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center ${reminderSent[p.student.id] === 'local' ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-300 border border-amber-200 dark:border-amber-800' : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'}`}
+                      title={language === 'bn' ? (reminderSent[p.student.id] === 'sent' ? 'ইনবক্সে পাঠানো হয়েছে' : reminderSent[p.student.id] === 'local' ? 'এই ডিভাইসে লেখা হয়েছে — cloud-এ যায়নি' : 'এই মাসে আগেই পাঠানো হয়েছে') : 'Reminder sent'}
+                    >
+                      <Check size={14} />
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleSendFeeReminder(e)}
+                      className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center justify-center cursor-pointer"
+                      aria-label="Send inbox reminder"
+                      title={language === 'bn' ? 'ইনবক্সে রিমাইন্ডার পাঠান' : 'Send inbox reminder'}
+                    >
+                      <Send size={14} />
+                    </button>
                   )}
                 </div>
               </div>

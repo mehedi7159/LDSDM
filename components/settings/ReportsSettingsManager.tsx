@@ -39,6 +39,7 @@ import {
   Type
 } from 'lucide-react';
 import { formatNumber, formatSafeDateTime } from '../../services/utils';
+import { isValidMobileNumber } from '../../services/smsNotificationService';
 import { NoticeBoard } from '../NoticeBoard';
 import { ExecutiveInstitutionalDashboard } from '../ExecutiveInstitutionalDashboard';
 import { AdminReportView } from '../AdminReportView';
@@ -762,6 +763,44 @@ export const ReportsSettingsManager: React.FC<ReportsSettingsManagerProps> = ({
                   placeholder="info@madrasah.edu.bd"
                   className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] bg-slate-50 dark:bg-slate-800/60 focus:bg-white"
                 />
+              </div>
+
+              {/* Guardian automation Flow 3 (5 Dec 2026): the madrasa's
+                  own bKash/Nagad numbers guardians send money to. Empty
+                  by default — shown in fee reminders + the guardian
+                  portal only when a valid number is entered. */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1.5">
+                  {isBn ? 'বিকাশ নম্বর (পেমেন্ট গ্রহণ)' : 'bKash Number (Receive Payments)'}
+                </label>
+                <input
+                  type="text"
+                  name="bkashNumber"
+                  value={profileData.bkashNumber || ''}
+                  onChange={handleProfileChange}
+                  placeholder="01700-000000"
+                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] bg-slate-50 dark:bg-slate-800/60 focus:bg-white"
+                />
+                {profileData.bkashNumber && !isValidMobileNumber(profileData.bkashNumber) && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 font-bold mt-1">নম্বরটি সঠিক নয় — 01XXXXXXXXX ফরম্যাটে লিখুন, নইলে রিমাইন্ডারে দেখাবে না।</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1.5">
+                  {isBn ? 'নগদ নম্বর (পেমেন্ট গ্রহণ)' : 'Nagad Number (Receive Payments)'}
+                </label>
+                <input
+                  type="text"
+                  name="nagadNumber"
+                  value={profileData.nagadNumber || ''}
+                  onChange={handleProfileChange}
+                  placeholder="01700-000000"
+                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] bg-slate-50 dark:bg-slate-800/60 focus:bg-white"
+                />
+                {profileData.nagadNumber && !isValidMobileNumber(profileData.nagadNumber) && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 font-bold mt-1">নম্বরটি সঠিক নয় — 01XXXXXXXXX ফরম্যাটে লিখুন, নইলে রিমাইন্ডারে দেখাবে না।</p>
+                )}
               </div>
 
               <div>

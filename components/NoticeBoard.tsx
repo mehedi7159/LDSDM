@@ -32,8 +32,23 @@ import {
   Play,
   ArrowRight,
   Info,
-  Radio
+  Radio,
+  Send,
+  MessageSquare
 } from 'lucide-react';
+import {
+  sendInboxMessages,
+  logShareOpened,
+  hasHolidayNoticeBeenSent,
+  getGuardianMessages,
+} from '../services/guardianMessagesService';
+import {
+  holidayNoticeSourceId,
+  buildHolidayNoticeBody,
+  holidayUnsentCount,
+  buildWhatsAppShareLink,
+  buildSmsShareLink,
+} from '../services/guardianMessageRules';
 import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -825,7 +840,8 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
     language, 
     mode,
     classes = [], 
-    schoolProfile 
+    schoolProfile,
+    students = [],
   } = useApp();
 
   const { showToast } = useTheme();
@@ -879,6 +895,72 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
   const [formAuthorName, setFormAuthorName] = useState(authUser?.displayName || (isBn ? 'অধ্যক্ষ কার্যালয়' : 'Principal Office'));
   const [formAuthorRole, setFormAuthorRole] = useState(isBn ? 'অধ্যক্ষ / সুপারিনটেনডেন্ট' : 'Principal');
 
+  // Flow 4 (5 Dec 2026): holiday dates — set only when the category
+  // is 'holiday'.
+  const [formHolidayStart, setFormHolidayStart] = useState('');
+  const [formHolidayEnd, setFormHolidayEnd] = useState('');
+  const [formReopen, setFormReopen] = useState('');
+
+  // Flow 4: one-click holiday send — preview first, then the inbox
+  // send to every active guardian. A notice already sent to a student
+  // is never sent to that student twice (sourceId
+  // holiday:<noticeId>:<studentId>); re-sending only reaches students
+  // who did not get it yet (e.g. admitted after the first send).
+  const [holidayPreview, setHolidayPreview] = useState<NoticeItem | null>(null);
+  const [sentHolidayIds, setSentHolidayIds] = useState<Record<string, 'sent' | 'local'>>({});
+  // Unsent-only count for the holiday preview (review Minor 4, 5 Dec):
+  // on a re-send the headline must show who still needs it, not the
+  // full roster.
+  const holidayPreviewUnsentCount = holidayPreview ? holidayUnsentCount(holidayPreview.id, students, getGuardianMessages()) : 0;
+
+  const handleSendHoliday = async (notice: NoticeItem) => {
+    const recipients = students.filter(s => (s as any).status === 'Active' && !(s as any).isFormer);
+    if (recipients.length === 0) {
+      setHolidayPreview(null);
+      showToast({
+        type: 'info',
+        title: isBn ? 'কোনো গার্ডিয়ান নেই' : 'No guardians',
+        message: isBn ? 'পাঠানোর মতো সক্রিয় শিক্ষার্থী পাওয়া যায়নি।' : 'No active students to send to.',
+      });
+      return;
+    }
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const res = await sendInboxMessages(recipients.map(s => ({
+      studentId: s.id,
+      studentName: s.nameBn || s.name,
+      kind: 'holiday_notice',
+      title: notice.title,
+      body: buildHolidayNoticeBody(notice),
+      date: today,
+      sourceId: holidayNoticeSourceId(notice.id, s.id),
+    })), authUser?.email, { summaryLog: true });
+    setHolidayPreview(null);
+    if (res.sent.length > 0) {
+      // Dashboard pattern: 'sent' = the cloud has it, 'local' =
+      // written on this device only — the button must not claim Sent
+      // for a local-only write (review Minor 3, 5 Dec).
+      setSentHolidayIds(prev => ({ ...prev, [notice.id]: res.cloudConfirmed ? 'sent' : 'local' }));
+      showToast({
+        type: 'success',
+        title: isBn ? 'ছুটির নোটিশ পাঠানো হয়েছে' : 'Holiday notice sent',
+        message: isBn
+          ? (res.cloudConfirmed
+              ? `${res.sent.length} জন গার্ডিয়ানের ইনবক্সে পৌঁছেছে।`
+              : `${res.sent.length} জন গার্ডিয়ানের ইনবক্সে লেখা হয়েছে (এই ডিভাইসে) — cloud-এ যায়নি। সাইন ইন থাকলে অ্যাপ আবার খুললে যাবে।`)
+          : (res.cloudConfirmed
+              ? `Delivered to ${res.sent.length} guardians' inbox.`
+              : `Written to ${res.sent.length} guardians' inbox on this device — not in the cloud yet.`),
+      });
+    } else {
+      showToast({
+        type: 'info',
+        title: isBn ? 'আগেই পাঠানো হয়েছে' : 'Already sent',
+        message: isBn ? 'এই নোটিশটি সব গার্ডিয়ানকে আগেই পাঠানো হয়েছে।' : 'This notice was already sent to all guardians.',
+      });
+    }
+  };
+
   const openCompose = (noticeToEdit?: NoticeItem) => {
     // Viewer Mode: a new notice cannot be added in a read-only session.
     // Refuse with a clear message (same toast ExamManager uses for a
@@ -904,6 +986,9 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
       setFormShowAlertBanner(noticeToEdit.showAlertBanner !== false);
       setFormAuthorName(noticeToEdit.authorName || (isBn ? 'অধ্যক্ষ কার্যালয়' : 'Principal Office'));
       setFormAuthorRole(noticeToEdit.authorRole || (isBn ? 'অধ্যক্ষ' : 'Principal'));
+      setFormHolidayStart(noticeToEdit.holidayStartDate || '');
+      setFormHolidayEnd(noticeToEdit.holidayEndDate || '');
+      setFormReopen(noticeToEdit.reopenDate || '');
     } else {
       setEditingNotice(null);
       setFormTitle('');
@@ -917,6 +1002,9 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
       setFormShowAlertBanner(true);
       setFormAuthorName(authUser?.displayName || (isBn ? 'অধ্যক্ষ কার্যালয়' : 'Principal Office'));
       setFormAuthorRole(isBn ? 'অধ্যক্ষ / সুপারিনটেনডেন্ট' : 'Principal');
+      setFormHolidayStart('');
+      setFormHolidayEnd('');
+      setFormReopen('');
     }
     setIsComposeModalOpen(true);
   };
@@ -955,6 +1043,9 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
         showAlertBanner: formShowAlertBanner,
         authorName: formAuthorName.trim() || (isBn ? 'প্রশাসন' : 'Administration'),
         authorRole: formAuthorRole.trim() || undefined,
+        holidayStartDate: formCategory === 'holiday' ? formHolidayStart || undefined : undefined,
+        holidayEndDate: formCategory === 'holiday' ? formHolidayEnd || undefined : undefined,
+        reopenDate: formCategory === 'holiday' ? formReopen || undefined : undefined,
         updatedAt: new Date().toISOString()
       });
       nextNotices = notices.map(n => n.id === stored.id ? stored : n);
@@ -973,7 +1064,10 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
         showMarquee: formShowMarquee,
         showAlertBanner: formShowAlertBanner,
         authorName: formAuthorName.trim() || (isBn ? 'প্রশাসন' : 'Administration'),
-        authorRole: formAuthorRole.trim() || undefined
+        authorRole: formAuthorRole.trim() || undefined,
+        holidayStartDate: formCategory === 'holiday' ? formHolidayStart || undefined : undefined,
+        holidayEndDate: formCategory === 'holiday' ? formHolidayEnd || undefined : undefined,
+        reopenDate: formCategory === 'holiday' ? formReopen || undefined : undefined
       });
       nextNotices = [created, ...notices];
       successText = isBn ? 'নোটিশ প্রকাশ হয়েছে।' : 'Notice published.';
@@ -1446,6 +1540,14 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
                   <p className="text-xs text-slate-500 line-clamp-3 mt-2 leading-relaxed dark:text-slate-400">
                     {notice.content}
                   </p>
+
+                  {/* Flow 4: holiday dates on the card. */}
+                  {notice.category === 'holiday' && (notice.holidayStartDate || notice.reopenDate) && (
+                    <p className="text-[11px] font-bold text-teal-700 dark:text-teal-300 mt-1">
+                      {notice.holidayStartDate ? `ছুটি: ${notice.holidayStartDate}${notice.holidayEndDate ? ` – ${notice.holidayEndDate}` : ''}` : ''}
+                      {notice.reopenDate ? ` • ক্লাস খুলবে: ${notice.reopenDate}` : ''}
+                    </p>
+                  )}
                 </div>
 
                 {/* Footer and Admin Action Buttons */}
@@ -1483,6 +1585,18 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
                         >
                           <Trash2 size={13} />
                         </button>
+
+                        {/* Flow 4: one-click holiday send to all guardians. */}
+                        {notice.category === 'holiday' && (
+                          <button
+                            onClick={() => setHolidayPreview(notice)}
+                            className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer flex items-center gap-1"
+                            title={isBn ? 'সব গার্ডিয়ানকে পাঠান' : 'Send to all guardians'}
+                          >
+                            <Send size={12} />
+                            <span>{sentHolidayIds[notice.id] === 'local' ? (isBn ? 'এই ডিভাইসে লেখা হয়েছে' : 'Saved on this device') : (sentHolidayIds[notice.id] === 'sent' || hasHolidayNoticeBeenSent(notice.id) ? (isBn ? 'পাঠানো হয়েছে' : 'Sent') : (isBn ? 'সব গার্ডিয়ানকে পাঠান' : 'Send to all guardians'))}</span>
+                          </button>
+                        )}
                       </>
                     )}
 
@@ -1499,6 +1613,89 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Flow 4: holiday send preview — true recipient count + the
+          message + confirm. Already-sent notices cannot go twice. */}
+      {holidayPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full p-6 space-y-4 border border-slate-200 dark:bg-[#161c2e] dark:border-white/10">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {isBn ? 'ছুটির নোটিশ — সব গার্ডিয়ানকে পাঠান' : 'Holiday Notice — Send to All Guardians'}
+              </h3>
+              <button
+                onClick={() => setHolidayPreview(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/20 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="bg-teal-50 dark:bg-teal-500/10 p-3.5 rounded-2xl border border-teal-200/80 dark:border-teal-500/20 text-xs text-teal-900 dark:text-teal-200">
+              <p className="font-bold text-sm">
+                {isBn
+                  ? `${holidayPreviewUnsentCount} জন গার্ডিয়ানকে পাঠানো হবে — নিশ্চিত?`
+                  : `Send to ${holidayPreviewUnsentCount} guardians — confirm?`}
+              </p>
+              <p className="mt-1 text-teal-800/80 dark:text-teal-300/80">
+                {isBn ? 'বার্তাটি প্রত্যেক গার্ডিয়ানের ইনবক্স রেকর্ডে জমা হবে; ফোনে পৌঁছাবে WhatsApp / SMS-এ।' : 'The message is saved to every guardian’s inbox record; it reaches phones via WhatsApp / SMS.'}
+              </p>
+            </div>
+
+            <div className="p-3 bg-slate-50 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+              {buildHolidayNoticeBody(holidayPreview)}
+            </div>
+
+            {hasHolidayNoticeBeenSent(holidayPreview.id) && (
+              <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                {isBn ? 'এই নোটিশটি আগেই পাঠানো হয়েছে — আবার পাঠালে শুধু যারা এখনো পায়নি তারাই পাবে।' : 'This notice was already sent — re-sending only reaches those who have not got it yet.'}
+              </p>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => handleSendHoliday(holidayPreview)}
+                disabled={holidayPreviewUnsentCount === 0}
+                className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 text-xs flex items-center justify-center gap-1.5 rounded-xl cursor-pointer disabled:opacity-50 transition"
+              >
+                <Send size={14} />
+                <span>{isBn ? (hasHolidayNoticeBeenSent(holidayPreview.id) ? 'বাকিদের পাঠান' : 'নিশ্চিত — পাঠান') : (hasHolidayNoticeBeenSent(holidayPreview.id) ? 'Send to the rest' : 'Confirm — Send')}</span>
+              </button>
+              <div className="flex gap-2">
+                <a
+                  href={buildWhatsAppShareLink(buildHolidayNoticeBody(holidayPreview))}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => logShareOpened({ kind: 'holiday_notice', studentId: '', studentName: 'সব গার্ডিয়ান', recipientPhone: '', message: buildHolidayNoticeBody(holidayPreview), channel: 'whatsapp' })}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 text-xs flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer text-center"
+                >
+                  <MessageSquare size={14} />
+                  <span>{isBn ? 'WhatsApp-এ শেয়ার করুন' : 'Share on WhatsApp'}</span>
+                </a>
+                <a
+                  href={buildSmsShareLink(buildHolidayNoticeBody(holidayPreview))}
+                  onClick={() => logShareOpened({ kind: 'holiday_notice', studentId: '', studentName: 'সব গার্ডিয়ান', recipientPhone: '', message: buildHolidayNoticeBody(holidayPreview), channel: 'sms' })}
+                  className="flex-1 bg-rose-700 hover:bg-rose-800 text-white font-bold py-2.5 text-xs flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer text-center"
+                >
+                  <Send size={14} />
+                  <span>{isBn ? 'SMS অ্যাপে খুলুন' : 'Open in SMS App'}</span>
+                </a>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center leading-relaxed">
+                {isBn ? 'ইনবক্সে পৌঁছেছে = প্রমাণিত। WhatsApp/SMS অ্যাপে খুলবে — পাঠাতে আপনাকে Send চাপতে হবে।' : 'Inbox delivery is proven. WhatsApp/SMS opens the app — you still tap Send.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setHolidayPreview(null)}
+                className="w-full bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 font-bold py-2.5 text-xs rounded-xl cursor-pointer"
+              >
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1632,6 +1829,45 @@ export const NoticeBoard: React.FC<NoticeBoardProps> = ({ onBack, composeSignal 
                   className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] font-bangla dark:bg-white/5 dark:border-white/10"
                 />
               </div>
+
+              {/* Flow 4: holiday dates — only for holiday notices. */}
+              {formCategory === 'holiday' && (
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1 dark:text-slate-200">
+                      {isBn ? 'ছুটি শুরু' : 'Holiday Start'}
+                    </label>
+                    <input
+                      type="date"
+                      value={formHolidayStart}
+                      onChange={(e) => setFormHolidayStart(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 font-bold text-slate-800 dark:bg-white/5 dark:text-slate-100 dark:border-white/10"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1 dark:text-slate-200">
+                      {isBn ? 'ছুটি শেষ' : 'Holiday End'}
+                    </label>
+                    <input
+                      type="date"
+                      value={formHolidayEnd}
+                      onChange={(e) => setFormHolidayEnd(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 font-bold text-slate-800 dark:bg-white/5 dark:text-slate-100 dark:border-white/10"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1 dark:text-slate-200">
+                      {isBn ? 'ক্লাস খুলবে' : 'Reopen Date'}
+                    </label>
+                    <input
+                      type="date"
+                      value={formReopen}
+                      onChange={(e) => setFormReopen(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 font-bold text-slate-800 dark:bg-white/5 dark:text-slate-100 dark:border-white/10"
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Display Options Checkboxes */}
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 dark:bg-white/5">

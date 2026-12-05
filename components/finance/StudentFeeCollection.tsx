@@ -44,7 +44,16 @@ import {
 } from '../../types';
 import type { FeeTypeDef } from '../../services/feeTypes';
 import type { AcademicYear } from '../../types/academic';
-import { calculateTotalDues, academicYearFallbackStartMonth } from '../../services/studentDuesService';
+import { calculateTotalDues, academicYearFallbackStartMonth, localMonthStr } from '../../services/studentDuesService';
+import {
+  getTrxSubmissions,
+  getPendingTrxSubmissions,
+  subscribeTrxSubmissions,
+  markTrxConfirmed,
+  markTrxCancelled,
+  type TrxSubmission,
+} from '../../services/trxSubmissionsService';
+import { buildConfirmedFeeTransaction, isDuplicateTrxId } from '../../services/guardianMessageRules';
 import { formatBanglaNumber, generateVoucherNo, amountToBengaliWords, getStudentRoll } from '../../services/utils';
 import { feeCloudFailureMessage, FEE_CLOUD_FAILURE_MESSAGE } from '../../services/cloudConfirm';
 import { Button } from '../ui/Button';
@@ -141,6 +150,65 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
   const [referenceNo, setReferenceNo] = useState<string>('');
   const [collectedBy, setCollectedBy] = useState<string>('অফিস সহকারী');
   const [notes, setNotes] = useState<string>('');
+
+  // Guardian automation Flow 3 (5 Dec 2026): pending TrxID claims —
+  // guardians paid by bKash/Nagad and submitted the TrxID; the office
+  // verifies and confirms (receipt auto-created) or cancels. A pending
+  // claim is NOT a transaction — it never reduces dues.
+  const [pendingTrx, setPendingTrx] = useState<TrxSubmission[]>(() => getPendingTrxSubmissions());
+  const [confirmFeeMonth, setConfirmFeeMonth] = useState<Record<string, string>>({});
+  useEffect(() => subscribeTrxSubmissions(() => setPendingTrx(getPendingTrxSubmissions())), []);
+
+  const recentFeeMonths = useMemo(() => {
+    const months: string[] = [];
+    const d = new Date();
+    for (let i = 0; i < 12; i++) {
+      months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+      d.setMonth(d.getMonth() - 1);
+    }
+    return months;
+  }, []);
+
+  const handleConfirmTrx = (sub: TrxSubmission) => {
+    // Live-store guard: a double-tap must never confirm twice.
+    const live = getTrxSubmissions().find(s => s.id === sub.id);
+    if (!live || live.status !== 'pending') return;
+    // Cross-device guard (review Important 2, 5 Dec): another device
+    // may have confirmed this same TrxID inside the sync window — the
+    // same-device live check above cannot see it. Re-check the live
+    // transactions list before minting a second payment. The claim
+    // itself is excluded: it is the one being confirmed.
+    if (isDuplicateTrxId(sub.referenceNo, getTrxSubmissions().filter(s => s.id !== sub.id), transactions)) {
+      setPendingTrx(getPendingTrxSubmissions());
+      return;
+    }
+    const feeMonth = defaultFeeMonthFor(sub);
+    const voucherNo = generateVoucherNo('INCOME', transactions);
+    const tx = buildConfirmedFeeTransaction(sub, voucherNo, feeMonth, feeDate, collectedBy);
+    const created = onAddTransaction(tx);
+    markTrxConfirmed(sub.id, created.id, created.voucherNo);
+    onReceiptCloudStatus?.(false);
+    showToast(isBn ? `রসিদ ${created.voucherNo} তৈরি হয়েছে — cloud-এ যাচ্ছে…` : `Receipt ${created.voucherNo} created — syncing to cloud…`);
+    onShowReceipt(created);
+    // Background cloud confirm, same as the manual collection save —
+    // the receipt opens at once and flips to confirmed when it lands.
+    if (onConfirmFeeCloudSync) {
+      void onConfirmFeeCloudSync([...transactions, created]).then(res => {
+        if (res.success) onReceiptCloudStatus?.(true);
+      });
+    }
+  };
+
+  const handleCancelTrx = (sub: TrxSubmission) => {
+    const live = getTrxSubmissions().find(s => s.id === sub.id);
+    if (!live || live.status !== 'pending') {
+      // Already handled elsewhere — refresh so the stale row goes away.
+      setPendingTrx(getPendingTrxSubmissions());
+      return;
+    }
+    markTrxCancelled(sub.id);
+    showToast(isBn ? 'TrxID বাতিল হয়েছে।' : 'TrxID cancelled.');
+  };
 
   // 7 Nov 2026 Job 3 (instant save, Job 1 salary template): NO blocking
   // await on the cloud confirm — the old block-await sat for 60-90s on
@@ -403,6 +471,11 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
         totalPaidAllTime,
         agedDue: aging.totalAged,
         agedMonths: aging.byMonth.length,
+        // Flow 3 (review, 5 Dec): the OLDEST due month — the confirm's
+        // default fee month. A payment stamped with the current
+        // (unfinished) month lands in currentPaid and never reduces
+        // the aged total, so the office must not default to it.
+        oldestDueMonth: aging.byMonth[0]?.month || '',
         totalDue,
         behavior,
         behaviorLabelBn,
@@ -413,6 +486,34 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
       };
     });
   }, [duesSummary, transactions]);
+
+  // Flow 3 (review, 5 Dec): per-student dues info for the TrxID
+  // verify panel — the office sees the real dues before picking the
+  // fee month, and the confirm defaults to the OLDEST due month.
+  const duesInfoByStudent = useMemo(() => {
+    const map = new Map<string, { totalDue: number; agedMonths: number; oldestDueMonth: string }>();
+    for (const item of studentFeeProfiles) {
+      map.set(item.student.id, { totalDue: item.totalDue, agedMonths: item.agedMonths, oldestDueMonth: item.oldestDueMonth || '' });
+    }
+    return map;
+  }, [studentFeeProfiles]);
+
+  // Declared here (next to the memo above), not with the early
+  // handlers: these read duesInfoByStudent, and a useMemo-free helper
+  // declared before it would be a TDZ trap for any future early call.
+  // The default is the OLDEST due month; a picked month that is no
+  // longer among the options (oldest moved) falls back to it.
+  const defaultFeeMonthFor = (sub: TrxSubmission): string => {
+    const opts = feeMonthOptionsFor(sub.studentId);
+    const picked = confirmFeeMonth[sub.id];
+    if (picked && opts.includes(picked)) return picked;
+    return duesInfoByStudent.get(sub.studentId)?.oldestDueMonth || localMonthStr();
+  };
+
+  const feeMonthOptionsFor = (studentId: string): string[] => {
+    const oldest = duesInfoByStudent.get(studentId)?.oldestDueMonth;
+    return oldest && !recentFeeMonths.includes(oldest) ? [oldest, ...recentFeeMonths] : recentFeeMonths;
+  };
 
   // Aggregate Stats — read straight off the ONE shared dues total, so the
   // header cards can never disagree with the dashboard or the header KPI.
@@ -859,6 +960,73 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
 
   return (
     <div className="space-y-5">
+
+      {/* Flow 3: pending TrxID claims — guardians paid by bKash/Nagad
+          and submitted the TrxID. The office matches the TrxID and
+          confirms (receipt auto-created, dues reduce) or cancels a
+          wrong one. Shown only when claims exist. */}
+      {pendingTrx.length > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-4 sm:p-5 space-y-3">
+          <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200 flex items-center gap-2">
+            <Clock className="w-4 h-4" />
+            {isBn ? `TrxID যাচাই অপেক্ষমাণ (${formatBanglaNumber(pendingTrx.length)})` : `TrxID pending verification (${pendingTrx.length})`}
+          </h3>
+          <p className="text-xs text-amber-800 dark:text-amber-300">
+            {isBn ? 'অভিভাবক বিকাশ/নগদে টাকা পাঠিয়ে TrxID জমা দিয়েছেন। TrxID মিলিয়ে "নিশ্চিত করুন" চাপুন — রসিদ তৈরি হবে, বকেয়া কমবে। ভুল TrxID হলে "বাতিল" করুন।' : 'Guardians paid by bKash/Nagad and submitted the TrxID. Match the TrxID and confirm — a receipt is created and dues reduce. Cancel a wrong TrxID.'}
+          </p>
+          <div className="space-y-2">
+            {pendingTrx.map(sub => {
+              const duesInfo = duesInfoByStudent.get(sub.studentId);
+              return (
+              <div key={sub.id} className="bg-white dark:bg-slate-900 rounded-xl border border-amber-200/70 dark:border-amber-500/20 p-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                    {sub.studentNameBn || sub.studentName} • {sub.classLevel}
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                    {sub.method === 'BKASH' ? 'বিকাশ' : 'নগদ'} • TrxID: <span className="font-mono font-bold">{sub.referenceNo}</span>
+                  </span>
+                  {duesInfo && (
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      {isBn ? `বকেয়া: ৳${formatBanglaNumber(duesInfo.totalDue)} (${formatBanglaNumber(duesInfo.agedMonths)} মাস)` : `Due: ৳${duesInfo.totalDue.toLocaleString()} (${duesInfo.agedMonths} months)`}
+                    </span>
+                  )}
+                </div>
+                <span className="font-black text-slate-900 dark:text-white font-mono text-sm shrink-0">
+                  ৳{isBn ? formatBanglaNumber(sub.amount) : sub.amount.toLocaleString()}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <select
+                    value={defaultFeeMonthFor(sub)}
+                    onChange={(e) => setConfirmFeeMonth(prev => ({ ...prev, [sub.id]: e.target.value }))}
+                    className="px-2 py-2 bg-white dark:bg-white/5 border border-slate-300 dark:border-white/10 rounded-lg text-xs font-bold"
+                    aria-label={isBn ? 'কোন মাসের ফি' : 'Fee month'}
+                  >
+                    {feeMonthOptionsFor(sub.studentId).map(m => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmTrx(sub)}
+                    className="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {isBn ? 'নিশ্চিত করুন' : 'Confirm'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCancelTrx(sub)}
+                    className="px-3 py-2 rounded-lg bg-white dark:bg-white/5 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                  >
+                    {isBn ? 'বাতিল' : 'Cancel'}
+                  </button>
+                </div>
+              </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       
       {/* ========================================================================= */}
       {/* 🚀 HIGH-IMPACT METRIC HERO: INFLOW, DUES & TEACHER SALARY COVERAGE */}
