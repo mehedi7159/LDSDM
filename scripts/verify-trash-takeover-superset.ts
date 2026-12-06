@@ -24,7 +24,15 @@
  * An extra doc whose type cannot be mapped to an active list, or
  * which has no record id, is also left out (unverifiable).
  * Takeover stays refused when a confirmed id is missing from the
- * collection (backfill pending) or the confirmed list is empty.
+ * collection (backfill pending). 5 Dec 2026 (audit fix, Problem 1b):
+ * an EMPTY confirmed list no longer refuses takeover — a fresh
+ * profile has no baseline at all (main_store is never read since
+ * Job 16), so the baseline is seeded from the collection docs
+ * themselves (deduped). Orphan trade, documented: a restored
+ * record's trash doc survives in the collection, so it looks trashed
+ * and shows in the bin (where it can be restored again) — recoverable,
+ * far safer than showing a trashed record live. The orphan filter
+ * below still applies whenever a baseline exists.
  *
  * Usage: npx tsx scripts/verify-trash-takeover-superset.ts
  * (package.json: test:trash-takeover-superset)
@@ -95,8 +103,17 @@ check('missing confirmed id refuses takeover', fn([T1, T2], [T1], activeGenuine)
 // (5) Empty collection with confirmed entries — no takeover.
 check('empty collection with confirmed entries refuses takeover', fn([T1], [], activeGenuine) === null);
 
-// (6) Empty confirmed list with collection docs — no takeover (no baseline).
-check('empty confirmed list refuses takeover', fn([], [T1], activeGenuine) === null);
+// (6) Empty confirmed list with collection docs — 5 Dec 2026 (audit
+// fix, Problem 1b): the baseline is SEEDED from the collection docs
+// (a fresh profile has no baseline at all); no longer a refusal.
+check('empty confirmed list seeds the baseline from the collection docs', (() => {
+  const list = fn([], [T1], activeGenuine);
+  return Array.isArray(list) && list.length === 1 && list[0].id === 't1';
+})());
+check('empty confirmed list with no docs seeds an empty list', (() => {
+  const list = fn([], [], activeGenuine);
+  return Array.isArray(list) && list.length === 0;
+})());
 
 // (7) Unmapped extra (unknown type / no record id) — excluded, takeover continues.
 check('unmapped extra is excluded, takeover continues', (() => {
@@ -106,12 +123,15 @@ check('unmapped extra is excluded, takeover continues', (() => {
 })());
 
 // (8) The trash feed uses the new takeover (not the old exact-match gate).
+// The feed calls applyTrashTakeover, which runs trashCollectionTakeoverList
+// — the takeover function itself is not named in the feed body (the
+// old static asserted the name directly and failed on main).
 const appContext = readSource('context/AppContext.tsx');
 const at = appContext.indexOf('const startTrashFeed');
 const feedBody = appContext.slice(at, appContext.indexOf('\n    };', at) + 6);
 check(
-  'trash feed uses trashCollectionTakeoverList',
-  feedBody.includes('trashCollectionTakeoverList(')
+  'trash feed uses the trash takeover (via applyTrashTakeover)',
+  feedBody.includes('applyTrashTakeover(')
 );
 check(
   'trash feed no longer uses the exact-match gate call',

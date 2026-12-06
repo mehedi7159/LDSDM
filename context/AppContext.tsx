@@ -495,9 +495,9 @@ interface AppContextType extends AppState {
   setNotices: (notices: NoticeItem[]) => void;
   togglePinNotice: (id: string) => void;
   restoreFromTrash: (trashId: string) => { success: boolean; message?: string; pairedRestored?: boolean };
-  permanentlyDeleteTrashItem: (trashId: string) => void;
+  permanentlyDeleteTrashItem: (trashId: string) => Promise<CloudConfirmResult>;
   restoreAllFromTrash: () => void;
-  emptyTrash: () => void;
+  emptyTrash: () => Promise<CloudConfirmResult>;
   bulkPromoteStudents: (updatedStudents: Student[], historyRecord: PromotionHistoryRecord) => Promise<void>;
   promotionHistory: PromotionHistoryRecord[];
   clearPromotionHistory: () => void;
@@ -1809,6 +1809,21 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       DELETE_CLOUD_FAILURE_MESSAGE
     );
     if (!cloudSync.success) {
+      // 5 Dec 2026 (audit fix, Problem 1b mechanism A): same restore
+      // as deleteTeacher — a failed trash confirm restores the
+      // records visibly instead of leaving them out locally while the
+      // cloud still holds them live.
+      setUsers(prev => [...prev, ...removedUserRecords.filter(u => !prev.some(p => p.id === u.id))]);
+      setTeachers(prev => [...prev, ...removedTeacherRecords.filter(t => !prev.some(p => p.id === t.id))]);
+      if (trashEntries.length > 0) {
+        const mintedIds = new Set(trashEntries.map(e => e.id));
+        setTrashBin(prev => prev.filter(t => !mintedIds.has(t.id)));
+      }
+      removePendingDeletePayload('teachers', removedTeacherIds);
+      removePendingDeletePayload('users', removedUserIds);
+      unmarkRecordsDeleted('teachers', removedTeacherIds);
+      unmarkRecordsDeleted('users', removedUserIds);
+      refreshPendingPayloads();
       setCloudStatus('error');
       return { success: false, message: cloudSync.message };
     }
@@ -3710,7 +3725,28 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     );
     if (takeoverList) {
       trashFromCollectionRef.current = true;
-      applyRemoteData({ trashBin: takeoverList }, { fromTrashCollection: true });
+      // 5 Dec 2026 (audit fix, Problem 1b): a trash snapshot that
+      // arrives AFTER the list snapshots must re-filter the displayed
+      // lists through the new bin — otherwise a trashed record stays
+      // visible until its own feed fires again (the ~20s 9–10 teacher
+      // count, 5 Dec audit). Re-apply only lists whose collection
+      // feed already delivered docs (non-empty ref): an error-settled
+      // feed leaves an empty ref, and re-applying [] would wipe the
+      // fallback lists. The staff pair goes together (both refs must
+      // be non-empty) — the teachers/users branches share one flag.
+      const refilterData: Record<string, any> = {
+        trashBin: takeoverList,
+        ...(lastCollectionStudentsRef.current.length > 0 ? { students: lastCollectionStudentsRef.current } : {}),
+        ...(lastCollectionTeachersRef.current.length > 0 && lastCollectionUsersRef.current.length > 0
+          ? { teachers: lastCollectionTeachersRef.current, users: lastCollectionUsersRef.current }
+          : {}),
+      };
+      const refilterOpts = {
+        fromTrashCollection: true,
+        ...(lastCollectionStudentsRef.current.length > 0 ? { fromStudentsCollection: true } : {}),
+        ...(lastCollectionTeachersRef.current.length > 0 && lastCollectionUsersRef.current.length > 0 ? { fromStaffCollection: true } : {}),
+      };
+      applyRemoteData(refilterData, refilterOpts);
     } else {
       // Incomplete (backfill still running) or orphaned
       // (extra docs main_store no longer has): stay on
@@ -6958,11 +6994,13 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // SAME confirmed delete write, so a deleted teacher/user is
     // restorable from the Recycle Bin (previously: permanent, no
     // trash entry).
-    const removedTeacherIds = teachers.filter(matches).map(t => t.id);
-    const removedUserIds = users.filter(matches).map(u => u.id);
+    const removedTeachers = teachers.filter(matches);
+    const removedUsers = users.filter(matches);
+    const removedTeacherIds = removedTeachers.map(t => t.id);
+    const removedUserIds = removedUsers.map(u => u.id);
     const trashEntries = dedupeTrashEntries(trashBin, [
-      ...teachers.filter(matches).map(t => ({ id: generateId(), type: 'teacher', data: t, deletedAt: new Date().toLocaleString(), deletedBy: confirmActorName(), reason: 'staff_delete' })),
-      ...users.filter(matches).map(u => ({ id: generateId(), type: 'user', data: u, deletedAt: new Date().toLocaleString(), deletedBy: confirmActorName(), reason: 'staff_delete' })),
+      ...removedTeachers.map(t => ({ id: generateId(), type: 'teacher', data: t, deletedAt: new Date().toLocaleString(), deletedBy: confirmActorName(), reason: 'staff_delete' })),
+      ...removedUsers.map(u => ({ id: generateId(), type: 'user', data: u, deletedAt: new Date().toLocaleString(), deletedBy: confirmActorName(), reason: 'staff_delete' })),
     ]);
     if (trashEntries.length > 0) {
       setTrashBin(prev => [...trashEntries, ...prev]);
@@ -6986,6 +7024,23 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       DELETE_CLOUD_FAILURE_MESSAGE
     );
     if (!cloudSync.success) {
+      // 5 Dec 2026 (audit fix, Problem 1b mechanism A): a failed trash
+      // confirm restores the records visibly — deleteStudent does
+      // this; deleteTeacher left them out of the lists while the cloud
+      // still held them live (MDR-T019, 5 Dec audit). The queue lives
+      // only in this browser's localStorage, so a failed confirm on a
+      // discarded profile is unrecoverable — the user must see it failed.
+      setTeachers(prev => [...prev, ...removedTeachers.filter(t => !prev.some(p => p.id === t.id))]);
+      setUsers(prev => [...prev, ...removedUsers.filter(u => !prev.some(p => p.id === u.id))]);
+      if (trashEntries.length > 0) {
+        const mintedIds = new Set(trashEntries.map(e => e.id));
+        setTrashBin(prev => prev.filter(t => !mintedIds.has(t.id)));
+      }
+      removePendingDeletePayload('teachers', removedTeacherIds);
+      removePendingDeletePayload('users', removedUserIds);
+      unmarkRecordsDeleted('teachers', removedTeacherIds);
+      unmarkRecordsDeleted('users', removedUserIds);
+      refreshPendingPayloads();
       setCloudStatus('error');
       return { success: false, message: cloudSync.message };
     }
@@ -8983,7 +9038,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     };
   };
 
-  const permanentlyDeleteTrashItem = (trashId: string) => {
+  const permanentlyDeleteTrashItem = async (trashId: string) => {
     const item = trashBin.find(t => t.id === trashId);
     // RC (13 Nov 2026 live audit): a permanent delete is the user's
     // "this record must never come back" — cancel any queued restore
@@ -8993,7 +9048,14 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     setTrashBin(prev => prev.filter(t => t.id !== trashId));
     // Phase 1: permanent deletes travel through the trash-op writer
     // (named id, computed against current cloud trash).
-    void confirmTrashOpCloudSync([trashId], {}, TRASH_CLOUD_FAILURE_MESSAGE);
+    // 5 Dec 2026 (audit fix, Problem 1a): the confirm is awaited and
+    // returned — a failure restores the entry visibly instead of
+    // silently un-hiding the record on the next snapshot.
+    const result = await confirmTrashOpCloudSync([trashId], {}, TRASH_CLOUD_FAILURE_MESSAGE);
+    if (!result.success && item) {
+      setTrashBin(prev => (prev.some(t => t.id === trashId) ? prev : [item, ...prev]));
+    }
+    return result;
   };
 
   const restoreAllFromTrash = () => {
@@ -9052,16 +9114,23 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   // Confirmation lives at the single call site (DataSecurityBackupCenter's
   // ConfirmDialog) — this action itself just empties the bin.
-  const emptyTrash = () => {
-    const allTrashIds = trashBin.map(t => t.id);
+  const emptyTrash = async () => {
+    const removed = trashBin;
+    const allTrashIds = removed.map(t => t.id);
     // RC: same as permanentlyDeleteTrashItem, for every record.
-    const dataIds = trashBin.map(t => t.data?.id).filter(Boolean).map(String);
+    const dataIds = removed.map(t => t.data?.id).filter(Boolean).map(String);
     if (dataIds.length > 0) voidQueuedRestoreUpsertsForKeys(dataIds);
     setTrashBin([]);
     // Phase 1: emptying travels through the trash-op writer (named
     // ids, computed against current cloud trash — newer entries added
     // by another device after this click survive, correctly).
-    void confirmTrashOpCloudSync(allTrashIds, {}, TRASH_CLOUD_FAILURE_MESSAGE);
+    // 5 Dec 2026 (audit fix, Problem 1a): awaited + returned, and a
+    // failure restores the entries visibly (same as above).
+    const result = await confirmTrashOpCloudSync(allTrashIds, {}, TRASH_CLOUD_FAILURE_MESSAGE);
+    if (!result.success && removed.length > 0) {
+      setTrashBin(prev => [...removed.filter(t => !prev.some(p => p.id === t.id)), ...prev]);
+    }
+    return result;
   };
 
   const updateRemark = (studentId: string, examId: string, data: Partial<RemarkRecord>) => {

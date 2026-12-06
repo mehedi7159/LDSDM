@@ -12,7 +12,7 @@ import { SegmentedControl } from './ui/SegmentedControl';
 // Nothing here deletes on its own: restore puts the item back, permanent
 // delete removes only that bin entry, empty-trash asks first.
 export const RecycleBinPanel: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
-  const { trashBin, restoreFromTrash, permanentlyDeleteTrashItem, restoreAllFromTrash, emptyTrash } = useApp();
+  const { trashBin, restoreFromTrash, permanentlyDeleteTrashItem, restoreAllFromTrash, emptyTrash, isSuperAdmin } = useApp();
   const [trashFilter, setTrashFilter] = useState<'all' | 'student' | 'subject' | 'exam' | 'class' | 'transaction' | 'section' | 'teacher' | 'user' | 'notice' | 'member_application'>('all');
   const [confirmEmptyTrashOpen, setConfirmEmptyTrashOpen] = useState(false);
   // Phase 2: EVERY trash op confirms first, with a count/name preview.
@@ -46,9 +46,19 @@ export const RecycleBinPanel: React.FC<{ onClose?: () => void }> = ({ onClose })
     setConfirmRestoreItem(null);
   };
 
-  const handlePermanentDeleteConfirm = () => {
+  // 5 Dec 2026 (audit fix, Problem 1a): the confirm is awaited — a
+  // failure shows the error instead of claiming success at once.
+  const handlePermanentDeleteConfirm = async () => {
     if (!confirmPermanentItem) return;
-    permanentlyDeleteTrashItem(confirmPermanentItem.id);
+    const result = await permanentlyDeleteTrashItem(confirmPermanentItem.id);
+    if (!result.success) {
+      setStatusMessage({
+        type: 'error',
+        text: result.message || 'স্থায়ীভাবে মোছা যায়নি — আবার চেষ্টা করুন।'
+      });
+      setConfirmPermanentItem(null);
+      return;
+    }
     setStatusMessage({
       type: 'info',
       text: `"${confirmPermanentItem.name}" রিসাইকেল বিন থেকে স্থায়ীভাবে মুছে ফেলা হয়েছে।`
@@ -66,12 +76,20 @@ export const RecycleBinPanel: React.FC<{ onClose?: () => void }> = ({ onClose })
     if (onClose) onClose();
   };
 
-  const handleEmptyTrashConfirm = () => {
-    emptyTrash();
+  const handleEmptyTrashConfirm = async () => {
+    const count = trashBin.length;
+    const result = await emptyTrash();
     setConfirmEmptyTrashOpen(false);
+    if (!result.success) {
+      setStatusMessage({
+        type: 'error',
+        text: result.message || 'রিসাইকেল বিন খালি করা যায়নি — আবার চেষ্টা করুন।'
+      });
+      return;
+    }
     setStatusMessage({
       type: 'info',
-      text: `রিসাইকেল বিনের ${trashBin.length}টি আইটেম স্থায়ীভাবে মুছে ফেলা হয়েছে।`
+      text: `রিসাইকেল বিনের ${count}টি আইটেম স্থায়ীভাবে মুছে ফেলা হয়েছে।`
     });
   };
 
@@ -211,8 +229,9 @@ export const RecycleBinPanel: React.FC<{ onClose?: () => void }> = ({ onClose })
                   )}
                   <button
                     onClick={() => setConfirmPermanentItem({ id: item.id, name: itemName })}
-                    className="p-1.5 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 transition-all cursor-pointer"
-                    title="স্থায়ীভাবে মুছুন"
+                    disabled={!isSuperAdmin}
+                    className="p-1.5 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                    title={isSuperAdmin ? 'স্থায়ীভাবে মুছুন' : 'স্থায়ীভাবে মুছতে সুপার অ্যাডমিন লগইন প্রয়োজন'}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -222,6 +241,17 @@ export const RecycleBinPanel: React.FC<{ onClose?: () => void }> = ({ onClose })
           })
         )}
       </div>
+
+      {/* 5 Dec 2026 (audit fix, Problem 1a): permanent delete is
+          super-admin-only by the Firestore rules — a principal's
+          doc-delete is denied, and the old code removed only the
+          marker, un-hiding the record. The buttons stay visible but
+          disabled, with the reason, so the rule is discoverable. */}
+      {!isSuperAdmin && trashBin.length > 0 && (
+        <p className="pt-3 text-[11px] text-slate-500 dark:text-slate-400">
+          স্থায়ীভাবে মুছতে সুপার অ্যাডমিন লগইন প্রয়োজন — আপনি শুধু ফিরিয়ে আনতে পারবেন।
+        </p>
+      )}
 
       {/* Footer Actions */}
       <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
@@ -237,7 +267,9 @@ export const RecycleBinPanel: React.FC<{ onClose?: () => void }> = ({ onClose })
               </button>
               <button
                 onClick={() => setConfirmEmptyTrashOpen(true)}
-                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all border border-slate-200 dark:border-slate-800"
+                disabled={!isSuperAdmin}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all border border-slate-200 dark:border-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                title={isSuperAdmin ? undefined : 'স্থায়ীভাবে মুছতে সুপার অ্যাডমিন লগইন প্রয়োজন'}
               >
                 <Trash2 size={13} />
                 <span>রিসাইকেল বিন খালি করুন</span>

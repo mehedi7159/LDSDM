@@ -1849,6 +1849,76 @@ export function serializeFieldConfirm<T>(field: string, run: () => Promise<T>): 
  * empty trash list so today's no-trash deletes (teacher/user,
  * notice) keep their current behavior while gaining confirmation.
  */
+
+/**
+ * 5 Dec 2026 (audit fix, Problem 1a): one dispatcher for deleting a
+ * field's docs from its split collection — shared by the delete writer
+ * (best-effort: a principal's denial only hides the record behind
+ * the trash filter) and the trash-op writer's permanent delete
+ * (STRICT: a denial throws, so the markers stay and the failure is
+ * loud). deleteDoc of a missing doc succeeds, so a retry replays
+ * this idempotently.
+ */
+async function deleteSplitDocsForField(field: string, ids: string[]): Promise<void> {
+  if (field === 'notices') {
+    // Job 1 (notices split): notices also live in the new collection —
+    // delete their docs there too, so a deleted notice can never be
+    // resurrected by the notices feed.
+    await deleteNoticesFromCollection(ids);
+  } else if (field === 'classRoutines' || field === 'syllabusItems' || field === 'calendarEvents') {
+    // Job 2 (schedule split): schedule records also live in the new
+    // collections — delete their docs there too.
+    await deleteScheduleRecordsFromCollection(field as ScheduleSplitField, ids);
+  } else if (field === 'classes' || field === 'sections' || field === 'academicYears') {
+    // Job 3 (classes split): class/section/year records also live in
+    // the new collections — delete their docs there too.
+    await deleteClassesRecordsFromCollection(field as ClassesSplitField, ids);
+  } else if (field === 'subjects' || field === 'exams' || field === 'examSubjectAssignments' || field === 'classSubjectAssignments' || field === 'teacherSubjectAssignments' || field === 'classTeacherAssignments') {
+    // Job 4 (academic split): academic records also live in the new
+    // collections — delete their docs there too.
+    await deleteAcademicRecordsFromCollection(field as AcademicSplitField, ids);
+  } else if (field === 'feeTypes' || field === 'feeStructures') {
+    // Job 5 (fees split): fee records also live in the new
+    // collections — delete their docs there too. Removal ids are field
+    // keys: id for feeTypes, classLevel for feeStructures.
+    await deleteFeeRecordsFromCollection(field as FeesSplitField, ids);
+  } else if (field === 'remarks') {
+    // Job 6 (remarks split): remarks also live in the new collection —
+    // delete their docs there too. Ids here are studentId__examId
+    // keys, which are the collection doc ids.
+    await deleteRemarksFromCollection(ids);
+  } else if (field === 'promotionHistory') {
+    // Job 7 (promotionHistory split): history records also live in the
+    // new collection — delete their docs there too.
+    await deletePromotionHistoryFromCollection(ids);
+  } else if (field === 'staffLeaves') {
+    // Job 8 (staffLeaves split): leave records also live in the new
+    // collection — delete their docs there too.
+    await deleteStaffLeavesFromCollection(ids);
+  } else if (field === 'transactions') {
+    // Job 10 (transactions split): transaction records also live in
+    // the new collection — delete their docs there too.
+    await deleteTransactionsFromCollection(ids);
+  } else if (field === 'marks') {
+    // Job 11 (marks split): mark records also live in the new
+    // collection — delete their docs there too.
+    await deleteMarksFromCollection(ids);
+  } else if (field === 'students') {
+    // Job 12 (students split): students also live in the new
+    // collection — delete their docs there too, so a trashed student
+    // can never be resurrected by the students feed.
+    await deleteStudentsFromCollection(ids);
+  } else if (field === 'teachers') {
+    // Job 15 (teachers split): teachers also live in the new
+    // collection — delete their docs there too, so a deleted teacher
+    // can never be resurrected by the staff feed.
+    await deleteTeachersFromCollection(ids);
+  } else if (field === 'users') {
+    // Job 15 (users split): same for a deleted login account.
+    await deleteUsersFromCollection(ids);
+  }
+}
+
 export async function writeDeleteFieldsToCloud(
   removals: { field: string; ids: string[] }[],
   trashEntries: { id: string }[],
@@ -1911,81 +1981,16 @@ export async function writeDeleteFieldsToCloud(
       assertUpsertRecords('trashBin', cleanTrash as any, fieldKeyFn('trashBin'));
       await writeTrashRecordsToCollection(cleanTrash as TrashItem[]);
     }
-    // Job 1 (notices split): notices also live in the new collection —
-    // delete their docs there too, so a deleted notice can never be
-    // resurrected by the notices feed. deleteDoc of a missing doc
-    // succeeds, so a retry replays this idempotently.
-    // Job 13 point 2: the delete is best-effort — the super admin's
-    // deleteDoc succeeds; anyone else gets permission-denied, the doc
-    // stays, and the trash filter hides it (see the notices/schedule
-    // branches in applyRemoteData).
+    // The collection legs: each field's docs leave their split
+    // collection too, so a deleted record can never be resurrected
+    // by its feed. Job 13 point 2: the delete is best-effort — the
+    // super admin's deleteDoc succeeds; anyone else gets
+    // permission-denied, the doc stays, and the trash filter hides
+    // it (see the notices/schedule branches in applyRemoteData).
+    // deleteDoc of a missing doc succeeds, so a retry replays this
+    // idempotently.
     for (const removal of cleanRemovals) {
-      if (removal.field === 'notices') {
-        await deleteSplitDocsBestEffort(() => deleteNoticesFromCollection(removal.ids));
-      } else if (removal.field === 'classRoutines' || removal.field === 'syllabusItems' || removal.field === 'calendarEvents') {
-        // Job 2 (schedule split): schedule records also live in the new
-        // collections — delete their docs there too, so a deleted
-        // routine can never be resurrected by a schedule feed.
-        await deleteSplitDocsBestEffort(() => deleteScheduleRecordsFromCollection(removal.field as ScheduleSplitField, removal.ids));
-      } else if (removal.field === 'classes' || removal.field === 'sections' || removal.field === 'academicYears') {
-        // Job 3 (classes split): class/section/year records also live
-        // in the new collections — delete their docs there too, so a
-        // deleted class can never be resurrected by a classes feed.
-        await deleteSplitDocsBestEffort(() => deleteClassesRecordsFromCollection(removal.field as ClassesSplitField, removal.ids));
-      } else if (removal.field === 'subjects' || removal.field === 'exams' || removal.field === 'examSubjectAssignments' || removal.field === 'classSubjectAssignments' || removal.field === 'teacherSubjectAssignments' || removal.field === 'classTeacherAssignments') {
-        // Job 4 (academic split): academic records also live in the
-        // new collections — delete their docs there too, so a deleted
-        // subject/exam/assignment can never be resurrected by an
-        // academic feed.
-        await deleteSplitDocsBestEffort(() => deleteAcademicRecordsFromCollection(removal.field as AcademicSplitField, removal.ids));
-      } else if (removal.field === 'feeTypes' || removal.field === 'feeStructures') {
-        // Job 5 (fees split): fee records also live in the new
-        // collections — delete their docs there too, so a deleted fee
-        // type/structure can never be resurrected by a fees feed.
-        // Removal ids are field keys: id for feeTypes, classLevel for
-        // feeStructures.
-        await deleteSplitDocsBestEffort(() => deleteFeeRecordsFromCollection(removal.field as FeesSplitField, removal.ids));
-      } else if (removal.field === 'remarks') {
-        // Job 6 (remarks split): remarks also live in the new
-        // collection — delete their docs there too, so a deleted remark
-        // can never be resurrected by the remarks feed. Ids here are
-        // studentId__examId keys, which are the collection doc ids.
-        await deleteSplitDocsBestEffort(() => deleteRemarksFromCollection(removal.ids));
-      } else if (removal.field === 'promotionHistory') {
-        // Job 7 (promotionHistory split): history records also live in
-        // the new collection — delete their docs there too, so a
-        // cleared record can never be resurrected by the promotion feed.
-        await deleteSplitDocsBestEffort(() => deletePromotionHistoryFromCollection(removal.ids));
-      } else if (removal.field === 'staffLeaves') {
-        // Job 8 (staffLeaves split): leave records also live in the new
-        // collection — delete their docs there too, so a deleted leave
-        // can never be resurrected by the leaves feed.
-        await deleteSplitDocsBestEffort(() => deleteStaffLeavesFromCollection(removal.ids));
-      } else if (removal.field === 'transactions') {
-        // Job 10 (transactions split): transaction records also live
-        // in the new collection — delete their docs there too, so a
-        // deleted transaction can never be resurrected by the
-        // transactions feed.
-        await deleteSplitDocsBestEffort(() => deleteTransactionsFromCollection(removal.ids));
-      } else if (removal.field === 'marks') {
-        // Job 11 (marks split): mark records also live in the new
-        // collection — delete their docs there too, so a deleted mark
-        // can never be resurrected by the marks feed.
-        await deleteSplitDocsBestEffort(() => deleteMarksFromCollection(removal.ids));
-      } else if (removal.field === 'students') {
-        // Job 12 (students split): students also live in the new
-        // collection — delete their docs there too, so a trashed student
-        // can never be resurrected by the students feed.
-        await deleteSplitDocsBestEffort(() => deleteStudentsFromCollection(removal.ids));
-      } else if (removal.field === 'teachers') {
-        // Job 15 (teachers split): teachers also live in the new
-        // collection — delete their docs there too, so a deleted
-        // teacher can never be resurrected by the staff feed.
-        await deleteSplitDocsBestEffort(() => deleteTeachersFromCollection(removal.ids));
-      } else if (removal.field === 'users') {
-        // Job 15 (users split): same for a deleted login account.
-        await deleteSplitDocsBestEffort(() => deleteUsersFromCollection(removal.ids));
-      }
+      await deleteSplitDocsBestEffort(() => deleteSplitDocsForField(removal.field, removal.ids));
     }
     await setDoc(ref, payload, { merge: true });
   };
@@ -2028,6 +2033,34 @@ export function computeTrashOpRemoval(
     if (t?.id && t?.data?.id) blockedDataIds.add(String(t.data.id));
   });
   return { remainingTrash, blockedDataIds };
+}
+
+/**
+ * 5 Dec 2026 (audit fix, Problem 1a): which split-collection docs a
+ * permanent delete must also remove. Pure — testable without
+ * Firestore. Maps removed trash entries to (field, record ids) via
+ * the same type→field map as the restore path; member_application
+ * entries have no collection doc (the bin entry IS the record) and
+ * id-less entries are skipped.
+ */
+export const TRASH_TYPE_TO_SPLIT_FIELD: Record<string, string> = {
+  student: 'students', subject: 'subjects', exam: 'exams', class: 'classes',
+  section: 'sections', teacher: 'teachers', user: 'users',
+  notice: 'notices', transaction: 'transactions',
+};
+
+export function trashEntriesToSplitDeletes(
+  removedEntries: any[]
+): { field: string; ids: string[] }[] {
+  const byField = new Map<string, Set<string>>();
+  for (const e of removedEntries || []) {
+    const field = TRASH_TYPE_TO_SPLIT_FIELD[e?.type as string];
+    const recordId = e?.data?.id != null ? String(e.data.id) : '';
+    if (!field || !recordId) continue;
+    if (!byField.has(field)) byField.set(field, new Set());
+    byField.get(field)!.add(recordId);
+  }
+  return [...byField.entries()].map(([field, ids]) => ({ field, ids: [...ids] }));
 }
 
 export async function writeTrashOpToCloud(
@@ -2123,6 +2156,19 @@ export async function writeTrashOpToCloud(
         // Job 15: same for a restored login account.
         unmarkRecordsDeleted('users', liveRecords.map((r) => String(r.id)));
         await writeUsersToCollection(liveRecords as AppUser[]);
+      }
+    }
+    // 5 Dec 2026 (audit fix, Problem 1a): a permanent delete (pure
+    // removal — no restore upserts) must also delete the underlying
+    // split-collection doc, or the record un-hides the moment its
+    // trash marker is gone (2026189, 5 Dec audit). STRICT: a
+    // permission-denied deleteDoc throws here — the markers stay and
+    // the caller surfaces the failure — never a silent un-hide.
+    // Restores (upserts present) skip this: the record is coming back.
+    if (ids.length > 0 && upsertFields.length === 0) {
+      const removedEntries = existingTrash.filter((t: any) => !remainingTrash.includes(t));
+      for (const del of trashEntriesToSplitDeletes(removedEntries)) {
+        await deleteSplitDocsForField(del.field, del.ids);
       }
     }
     // Phase 2 tripwire (defense in depth — trash ops never shrink a

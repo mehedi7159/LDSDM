@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useTheme } from '../../context/ThemeContext';
-import { STUDENTS_CLOUD_FAILURE_MESSAGE } from '../../services/cloudConfirm';
 import { calculateTotalDues, localMonthStr, academicYearFallbackStartMonth } from '../../services/studentDuesService';
 import { getStudentPin } from '../../services/guardianPin';
 import { 
@@ -40,7 +39,8 @@ import {
   Settings,
   Sliders,
   DollarSign,
-  UserCheck
+  UserCheck,
+  Trash2
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { PageHeader } from '../ui/PageHeader';
@@ -61,11 +61,13 @@ import {
   subscribeAdmissionApplications,
   toOnlineApplication,
   fromOnlineApplication,
+  deleteAdmissionApplication,
   OnlineAdmissionApplication
 } from '../../services/admissionApplicationsService';
 import { ResultVerificationQR } from '../ResultVerificationQR';
 import { VerifiedResultModal } from '../VerifiedResultModal';
 import { Student } from '../../types';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 export type PortalSubTab = 
   | 'guardian_portal'
@@ -78,6 +80,11 @@ export type PortalSubTab =
 interface PortalsServicesManagerProps {
   initialSubTab?: PortalSubTab;
   onNavigateTab?: (tab: string) => void;
+  // 5 Dec 2026 (audit fix, Problem 2): opens the Add Student form
+  // pre-filled from an approved application (same handler the office
+  // screen uses). App.tsx provides it; without it the admit button
+  // navigates to the applications tab instead.
+  onAdmitApplication?: (app: AdmissionApplication) => void;
 }
 
 // Online Admission Application Model — this screen now shares ONE canonical
@@ -117,7 +124,8 @@ const STORAGE_SMS_LOGS_KEY = 'mms_sms_dispatch_logs_v1';
 
 export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
   initialSubTab = 'guardian_portal',
-  onNavigateTab
+  onNavigateTab,
+  onAdmitApplication
 }) => {
   const { 
     students = [], 
@@ -131,13 +139,11 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
     academicYears = [],
     schoolProfile, 
     language, 
-    addStudent,
-    confirmStudentsCloudSync,
     addTransaction
   } = useApp();
 
   const isBn = language === 'bn';
-  const { showSuccess, showError } = useTheme();
+  const { showError } = useTheme();
 
   // Active sub-tab state
   const [activeSubTab, setActiveSubTab] = useState<PortalSubTab>(initialSubTab);
@@ -243,7 +249,7 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
   // SUB-TAB 2: ONLINE ADMISSIONS TRACKER STATE
   // ----------------------------------------------------
   const [admissions, setAdmissions] = useState<AdmissionApplication[]>(() =>
-    getAdmissionApplications().map(toOnlineApplication)
+    getAdmissionApplications().filter(r => r.status !== 'deleted').map(toOnlineApplication)
   );
 
   const saveAdmissions = (list: AdmissionApplication[]) => {
@@ -255,7 +261,7 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
   // Application Manager (same canonical store).
   useEffect(() => {
     return subscribeAdmissionApplications(() => {
-      setAdmissions(getAdmissionApplications().map(toOnlineApplication));
+      setAdmissions(getAdmissionApplications().filter(r => r.status !== 'deleted').map(toOnlineApplication));
     });
   }, []);
 
@@ -263,6 +269,10 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
   const [admissionFilterClass, setAdmissionFilterClass] = useState<string>('all');
   const [admissionSearch, setAdmissionSearch] = useState<string>('');
   const [isAddAdmissionModalOpen, setIsAddAdmissionModalOpen] = useState(false);
+  // 5 Dec 2026 (audit fix, Problems 2+3): the admit confirmation
+  // (prefill, approved only) and the delete confirmation.
+  const [confirmAdmitApp, setConfirmAdmitApp] = useState<AdmissionApplication | null>(null);
+  const [confirmDeleteApp, setConfirmDeleteApp] = useState<AdmissionApplication | null>(null);
   const [newAdmissionForm, setNewAdmissionForm] = useState<Partial<AdmissionApplication>>({
     gender: 'male',
     isResidential: false,
@@ -282,50 +292,6 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
       return matchStatus && matchClass && matchSearch;
     });
   }, [admissions, admissionFilterStatus, admissionFilterClass, admissionSearch]);
-
-  // Admit applicant directly into Students Database (truthful-save
-  // Step 2-বাকি: success only after the cloud write lands; failure
-  // shows the honest error and the local record + tracker stay).
-  const handleAdmitApplicant = async (app: AdmissionApplication) => {
-    const nextRoll = String(students.filter(s => s.classLevel === app.desiredClass).length + 1);
-    const newStudentData = {
-      studentId: `STD-${new Date().getFullYear().toString().slice(-2)}${Math.floor(1000 + Math.random() * 9000)}`,
-      name: app.applicantName,
-      nameBn: app.applicantNameBn || app.applicantName,
-      roll: nextRoll,
-      rollNumber: nextRoll,
-      classLevel: app.desiredClass,
-      gender: app.gender,
-      isResidential: app.isResidential,
-      metadata: { isResidential: app.isResidential },
-      status: 'active' as const,
-      fatherName: app.fatherName,
-      motherName: app.motherName || '',
-      guardianPhone: app.phone,
-      admissionDate: new Date().toISOString().split('T')[0],
-      dateOfBirth: app.dateOfBirth
-    };
-
-    const added = addStudent(newStudentData as any);
-
-    // Master audit F2: a builder-refused admit saves nothing — show
-    // the error and leave the application as-is (no 'admitted' mark,
-    // no cloud confirm for a student that was never added).
-    if (added.error || !added.student) {
-      showError(added.error || (isBn ? 'ভর্তি করা যায়নি — তথ্য অসম্পূর্ণ।' : 'Could not admit — incomplete data.'));
-      return;
-    }
-
-    const updated = admissions.map(a => a.id === app.id ? { ...a, status: 'admitted' as const } : a);
-    saveAdmissions(updated);
-
-    const result = await confirmStudentsCloudSync(added.students);
-    if (result.success) {
-      showSuccess(isBn ? 'আবেদনকারী সফলভাবে শিক্ষার্থী হিসেবে ভর্তি হয়েছেন!' : 'Applicant admitted as a student successfully!');
-    } else {
-      showError(result.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
-    }
-  };
 
   // ----------------------------------------------------
   // SUB-TAB 3: PUBLIC RESULTS & QR GATEWAY STATE
@@ -1141,13 +1107,22 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
                           </span>
                         </td>
                         <td className="py-3.5 px-4 text-right space-x-1">
-                          {app.status !== 'admitted' && (
+                          {/* 5 Dec 2026 (audit fix, Problem 2): the old
+                              "ভর্তি নিশ্চিত করুন" button instant-created
+                              the student with an auto-minted id, for
+                              ANY status, with no confirmation. Admit is
+                              now approved-only and opens the Add Student
+                              form pre-filled (same as the office screen)
+                              — no student is created here, the office
+                              assigns roll/ID in the form. */}
+                          {app.status === 'approved' && (
                             <button
-                              onClick={() => handleAdmitApplicant(app)}
- className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-lg cursor-pointer inline-flex items-center gap-1 transition-all"
+                              onClick={() => setConfirmAdmitApp(app)}
+                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-lg cursor-pointer inline-flex items-center gap-1 transition-all"
+                              title={isBn ? 'Add Student ফরম তথ্য ভরে খুলবে — রোল ও আইডি অফিস দেবে' : 'Opens the Add Student form pre-filled — the office assigns roll and ID'}
                             >
                               <UserCheck size={12} />
-                              <span>{isBn ? 'ভর্তি নিশ্চিত করুন' : 'Admit Now'}</span>
+                              <span>{isBn ? 'ভর্তি করুন' : 'Admit'}</span>
                             </button>
                           )}
                           <button
@@ -1161,6 +1136,17 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
                           >
                             <ArrowRight size={14} />
                           </button>
+                          {/* 5 Dec 2026 (audit fix, Problem 3): delete
+                              the application (tombstone — never
+                              resurrects; the stuck TEST application
+                              becomes deletable through this). */}
+                          <button
+                            onClick={() => setConfirmDeleteApp(app)}
+                            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
+                            title={isBn ? 'আবেদন মুছুন' : 'Delete application'}
+                          >
+                            <Trash2 size={14} />
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1169,6 +1155,42 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
               </table>
             </div>
           </div>
+
+      {/* 5 Dec 2026 (audit fix, Problem 2): admit confirmation —
+          the prefill form opens only after this; no student is
+          created here. Without the prop (defensive), the applications
+          tab opens instead, where the same prefill button lives. */}
+      <ConfirmDialog
+        isOpen={!!confirmAdmitApp}
+        onClose={() => setConfirmAdmitApp(null)}
+        onConfirm={() => {
+          const app = confirmAdmitApp;
+          setConfirmAdmitApp(null);
+          if (!app) return;
+          if (onAdmitApplication) onAdmitApplication(app);
+          else onNavigateTab?.('admission_applications');
+        }}
+        title={isBn ? 'ভর্তি ফরম খুলতে চান?' : 'Open the admission form?'}
+        message={isBn ? 'Add Student ফরম তথ্য ভরে খুলবে — রোল ও আইডি অফিস দেবে। এখনো কোনো শিক্ষার্থী তৈরি হবে না।' : 'The Add Student form opens pre-filled — the office assigns roll and ID. No student is created yet.'}
+        highlightText={confirmAdmitApp ? confirmAdmitApp.applicantName : undefined}
+        confirmLabel={isBn ? 'হ্যাঁ, ফরম খুলুন' : 'Yes, open the form'}
+        variant="info"
+      />
+      {/* 5 Dec 2026 (audit fix, Problem 3): delete confirmation. */}
+      <ConfirmDialog
+        isOpen={!!confirmDeleteApp}
+        onClose={() => setConfirmDeleteApp(null)}
+        onConfirm={() => {
+          const app = confirmDeleteApp;
+          setConfirmDeleteApp(null);
+          if (app) deleteAdmissionApplication(app.id);
+        }}
+        title={isBn ? 'এই আবেদনটি মুছতে চান?' : 'Delete this application?'}
+        message={isBn ? 'আবেদনটি তালিকা থেকে মুছে যাবে।' : 'The application will be removed from the list.'}
+        highlightText={confirmDeleteApp ? confirmDeleteApp.applicantName : undefined}
+        confirmLabel={isBn ? 'হ্যাঁ, মুছুন' : 'Yes, delete'}
+        variant="danger"
+      />
 
           {/* New Admission Modal */}
           {isAddAdmissionModalOpen && (

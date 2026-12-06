@@ -9,9 +9,11 @@ import {
   toOfficeApplication,
   fromOfficeApplication,
   updateAdmissionApplicationStatus,
+  deleteAdmissionApplication,
   OfficeAdmissionApplication
 } from '../../services/admissionApplicationsService';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { UnconfirmedBadge } from '../ui/UnconfirmedBadge';
 import { useTheme } from '../../context/ThemeContext';
 import { RETRY_LABEL, STUDENTS_CLOUD_FAILURE_MESSAGE } from '../../services/cloudConfirm';
@@ -32,7 +34,8 @@ import {
   GraduationCap,
   ShieldAlert,
   Sparkles,
-  ArrowRight
+  ArrowRight,
+  Trash2
 } from 'lucide-react';
 
 /**
@@ -77,7 +80,7 @@ export const AdmissionApplicationManager: React.FC<{
 
   // Stored applications — read from the canonical unified store
   const [applications, setApplications] = useState<AdmissionApplication[]>(() =>
-    getAdmissionApplications().map(toOfficeApplication)
+    getAdmissionApplications().filter(r => r.status !== 'deleted').map(toOfficeApplication)
   );
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -85,6 +88,8 @@ export const AdmissionApplicationManager: React.FC<{
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [selectedApp, setSelectedApp] = useState<AdmissionApplication | null>(null);
+  // 5 Dec 2026 (audit fix, Problem 3): the delete confirmation.
+  const [confirmDeleteApp, setConfirmDeleteApp] = useState<AdmissionApplication | null>(null);
 
   // Form State for new application intake
   const [formData, setFormData] = useState({
@@ -116,7 +121,7 @@ export const AdmissionApplicationManager: React.FC<{
 
   useEffect(() => {
     return subscribeAdmissionApplications(() => {
-      setApplications(getAdmissionApplications().map(toOfficeApplication));
+      setApplications(getAdmissionApplications().filter(r => r.status !== 'deleted').map(toOfficeApplication));
     });
   }, []);
 
@@ -631,6 +636,19 @@ export const AdmissionApplicationManager: React.FC<{
                       ) : (
                         <span className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold">{isBn ? 'কার্যকর হয়েছে' : 'Processed'}</span>
                       )}
+                      {/* 5 Dec 2026 (audit fix, Problem 3): delete the
+                          application (tombstone — never resurrects).
+                          Shown for every row, including 'Processed'
+                          ones — the stuck TEST application is one. */}
+                      <div className="mt-1.5 flex justify-end">
+                        <button
+                          onClick={() => setConfirmDeleteApp(app)}
+                          className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
+                          title={isBn ? 'আবেদন মুছুন' : 'Delete application'}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -639,6 +657,22 @@ export const AdmissionApplicationManager: React.FC<{
           </table>
         </div>
       </div>
+
+      {/* 5 Dec 2026 (audit fix, Problem 3): delete confirmation. */}
+      <ConfirmDialog
+        isOpen={!!confirmDeleteApp}
+        onClose={() => setConfirmDeleteApp(null)}
+        onConfirm={() => {
+          const app = confirmDeleteApp;
+          setConfirmDeleteApp(null);
+          if (app) deleteAdmissionApplication(app.id);
+        }}
+        title={isBn ? 'এই আবেদনটি মুছতে চান?' : 'Delete this application?'}
+        message={isBn ? 'আবেদনটি তালিকা থেকে মুছে যাবে।' : 'The application will be removed from the list.'}
+        highlightText={confirmDeleteApp ? confirmDeleteApp.applicantName : undefined}
+        confirmLabel={isBn ? 'হ্যাঁ, মুছুন' : 'Yes, delete'}
+        variant="danger"
+      />
 
       {/* Intake Modal for New Walk-in / Manual Application */}
       {isAddModalOpen && (

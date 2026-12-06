@@ -296,7 +296,18 @@ export function trashCollectionTakeoverList(
   const idOf = (r: any) => (r && r.id ? String(r.id) : '');
   const confirmed = (confirmedTrash || []).filter((r) => idOf(r));
   const docs = (collectionDocs || []).filter((r) => idOf(r));
-  if (confirmed.length === 0) return null;
+  // 5 Dec 2026 (audit fix, Problem 1b): a fresh profile has NO
+  // confirmed baseline (main_store is never read since Job 16, and
+  // boot hydration seeds only the bin state, not lastConfirmedRef)
+  // — the old null here deadlocked the gate: the trash collection
+  // could never become the baseline, so trashed records showed live
+  // (MDR-T019, 5 Dec audit). Seed the baseline from the collection
+  // docs themselves (deduped). Orphan trade, documented: a restored
+  // record's trash doc survives in the collection, so it looks
+  // trashed and shows in the bin (where it can be restored again) —
+  // recoverable, far safer than showing a trashed record live. The
+  // orphan filter below still applies whenever a baseline exists.
+  if (confirmed.length === 0) return dedupeTrashEntries([], docs);
   const colIds = new Set(docs.map(idOf));
   for (const c of confirmed) if (!colIds.has(idOf(c))) return null;
   const known = new Set(confirmed.map(idOf));

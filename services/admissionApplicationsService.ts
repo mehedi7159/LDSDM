@@ -32,8 +32,13 @@ export { normalizePhone, admissionDedupeKey } from './admissionApplicationIdenti
  *    + applied date. Merging fills empty fields from the other copy and
  *    keeps the furthest-advanced status.
  *  - Legacy keys are NEVER deleted or rewritten by this service — they stay
- *    as a historical fallback. Neither UI deletes applications, so
- *    re-absorption can never resurrect a deleted record.
+ *    as a historical fallback.
+ *  - 5 Dec 2026 (audit fix, Problem 3): applications CAN now be deleted
+ *    (deleteAdmissionApplication) — the record is marked 'deleted',
+ *    the top status precedence, so re-absorption can never resurrect
+ *    it: a legacy copy merges INTO the tombstone (precedence wins),
+ *    the cloud feed absorb does the same, and a stale save cannot
+ *    move it back. Both screens filter 'deleted' before adapting.
  *  - Status can never move backwards through an adapter save
  *    (precedence: admitted > approved > rejected > interview_called > pending),
  *    because the office adapter's shape cannot distinguish "approved" from
@@ -45,7 +50,8 @@ export type UnifiedAdmissionStatus =
   | 'interview_called'
   | 'approved'
   | 'rejected'
-  | 'admitted';
+  | 'admitted'
+  | 'deleted';
 
 export interface UnifiedAdmissionApplication {
   id: string;
@@ -79,6 +85,10 @@ const STATUS_PRECEDENCE: Record<UnifiedAdmissionStatus, number> = {
   rejected: 3,
   approved: 4,
   admitted: 5,
+  // 5 Dec 2026 (audit fix, Problem 3): 'deleted' is terminal and
+  // top — no merge (legacy re-absorption, cloud-feed absorb, stale
+  // save) can ever move a deleted record back to a live status.
+  deleted: 6,
 };
 
 /** Shape used by the office intake screen (AdmissionApplicationManager). */
@@ -236,6 +246,10 @@ export function toOfficeApplication(u: UnifiedAdmissionApplication): OfficeAdmis
     approved: 'APPROVED',
     admitted: 'APPROVED',
     rejected: 'REJECTED',
+    // 5 Dec 2026 (audit fix, Problem 3): defensive only — both
+    // screens filter deleted records before adapting, so this never
+    // displays; REJECTED is the least-wrong terminal fallback.
+    deleted: 'REJECTED',
   };
   return {
     id: u.id,
@@ -287,7 +301,10 @@ export function toOnlineApplication(u: UnifiedAdmissionApplication): OnlineAdmis
     dateOfBirth: u.dateOfBirth,
     gender: (u.gender === 'other' ? 'male' : u.gender) as 'male' | 'female',
     isResidential: !!u.isResidential,
-    status: u.status,
+    // 5 Dec 2026 (audit fix, Problem 3): defensive only — both
+    // screens filter deleted records before adapting, so this never
+    // displays; 'rejected' is the least-wrong terminal fallback.
+    status: u.status === 'deleted' ? 'rejected' : u.status,
     appliedDate: u.appliedDate,
     notes: u.notes,
   };
@@ -484,20 +501,61 @@ export function saveAdmissionApplications(incoming: UnifiedAdmissionApplication[
     explicit.source = existing.source;
     return explicit;
   });
+  // 5 Dec 2026 (audit fix, Problem 3): records the caller cannot see
+  // (deleted tombstones — the screens filter them before adapting)
+  // must survive a save, or the next save would drop the tombstone
+  // and the feed would resurrect the record. Preserve every canonical
+  // record absent from the incoming list, unchanged (appended — the
+  // tombstones are filtered from display, so their position in the
+  // cache is invisible; the one re-persist heals on the next save).
+  const incomingIds = new Set(incoming.map(r => r.id));
+  for (const rec of current) if (!incomingIds.has(rec.id)) next.push(rec);
   if (JSON.stringify(next) === JSON.stringify(current)) return;
   cache = next;
   persist(next);
   notify();
 }
 
-/** Sets one application's status directly on the canonical record. */
+/**
+ * Sets one application's status directly on the canonical record.
+ * 5 Dec 2026 (audit fix, Problem 3): 'deleted' is terminal — a
+ * status update can never move a deleted record back to live.
+ */
 export function updateAdmissionApplicationStatus(id: string, status: UnifiedAdmissionStatus) {
   const current = getAdmissionApplications();
   if (!current.some(r => r.id === id)) return;
-  const next = current.map(r => (r.id === id ? { ...r, status } : r));
+  const next = current.map(r => (r.id === id ? (r.status === 'deleted' ? r : { ...r, status }) : r));
   cache = next;
   persist(next);
   notify();
+}
+
+/**
+ * 5 Dec 2026 (audit fix, Problem 3): deletes an application. The
+ * collection doc delete is super-admin-only by the rules, so a plain
+ * doc-delete would silently fail for the principal and the feed
+ * would re-add the record — instead the record is marked 'deleted'
+ * (top status precedence, so no merge can ever move it back) and
+ * both screens filter it out. The tombstone persists to the cloud
+ * via persist(), so other devices learn the deletion too. Returns
+ * false when the id is unknown or already deleted.
+ */
+export function deleteAdmissionApplication(id: string): boolean {
+  const current = getAdmissionApplications();
+  const rec = current.find(r => r.id === id);
+  if (!rec || rec.status === 'deleted') return false;
+  const next = current.map(r => (r.id === id ? { ...r, status: 'deleted' as UnifiedAdmissionStatus } : r));
+  cache = next;
+  persist(next);
+  notify();
+  return true;
+}
+
+/** Drops the in-memory cache (used only by tests / teardown — the
+ * next getAdmissionApplications() reloads from storage + legacy keys,
+ * i.e. a fresh session). Follows stopAdmissionApplicationsCloudSync. */
+export function resetAdmissionApplicationsCacheForTests(): void {
+  cache = null;
 }
 
 export function subscribeAdmissionApplications(fn: () => void): () => void {
