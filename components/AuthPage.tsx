@@ -35,9 +35,12 @@ interface AuthPageProps {
   initialView?: 'gateway' | 'results' | 'login';
   onBack?: () => void;
   onStudentProfile?: () => void;
+  // 5 Dec 2026 (audit fix, Problem 4): the public admission form —
+  // the login view previously had no way to reach it.
+  onAdmissionApply?: () => void;
 }
 
-export const AuthPage: React.FC<AuthPageProps> = ({ initialView = 'gateway', onBack, onStudentProfile }) => {
+export const AuthPage: React.FC<AuthPageProps> = ({ initialView = 'gateway', onBack, onStudentProfile, onAdmissionApply }) => {
   const { 
     schoolProfile, 
     language, 
@@ -671,6 +674,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({ initialView = 'gateway', onB
                 >
                   {language === 'bn' ? 'সরাসরি পাবলিক পরীক্ষার ফলাফল চেক করুন →' : 'Check Public Exam Results →'}
                 </button>
+                {/* 5 Dec 2026 (audit fix, Problem 4): the login view had
+                    no admission link — guardians heading to log in
+                    could not reach the form. */}
+                {onAdmissionApply && (
+                  <button
+                    type="button"
+                    onClick={onAdmissionApply}
+                    className="text-xs text-[var(--color-brand)] hover:opacity-80 font-bold flex items-center justify-center gap-1.5 mx-auto"
+                  >
+                    <span>{language === 'bn' ? 'ভর্তির আবেদন করতে চান? এখানে আবেদন করুন →' : 'Want to apply for admission? Apply here →'}</span>
+                  </button>
+                )}
               </div>
 
             </div>

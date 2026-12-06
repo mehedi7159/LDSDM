@@ -311,7 +311,7 @@ console.log('--- Fix B: takeover extras dedupe ---');
 {
   const ctx = readSource('context/AppContext.tsx');
   const bodyStart = ctx.indexOf('const permanentlyDeleteTrashItem');
-  const body = bodyStart > -1 ? ctx.slice(bodyStart, bodyStart + 800) : '';
+  const body = bodyStart > -1 ? ctx.slice(bodyStart, bodyStart + 1500) : '';
   check('(22) permanent delete travels through the trash-op writer with empty upserts',
     body.includes('confirmTrashOpCloudSync([trashId], {}'),
     'permanentlyDeleteTrashItem must call confirmTrashOpCloudSync([trashId], {}');

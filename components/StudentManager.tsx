@@ -84,6 +84,11 @@ interface StudentManagerProps {
   onNavigateTab?: (tab: string) => void;
   /** Open the full staff profile tab for one student (from the compact profile modal). */
   onViewFullProfile?: (studentId: string) => void;
+  /** 5 Dec 2026 (audit fix, Problem 2): an approved application sent
+   * from the Online Admissions tracker — open the prefilled Add
+   * Student form for it, then consume it. */
+  admitApplication?: AdmissionApplication | null;
+  onAdmitApplicationConsumed?: () => void;
 }
 
 /** 21 Nov 2026 (badge visibility): the cloud confirm usually lands in
@@ -97,7 +102,9 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
   initialOpenPromotion = false,
   initialSubTab = 'list',
   onNavigateTab,
-  onViewFullProfile
+  onViewFullProfile,
+  admitApplication,
+  onAdmitApplicationConsumed
 }) => {
   const { 
     students, 
@@ -722,6 +729,16 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     setIsModalOpen(true);
     setTimeout(() => nameInputRef.current?.focus(), 0);
   };
+
+  // 5 Dec 2026 (audit fix, Problem 2): a tracker admit arrives as a
+  // prop — open the same prefilled form the office button uses, then
+  // consume the request so a re-render cannot open it twice.
+  useEffect(() => {
+    if (!admitApplication) return;
+    handleAdmitApplication(admitApplication);
+    onAdmitApplicationConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [admitApplication]);
 
   // Guardian automation Flow 1 (4 Dec 2026): closing the form without
   // a save ends the admit attempt — drop the pending application id

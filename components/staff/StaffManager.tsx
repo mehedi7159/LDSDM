@@ -283,8 +283,10 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
     // await — and the cloud confirm runs in the background, reporting
     // via the toast. The old code awaited the full confirm (30s+)
     // before closing, so the button sat on "মোছা হচ্ছে..." (29 Nov
-    // audit). On failure the record stays out of the list and the
-    // queue retries it, as deleteTeacher already does.
+    // audit). 5 Dec 2026 (audit fix): on a failed confirm the record
+    // is restored visibly and the failure is reported via the toast —
+    // the queue lives only in this browser, so a silent retry is not
+    // a recovery.
     const target = staffToDelete;
     setStaffToDelete(null);
     void deleteTeacher(target.id).then((res) => {

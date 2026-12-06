@@ -5,6 +5,12 @@ import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { loadUserPrefs, applyPrefPreview } from './services/userPreferences';
 import { switchTabWithTransition, type ViewTransitionOrigin } from './services/viewTransition';
+import {
+  fromOnlineApplication,
+  toOfficeApplication,
+  type OnlineAdmissionApplication,
+  type OfficeAdmissionApplication,
+} from './services/admissionApplicationsService';
 import { AppProvider, useApp } from './context/AppContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastContainer } from './components/ui/ToastContainer';
@@ -101,6 +107,17 @@ const AppContent = () => {
   const debounceRedirectRef = useRef<NodeJS.Timeout | null>(null);
   const [bypassAuthLoading, setBypassAuthLoading] = useState(false);
   const [unauthScreen, setUnauthScreen] = useState<'landing' | 'results' | 'login' | 'student_profile' | 'admission'>('landing');
+
+  // 5 Dec 2026 (audit fix, Problem 2): an approved application sent
+  // from the Online Admissions tracker — StudentManager opens the
+  // prefilled Add Student form for it, then consumes it. The tracker
+  // admits through the office prefill form: no instant student
+  // creation, no STD- id; the office assigns roll/ID in the form.
+  const [pendingAdmitApplication, setPendingAdmitApplication] = useState<OfficeAdmissionApplication | null>(null);
+  const handleTrackerAdmitApplication = (app: OnlineAdmissionApplication) => {
+    setPendingAdmitApplication(toOfficeApplication(fromOnlineApplication(app)));
+    setActiveTab('admission_applications');
+  };
 
   // Staff-path full-profile entry: the student id requested from the
   // compact StudentProfileModal ('বিস্তারিত প্রোফাইল'). Passed to the staff
@@ -506,7 +523,7 @@ const AppContent = () => {
           : <AccessRestrictedView moduleName={language === 'bn' ? 'নতুন ভর্তি' : 'New Admission'} onGoToResults={() => setActiveTab('dashboard')} />;
       case 'admission_applications':
         return (isOwnerAdmin || isAdmin || isSuperAdmin || hasPermission('students.view') || hasPermission('students.create'))
-          ? <StudentManager initialSubTab="applications" onNavigateTab={(tab) => setActiveTab(tab)} onViewFullProfile={viewFullProfile} />
+          ? <StudentManager initialSubTab="applications" onNavigateTab={(tab) => setActiveTab(tab)} onViewFullProfile={viewFullProfile} admitApplication={pendingAdmitApplication} onAdmitApplicationConsumed={() => setPendingAdmitApplication(null)} />
           : <AccessRestrictedView moduleName={language === 'bn' ? 'ভর্তি আবেদন' : 'Admission Applications'} onGoToResults={() => setActiveTab('dashboard')} />;
       case 'class_wise_students':
         return (isOwnerAdmin || isAdmin || isSuperAdmin || hasPermission('students.view'))
@@ -720,18 +737,18 @@ const AppContent = () => {
           && !(effectiveRoles || []).includes('principal'));
         return isGuardianSelfView
           ? <GuardianPortal />
-          : <PortalsServicesManager initialSubTab="guardian_portal" onNavigateTab={(tab) => setActiveTab(tab)} />;
+          : <PortalsServicesManager initialSubTab="guardian_portal" onNavigateTab={(tab) => setActiveTab(tab)} onAdmitApplication={handleTrackerAdmitApplication} />;
       }
       case 'online_admissions':
-        return <PortalsServicesManager initialSubTab="online_admissions" onNavigateTab={(tab) => setActiveTab(tab)} />;
+        return <PortalsServicesManager initialSubTab="online_admissions" onNavigateTab={(tab) => setActiveTab(tab)} onAdmitApplication={handleTrackerAdmitApplication} />;
       case 'public_web_results':
-        return <PortalsServicesManager initialSubTab="web_results" onNavigateTab={(tab) => setActiveTab(tab)} />;
+        return <PortalsServicesManager initialSubTab="web_results" onNavigateTab={(tab) => setActiveTab(tab)} onAdmitApplication={handleTrackerAdmitApplication} />;
       case 'sms_gateway':
-        return <PortalsServicesManager initialSubTab="sms_gateway" onNavigateTab={(tab) => setActiveTab(tab)} />;
+        return <PortalsServicesManager initialSubTab="sms_gateway" onNavigateTab={(tab) => setActiveTab(tab)} onAdmitApplication={handleTrackerAdmitApplication} />;
       case 'boarding_mess':
-        return <PortalsServicesManager initialSubTab="boarding_mess" onNavigateTab={(tab) => setActiveTab(tab)} />;
+        return <PortalsServicesManager initialSubTab="boarding_mess" onNavigateTab={(tab) => setActiveTab(tab)} onAdmitApplication={handleTrackerAdmitApplication} />;
       case 'islamic_welfare':
-        return <PortalsServicesManager initialSubTab="islamic_welfare" onNavigateTab={(tab) => setActiveTab(tab)} />;
+        return <PortalsServicesManager initialSubTab="islamic_welfare" onNavigateTab={(tab) => setActiveTab(tab)} onAdmitApplication={handleTrackerAdmitApplication} />;
       case 'user_settings':
         return <SettingsPage />;
       default: return <Dashboard />;
@@ -845,6 +862,16 @@ const AppContent = () => {
           <span>{language === 'bn' ? 'অ্যাপে প্রবেশ করুন' : 'Enter App'}</span>
           <span>→</span>
         </button>
+        {/* 5 Dec 2026 (audit fix, Problem 4): a guardian heading to
+            log in can reach the admission form from here too — the
+            loading screen previously showed only "অ্যাপে প্রবেশ করুন". */}
+        <button
+          onClick={() => setUnauthScreen('admission')}
+          className="mt-3 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs rounded-xl cursor-pointer transition-all flex items-center gap-1.5"
+        >
+          <span>{language === 'bn' ? 'ভর্তির আবেদন' : 'Apply for Admission'}</span>
+          <span>→</span>
+        </button>
       </div>
     );
   }
@@ -876,6 +903,7 @@ const AppContent = () => {
             initialView="results"
             onBack={() => setUnauthScreen('landing')}
             onStudentProfile={() => setUnauthScreen('student_profile')}
+            onAdmissionApply={() => setUnauthScreen('admission')}
           />
         )}
         {unauthScreen === 'login' && (
@@ -883,6 +911,7 @@ const AppContent = () => {
             initialView="login"
             onBack={() => setUnauthScreen('landing')}
             onStudentProfile={() => setUnauthScreen('student_profile')}
+            onAdmissionApply={() => setUnauthScreen('admission')}
           />
         )}
         {directVerifyData && (
