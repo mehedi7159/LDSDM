@@ -4,10 +4,12 @@ import {
   Armchair,
   CheckCircle2,
   Plus,
+  Printer,
   Search,
   Trash2,
   Users,
 } from 'lucide-react';
+import { SeatPlanMasterPrint } from './SeatPlanMasterPrint';
 import { useApp } from '../../context/AppContext';
 import { filterStudents, toAsciiDigits } from '../../services/studentService';
 import { formatNumber, getStudentRoll } from '../../services/utils';
@@ -105,7 +107,7 @@ export function buildSeatPlanInputs(
 }
 
 export const SeatPlanManager: React.FC = () => {
-  const { exams = [], classes = [], students = [], language } = useApp();
+  const { exams = [], classes = [], students = [], schoolProfile, language } = useApp();
   const isBn = language === 'bn';
 
   const openExams = useMemo(
@@ -254,8 +256,8 @@ export const SeatPlanManager: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* সেটআপ */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-200 space-y-4">
+      {/* সেটআপ — প্রিন্টে আসবে না, শুধু মাস্টার কপি ছাপা হবে */}
+      <div className="bg-white p-5 rounded-3xl border border-slate-200 space-y-4 print:hidden">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
             <Armchair size={20} />
@@ -479,7 +481,7 @@ export const SeatPlanManager: React.FC = () => {
 
       {/* প্রিভিউ */}
       {preview && (
-        <div className="space-y-4">
+        <div className="space-y-4 print:hidden">
           {/* মোট হিসাব */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
@@ -623,6 +625,43 @@ export const SeatPlanManager: React.FC = () => {
               </span>
             </div>
           )}
+        </div>
+      )}
+
+      {/* মাস্টার কপি — প্রিন্ট প্রিভিউ (Job S3, plan §২.৩)। প্রিন্টে শুধু এটাই ছাপা হবে। */}
+      {preview && selectedExam && (
+        <div className="space-y-4">
+          <div className="print:hidden bg-white p-4 rounded-3xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                {isBn ? 'মাস্টার কপি — প্রিন্ট প্রিভিউ' : 'Master Copy — Print Preview'}
+              </h3>
+              <p className="text-xs text-slate-500 font-medium">
+                {isBn
+                  ? 'প্রিন্ট করলে শুধু মাস্টার কপিটাই ছাপা হবে — সেটআপ ও প্রিভিউ ছাপায় আসবে না।'
+                  : 'Printing prints only the master copy — setup and preview are excluded.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-4 py-2.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <Printer size={15} />
+              <span>{isBn ? 'মাস্টার কপি প্রিন্ট' : 'Print Master Copy'}</span>
+            </button>
+          </div>
+          <SeatPlanMasterPrint
+            exam={selectedExam}
+            preview={preview}
+            rooms={rooms}
+            studentById={studentById}
+            classLabelById={classLabelById}
+            displayName={displayName}
+            isBn={isBn}
+            schoolName={isBn ? schoolProfile.nameBn || schoolProfile.name : schoolProfile.name}
+            schoolAddress={isBn ? schoolProfile.addressBn || schoolProfile.address : schoolProfile.address}
+          />
         </div>
       )}
     </div>
