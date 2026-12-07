@@ -15,6 +15,14 @@ interface BlankMarksheetViewProps {
   onBack?: () => void;
 }
 
+// "সব শ্রেণি" — one PDF for every class of the exam (7 Dec 2026).
+const ALL_CLASSES = 'ALL_CLASSES';
+
+interface MarksheetRenderItem {
+  className: string;
+  subject: Subject;
+}
+
 export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
   initialClass,
   initialSubjectId,
@@ -34,21 +42,23 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
   // Selected Exam object
   const currentExam = exams.find(e => e.id === selectedExamId) || exams[0];
 
-  // Filter subjects for the selected class (class-name match is
-  // canonicalized — শিশু matches Play — and the exam filter applies only
-  // when some class subject is assigned to this exam; see
-  // services/blankMarksheetLookup.ts).
-  const classSubjects = getBlankMarksheetSubjects(subjects, selectedClass, selectedExamId);
+  const isAllClasses = selectedClass === ALL_CLASSES;
 
-  // Selected subjects to print (all or specific one)
-  const activeSubjectsToRender = selectedSubjectId === 'ALL'
-    ? classSubjects
-    : classSubjects.filter(s => s.id === selectedSubjectId);
+  // Classes in SchoolClass.order — the All-Classes flow walks them in
+  // this order so forms pool continuously across classes.
+  const orderedClasses = [...classes].sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999));
 
-  // Filter active students for selected class and sort by Student ID naturally
+  // Filter subjects for one class (class-name match is canonicalized —
+  // শিশু matches Play — and the exam filter applies only when some class
+  // subject is assigned to this exam; see services/blankMarksheetLookup.ts).
+  const classSubjects = isAllClasses
+    ? []
+    : getBlankMarksheetSubjects(subjects, selectedClass, selectedExamId);
+
+  // Filter active students for one class and sort by Student ID naturally
   // Students with valid IDs are sorted ascending; students WITHOUT an ID are placed at the bottom
-  const classStudents = students
-    .filter(s => classNamesMatch(s.classLevel, selectedClass) && s.status === 'Active' && !s.isFormer)
+  const getStudentsForClass = (className: string): Student[] => students
+    .filter(s => classNamesMatch(s.classLevel, className) && s.status === 'Active' && !s.isFormer)
     .sort((a, b) => {
       const idA = (a.studentId || '').trim();
       const idB = (b.studentId || '').trim();
@@ -69,25 +79,55 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
       return idA.localeCompare(idB, undefined, { numeric: true });
     });
 
+  // Active students of the selected single class (All-Classes mode sums
+  // per class below instead).
+  const classStudents = isAllClasses ? [] as Student[] : getStudentsForClass(selectedClass);
+
+  // One flat (class, subject) list — All Classes pools every class of the
+  // exam so forms flow continuously (2 per page) instead of breaking the
+  // page at each class boundary and wasting a half page per class.
+  const renderItems: MarksheetRenderItem[] = isAllClasses
+    ? orderedClasses.flatMap(cls =>
+        getBlankMarksheetSubjects(subjects, cls.name, selectedExamId)
+          .map(s => ({ className: cls.name, subject: s })))
+    : classSubjects.map(s => ({ className: selectedClass, subject: s }));
+
+  // Selected items to print (all or one specific subject)
+  const activeItems = selectedSubjectId === 'ALL'
+    ? renderItems
+    : renderItems.filter(i => i.subject.id === selectedSubjectId);
+
+  // Combined totals for the info line (All-Classes mode only).
+  const includedClassNames = [...new Set(renderItems.map(i => i.className))];
+  const totalStudentsCombined = includedClassNames
+    .reduce((sum, cn) => sum + getStudentsForClass(cn).length, 0);
+
   // Determine effective layout: if auto and student count <= 10, use 4 per page
+  // (single class only — All Classes always flows 2 per page so every class
+  // fits the same tall slip, whatever its size).
   const effectiveLayout = layoutMode === 'auto'
-    ? (classStudents.length <= 10 ? '4_per_page' : '2_per_page')
+    ? (isAllClasses ? '2_per_page' : (classStudents.length <= 10 ? '4_per_page' : '2_per_page'))
     : layoutMode;
 
   const chunkSize = effectiveLayout === '4_per_page' ? 4 : 2;
 
-  // Group subjects into pages based on chunkSize
-  const subjectPages: Subject[][] = [];
-  for (let i = 0; i < activeSubjectsToRender.length; i += chunkSize) {
-    subjectPages.push(activeSubjectsToRender.slice(i, i + chunkSize));
+  // Group items into pages based on chunkSize — one pooled sequence, so a
+  // page never ends just because a class ended.
+  const itemPages: MarksheetRenderItem[][] = [];
+  for (let i = 0; i < activeItems.length; i += chunkSize) {
+    itemPages.push(activeItems.slice(i, i + chunkSize));
   }
 
   // Filter students for a specific subject (taking group into account e.g. Science/General)
-  const getStudentsForSubject = (subject: Subject): Student[] => {
+  const getStudentsForSubject = (subject: Subject, className: string): Student[] => {
+    const list = getStudentsForClass(className);
     if (!subject.group || subject.group === 'All') {
-      return classStudents;
+      return list;
     }
-    return classStudents.filter(s => !s.group || s.group === subject.group || s.group === '');
+    // NB: `s.group === ''` was dropped — it is dead code: '' is falsy, so
+    // `!s.group` above already catches it. (The strict Student[] return
+    // type of getStudentsForClass makes tsc flag the dead comparison.)
+    return list.filter(s => !s.group || s.group === subject.group);
   };
 
   // Direct Browser Print
@@ -164,7 +204,8 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
       }
 
       const examNameStr = currentExam?.name || 'Exam';
-      pdf.save(`Marksheet_${selectedClass.replace(/\s+/g, '_')}_${examNameStr.replace(/\s+/g, '_')}.pdf`);
+      const classPart = isAllClasses ? 'AllClasses' : selectedClass.replace(/\s+/g, '_');
+      pdf.save(`Marksheet_${classPart}_${examNameStr.replace(/\s+/g, '_')}.pdf`);
     } catch (error) {
       console.error('Failed to generate marksheet PDF:', error);
       alert('PDF তৈরিতে সমস্যা হয়েছে। অনুগ্রহ করে ব্রাউজারের Print অপশন ব্যবহার করুন।');
@@ -177,15 +218,16 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
   };
 
   // Render a Single Subject Marksheet Slip (2 per page or 4 per page)
-  const renderSingleSlip = (subject: Subject, isCompact: boolean = false) => {
-    const studentList = getStudentsForSubject(subject);
+  const renderSingleSlip = (item: MarksheetRenderItem, isCompact: boolean = false) => {
+    const subject = item.subject;
+    const studentList = getStudentsForSubject(subject, item.className);
     const subNameBn = subject.nameBn || subject.name;
     const subNameEn = subject.name;
     const hasBreakdown = showDetailedColumns && (subject.hasCQ || subject.hasMCQ);
 
     return (
       <div 
-        key={subject.id} 
+        key={`${item.className}-${subject.id}`} 
         className={`w-[48.5%] flex flex-col justify-between bg-white text-black border-2 border-black rounded-xs shadow-none font-bangla print:border-2 print:border-black ${
           isCompact ? 'p-1.5 text-[10px] min-h-[490px]' : 'p-2.5 text-xs min-h-[960px]'
         }`}
@@ -203,15 +245,20 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
             <div className={`${isCompact ? 'text-[9.5px]' : 'text-[11px]'} font-bold text-gray-900 mt-0.5 leading-normal`}>
               {language === 'bn' ? (currentExam?.nameBn || currentExam?.name) : currentExam?.name} - {formatNumber(schoolProfile.academicYear, language)}
             </div>
-            <div className={`inline-block bg-black text-white px-2 py-0.5 mt-0.5 font-black ${isCompact ? 'text-[9px]' : 'text-[10px]'} tracking-wider rounded-xs uppercase leading-none`}>
-              নম্বর ফর্দ
+            {/* Badge in its own block row — the old inline-block badge with
+                tight line-height let html2canvas climb it onto the exam
+                line in the PDF. */}
+            <div className="mt-1 flex justify-center">
+              <span className={`inline-block bg-black text-white px-2 py-0.5 font-black ${isCompact ? 'text-[9px]' : 'text-[10px]'} tracking-wider rounded-xs uppercase leading-normal whitespace-nowrap`}>
+                নম্বর ফর্দ
+              </span>
             </div>
 
             {/* Class, Subject, Full Marks Info */}
             <div className={`grid grid-cols-2 gap-1 ${isCompact ? 'text-[9.5px] mt-1 pt-0.5' : 'text-[11px] mt-1.5 pt-1'} font-bold text-gray-950 border-t border-black text-left`}>
               <div>
                 <span className="font-semibold text-gray-700">শ্রেণি: </span>
-                <span className="font-black">{language === 'bn' ? (t(`cls_${selectedClass.replace(' ', '')}` as any) || selectedClass) : selectedClass}</span>
+                <span className="font-black">{language === 'bn' ? (t(`cls_${item.className.replace(' ', '')}` as any) || item.className) : item.className}</span>
               </div>
               <div className="text-right">
                 <span className="font-semibold text-gray-700">পূর্ণমান: </span>
@@ -379,7 +426,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
             </Button>
             <Button 
               onClick={handleDownloadPDF} 
-              disabled={isGeneratingPdf || activeSubjectsToRender.length === 0}
+              disabled={isGeneratingPdf || activeItems.length === 0}
               className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2 px-4"
             >
               {isGeneratingPdf ? <Loader2 className="animate-spin" size={16} /> : <Download size={16} />}
@@ -395,8 +442,16 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
             <select
               className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white text-slate-800 font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
               value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
+              onChange={(e) => {
+                setSelectedClass(e.target.value);
+                // All Classes prints every subject of every class — a single
+                // subject pick has no meaning there.
+                if (e.target.value === ALL_CLASSES) setSelectedSubjectId('ALL');
+              }}
             >
+              <option value={ALL_CLASSES}>
+                {language === 'bn' ? 'সব শ্রেণি (All Classes)' : 'All Classes'}
+              </option>
               {classes.map(c => (
                 <option key={c.id} value={c.name}>
                   {language === 'bn' ? (t(`cls_${c.name.replace(' ', '')}` as any) || c.name) : c.name}
@@ -442,12 +497,18 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
               value={selectedSubjectId}
               onChange={(e) => setSelectedSubjectId(e.target.value)}
             >
-              <option value="ALL">সকল বিষয় এক সাথে ({classSubjects.length} টি বিষয়)</option>
-              {classSubjects.map(s => (
-                <option key={s.id} value={s.id}>
-                  {language === 'bn' ? (s.nameBn || s.name) : s.name} ({s.fullMarks})
-                </option>
-              ))}
+              {isAllClasses ? (
+                <option value="ALL">সকল বিষয় এক সাথে ({renderItems.length} টি বিষয়)</option>
+              ) : (
+                <>
+                  <option value="ALL">সকল বিষয় এক সাথে ({classSubjects.length} টি বিষয়)</option>
+                  {classSubjects.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {language === 'bn' ? (s.nameBn || s.name) : s.name} ({s.fullMarks})
+                    </option>
+                  ))}
+                </>
+              )}
             </select>
           </div>
 
@@ -481,25 +542,25 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
         {/* Quick summary badge */}
         <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200/60">
           <span className="font-bold text-blue-700">ℹ️ তথ্য:</span>
-          <span>মোট শিক্ষার্থী: <b className="text-slate-900">{formatNumber(classStudents.length, language)} জন</b></span>
+          <span>মোট শিক্ষার্থী: <b className="text-slate-900">{formatNumber(isAllClasses ? totalStudentsCombined : classStudents.length, language)} জন</b></span>
           <span>•</span>
-          <span>প্রিন্ট হবে: <b className="text-slate-900">{formatNumber(activeSubjectsToRender.length, language)} টি বিষয়</b></span>
+          <span>প্রিন্ট হবে: <b className="text-slate-900">{formatNumber(activeItems.length, language)} {isAllClasses ? 'টি ফর্ম (সব শ্রেণি)' : 'টি বিষয়'}</b></span>
           <span>•</span>
           <span>লেআউট: <b className="text-blue-700">{effectiveLayout === '4_per_page' ? '১টি পাতায় ৪টি বিষয়ের ফর্দ (২x২)' : '১টি পাতায় ২টি বিষয়ের ফর্দ (ডান-বাম)'}</b></span>
           <span>•</span>
-          <span>মোট A4 পাতা লাগবে: <b className="text-emerald-700">{formatNumber(subjectPages.length, language)} টি</b></span>
+          <span>মোট A4 পাতা লাগবে: <b className="text-emerald-700">{formatNumber(itemPages.length, language)} টি</b></span>
         </div>
       </div>
 
       {/* Marksheet Sheets Container (Print & Preview) */}
       <div ref={printContainerRef} className="print-container space-y-8 print:space-y-0">
-        {subjectPages.length === 0 ? (
+        {itemPages.length === 0 ? (
           <div className="bg-white p-12 rounded-2xl text-center text-slate-500 border border-slate-200 print:hidden font-bangla">
             এই শ্রেণির জন্য কোনো বিষয় বা শিক্ষার্থী পাওয়া যায়নি। অনুগ্রহ করে বিষয় তালিকায় বিষয় যুক্ত করুন।
           </div>
         ) : effectiveLayout === '4_per_page' ? (
           /* 4-Subjects-Per-A4-Page Layout (2x2 Grid) */
-          subjectPages.map((pageChunk, pageIndex) => (
+          itemPages.map((pageChunk, pageIndex) => (
             <div
               key={`page-4-${pageIndex}`}
               className="a4-sheet-page bg-white mx-auto print:shadow-none border border-slate-300 print:border-none p-3 mb-8 print:mb-0"
@@ -514,14 +575,14 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
             >
               {/* Page Number indicator for screen view */}
               <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono mb-1 pb-1 border-b border-slate-100 print:hidden">
-                <span>A4 Page #{pageIndex + 1} of {subjectPages.length}</span>
+                <span>A4 Page #{pageIndex + 1} of {itemPages.length}</span>
                 <span className="text-emerald-700 font-bold">(৪টি বিষয়ের ২x২ গ্রিড নম্বর ফর্দ)</span>
               </div>
 
               <div className="flex flex-col justify-between min-h-[1050px] gap-2">
                 {/* Top Row: Left & Right */}
                 <div className="flex justify-between items-stretch gap-2 flex-1">
-                  {pageChunk[0] ? renderSingleSlip(pageChunk[0], true) : <div className="w-[48.5%] border-2 border-dashed border-gray-200 rounded-xs"></div>}
+                  {pageChunk[0] ? renderSingleSlip(pageChunk[0], true) : <div className="w-[48.5%]" />}
                   
                   {/* Vertical Cutting Line Top */}
                   <div className="flex flex-col items-center justify-between py-2 text-gray-400 select-none w-3">
@@ -530,7 +591,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
                     <Scissors size={12} className="transform rotate-90 text-gray-500" />
                   </div>
 
-                  {pageChunk[1] ? renderSingleSlip(pageChunk[1], true) : <div className="w-[48.5%] border-2 border-dashed border-gray-200 rounded-xs"></div>}
+                  {pageChunk[1] ? renderSingleSlip(pageChunk[1], true) : <div className="w-[48.5%]" />}
                 </div>
 
                 {/* Horizontal Center Cutting Line */}
@@ -546,7 +607,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
 
                 {/* Bottom Row: Left & Right */}
                 <div className="flex justify-between items-stretch gap-2 flex-1">
-                  {pageChunk[2] ? renderSingleSlip(pageChunk[2], true) : <div className="w-[48.5%] border-2 border-dashed border-gray-200 rounded-xs"></div>}
+                  {pageChunk[2] ? renderSingleSlip(pageChunk[2], true) : <div className="w-[48.5%]" />}
                   
                   {/* Vertical Cutting Line Bottom */}
                   <div className="flex flex-col items-center justify-between py-2 text-gray-400 select-none w-3">
@@ -555,14 +616,14 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
                     <Scissors size={12} className="transform rotate-90 text-gray-500" />
                   </div>
 
-                  {pageChunk[3] ? renderSingleSlip(pageChunk[3], true) : <div className="w-[48.5%] border-2 border-dashed border-gray-200 rounded-xs"></div>}
+                  {pageChunk[3] ? renderSingleSlip(pageChunk[3], true) : <div className="w-[48.5%]" />}
                 </div>
               </div>
             </div>
           ))
         ) : (
           /* 2-Subjects-Per-A4-Page Layout (Side by Side) */
-          subjectPages.map((pair, pageIndex) => (
+          itemPages.map((pair, pageIndex) => (
             <div
               key={`page-2-${pageIndex}`}
               className="a4-sheet-page bg-white mx-auto print:shadow-none border border-slate-300 print:border-none p-4 mb-8 print:mb-0"
@@ -577,7 +638,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
             >
               {/* Page Number indicator for screen view */}
               <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono mb-2 pb-1 border-b border-slate-100 print:hidden">
-                <span>A4 Page #{pageIndex + 1} of {subjectPages.length}</span>
+                <span>A4 Page #{pageIndex + 1} of {itemPages.length}</span>
                 <span>(ডান-বাম ২টি বিষয়ের নম্বর ফর্দ)</span>
               </div>
 
@@ -597,14 +658,11 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
                   <Scissors size={14} className="transform rotate-90 text-gray-500" />
                 </div>
 
-                {/* Right Subject Slip (or empty placeholder if odd count) */}
+                {/* Right Subject Slip (or empty space if odd count) */}
                 {pair[1] ? (
                   renderSingleSlip(pair[1], false)
                 ) : (
-                  <div className="w-[48.5%] border-2 border-dashed border-gray-300 rounded-xs p-8 flex flex-col items-center justify-center text-center text-gray-400 print:border-none">
-                    <FileText size={32} className="opacity-40 mb-2" />
-                    <p className="text-xs font-bangla font-medium">খালি পৃষ্ঠা (Blank)</p>
-                  </div>
+                  <div className="w-[48.5%]" />
                 )}
               </div>
             </div>
