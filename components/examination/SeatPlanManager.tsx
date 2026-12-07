@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Armchair,
   CheckCircle2,
   Plus,
   Printer,
+  RefreshCw,
+  RotateCcw,
+  Save,
   Search,
   Trash2,
   Users,
@@ -16,18 +19,45 @@ import { filterStudents, toAsciiDigits } from '../../services/studentService';
 import { formatNumber, getStudentRoll } from '../../services/utils';
 import {
   DEFAULT_SEATS_PER_BENCH,
+  countSameClassBenches,
   generateSeatPlan,
+  moveSeatAssignment,
+  removeStudentFromSeat,
   seatPlanCapacity,
+  seatUnseatedStudent,
+  swapSeatAssignments,
 } from '../../services/seatPlanService';
-import type { ExamRoom, SeatPlanResult, SeatPlanStudentInput } from '../../types/seatPlan';
+import {
+  buildSeatPlanRecord,
+  confirmSeatPlanSave,
+  queuedSeatPlanRecord,
+  queueSeatPlanSave,
+  readSeatPlanCache,
+  removeQueuedSeatPlanRecord,
+  retryQueuedSeatPlanSaves,
+  seatPlanPreviewMatchesRecord,
+  seatPlanResultFromRecord,
+  seatPlanRoomsMatch,
+  subscribeSeatPlan,
+  writeSeatPlanCache,
+} from '../../services/seatPlanStore';
+import type {
+  ExamRoom,
+  SeatPlanRecord,
+  SeatPlanResult,
+  SeatPlanSaveStatus,
+  SeatPlanStudentInput,
+} from '../../types/seatPlan';
 import type { Exam, SchoolClass, Student } from '../../types';
 
 /**
- * সিট প্ল্যান — admin সেটআপ + প্রিভিউ (Job S2, plan §২.২)।
+ * সিট প্ল্যান — admin সেটআপ + প্রিভিউ + সেভ/হাতে বদল (Job S2 + S5)।
  *
- * v1-এ NO save: প্রিভিউ read-only — কিছু Firestore-এ লেখা হয় না।
- * একই ইনপুটে সবসময় একই প্রিভিউ (S1-এর deterministic ইঞ্জিন)।
- * পরীক্ষা/ছাত্রের কোনো ডেটা বদলায় না — শুধু আসন বসানো হয়।
+ * S5: প্রিভিউতে আসন বদলানো যায় (move/swap) আর সেভ করা যায় — নতুন
+ * `seatPlans` collection-এ, পরীক্ষায় একটা doc। সেভ confirmed-write
+ * ধাঁচে: local apply সাথে সাথে, cloud confirm background-এ payload
+ * queue দিয়ে; confirm না হলে amber badge + retry, কখনো মিথ্যা
+ * cloud-success নয়। পরীক্ষা/ছাত্রের কোনো ডেটা বদলায় না।
  */
 
 /** Annual Exam 2026 চেনা — নামে 'annual'/'বার্ষিক' + '2026'/'২০২৬'। */
@@ -108,7 +138,7 @@ export function buildSeatPlanInputs(
 }
 
 export const SeatPlanManager: React.FC = () => {
-  const { exams = [], classes = [], students = [], sections = [], schoolProfile, language } = useApp();
+  const { exams = [], classes = [], students = [], sections = [], schoolProfile, language, authUser, currentUser } = useApp();
   const isBn = language === 'bn';
 
   const openExams = useMemo(
@@ -127,6 +157,28 @@ export const SeatPlanManager: React.FC = () => {
   // অন্যটাকে print:hidden করা হয় — নইলে দুটোই একসাথে ছাপা হতো।
   const [printTarget, setPrintTarget] = useState<'master' | 'bench'>('master');
 
+  // --- S5: সেভ করা প্ল্যান + হাতে বদল ---
+  const [savedRecord, setSavedRecord] = useState<SeatPlanRecord | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SeatPlanSaveStatus>('none');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [savedFromCache, setSavedFromCache] = useState(false);
+  const [droppedStudentIds, setDroppedStudentIds] = useState<string[]>([]);
+  const [editSelection, setEditSelection] = useState<
+    | { kind: 'seated'; studentId: string; roomNo: string; benchNo: number; seatNo: number }
+    | { kind: 'unseated'; studentId: string }
+    | null
+  >(null);
+  const [prevPreview, setPrevPreview] = useState<SeatPlanResult | null>(null);
+  // Snapshot callback-এর stale closure এড়াতে বর্তমান মানের ref।
+  const studentsRef = useRef(students);
+  const classesRef = useRef(classes);
+  const classOrderRef = useRef<string[]>([]);
+  const dirtyRef = useRef(false);
+  const loadedExamIdRef = useRef('');
+  studentsRef.current = students;
+  classesRef.current = classes;
+
   const effectiveExamId = examId || defaultExam?.id || '';
   const selectedExam = openExams.find((e) => e.id === effectiveExamId);
   const examClasses = useMemo(
@@ -135,11 +187,23 @@ export const SeatPlanManager: React.FC = () => {
   );
   const examClassKey = examClasses.map((c) => c.id).join(',');
 
-  // পরীক্ষা বদলালে শ্রেণি সব টিক দেওয়া হয়, পুরনো প্রিভিউ মুছে যায়।
+  // পরীক্ষা বদলালে শ্রেণি সব টিক দেওয়া হয়। শুধু পরীক্ষার id বদলালে
+  // পুরনো প্রিভিউ/সেভ-অবস্থা মুছে যায় — শ্রেণি-তালিকা দেরিতে এলে
+  // (examClassKey বদলে) চলমান বদল মুছে যাবে না (S5)।
   useEffect(() => {
     setCheckedClassIds(new Set(examClasses.map((c) => c.id)));
+    if (selectedExam?.id === loadedExamIdRef.current) return;
+    loadedExamIdRef.current = selectedExam?.id || '';
     setPreview(null);
     setPreviewError(null);
+    setSavedRecord(null);
+    setSaveStatus('none');
+    setSaveError(null);
+    setLastSavedAt(null);
+    setSavedFromCache(false);
+    setDroppedStudentIds([]);
+    setEditSelection(null);
+    setPrevPreview(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedExam?.id, examClassKey]);
 
@@ -180,6 +244,130 @@ export const SeatPlanManager: React.FC = () => {
     (sections || []).forEach((sec) => map.set(sec.id, isBn ? sec.displayName || sec.name : sec.name));
     return map;
   }, [sections, isBn]);
+
+  // --- S5: dirty / সতর্কবার্তা / খালি আসন (প্রিভিউ থেকে derived) ---
+  const dirty = useMemo(() => {
+    if (!preview) return false;
+    if (!savedRecord) return true;
+    return (
+      !seatPlanPreviewMatchesRecord(preview, savedRecord) ||
+      !seatPlanRoomsMatch(rooms, savedRecord.rooms)
+    );
+  }, [preview, savedRecord, rooms]);
+
+  const sameClassBenches = useMemo(
+    () => (preview ? countSameClassBenches(preview) : 0),
+    [preview],
+  );
+
+  const selectedStudent = editSelection ? studentById.get(editSelection.studentId) : undefined;
+
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+
+  useEffect(() => {
+    classOrderRef.current = classOrder;
+  }, [classOrder]);
+
+  /**
+   * সেভ করা রেকর্ড প্রিভিউতে বসাও (cache / snapshot / revert — একই পথ)।
+   * রেকর্ডের classIds-এর ছাত্রই ইনপুট — সেভের সময় যে শ্রেণি বাদ ছিল,
+   * খোলার সময়ও তারা আসবে না।
+   */
+  const applyRecordToView = (record: SeatPlanRecord, fromCache: boolean) => {
+    if (!selectedExam) return;
+    const wanted: Set<string> = new Set(
+      (record.classIds || []).filter((id) => examClasses.some((c) => c.id === id)),
+    );
+    const classIdsForLoad: Set<string> =
+      wanted.size > 0 ? wanted : new Set(examClasses.map((c) => c.id));
+    const inputs = buildSeatPlanInputs(
+      getExamStudents({
+        exam: selectedExam,
+        checkedClassIds: classIdsForLoad,
+        students,
+        classes,
+      }),
+      classes,
+    );
+    const { result, droppedStudentIds: dropped } = seatPlanResultFromRecord(
+      record,
+      inputs,
+      classOrder,
+    );
+    setSavedRecord(record);
+    setPreview(result);
+    setDroppedStudentIds(dropped);
+    setRooms(record.rooms || []);
+    setCheckedClassIds(classIdsForLoad);
+    setSavedFromCache(fromCache);
+    setLastSavedAt(record.updatedAt);
+  };
+
+  // --- S5: সেভ করা প্ল্যান খোলা (cache → queue → live snapshot) ---
+  // Cache-first: সেভ করা প্ল্যান থাকলে সাথে সাথে দেখায়, snapshot এলে
+  // সার্ভারেরটা বদলে যায়। Queue-তে সেভ-না-হওয়া প্ল্যান থাকলে সেটাই
+  // দেখায় + amber badge (snapshot-এর পুরনো রেকর্ড ওটা হারাতে পারে না)।
+  // শ্রেণি-তালিকা না আসা পর্যন্ত (examClasses খালি) কিছু বসানো হয় না —
+  // নইলে অসম্পূর্ণ ছাত্র-তালিকায় সেভের assignment বাদ পড়ে যেত।
+  useEffect(() => {
+    const exam = selectedExam;
+    if (!exam || examClasses.length === 0) return;
+    let cancelled = false;
+
+    // ১. Cache + queue (sync — সাথে সাথে), শুধু প্রিভিউ না থাকলে।
+    if (!preview) {
+      const queued = queuedSeatPlanRecord(exam.id);
+      const cached = queued ? null : readSeatPlanCache(exam.id);
+      const initial = queued || cached;
+      if (initial) {
+        applyRecordToView(initial, !queued);
+        if (queued) {
+          setSaveStatus('failed');
+          // খোলার সময় নীরব retry — AppContext-এর boot retry-এর মতো।
+          retryQueuedSeatPlanSaves().then(() => {
+            if (cancelled || loadedExamIdRef.current !== exam.id) return;
+            if (!queuedSeatPlanRecord(exam.id)) {
+              setSaveStatus('confirmed');
+            }
+          });
+        }
+      }
+    }
+
+    // ২. Live snapshot — সার্ভারের প্ল্যান এলে, অসংরক্ষিত বদল না থাকলে নাও।
+    const unsubscribe = subscribeSeatPlan(
+      exam.id,
+      (record) => {
+        if (cancelled) return;
+        if (!record) {
+          setSavedRecord(null);
+          setSavedFromCache(false);
+          if (!dirtyRef.current && !queuedSeatPlanRecord(exam.id)) {
+            setPreview(null);
+          }
+          return;
+        }
+        // Queue-তে নতুন সেভ থাকলে snapshot-এর পুরনো রেকর্ড জিতবে না।
+        if (queuedSeatPlanRecord(exam.id)) return;
+        setSavedRecord(record);
+        setSavedFromCache(false);
+        setLastSavedAt(record.updatedAt);
+        if (!dirtyRef.current) {
+          applyRecordToView(record, false);
+        }
+      },
+      (err) => {
+        console.warn('[SeatPlan] saved plan snapshot failed:', err);
+      },
+    );
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedExam?.id, examClassKey]);
 
   const clearPreview = () => {
     setPreview(null);
@@ -237,9 +425,202 @@ export const SeatPlanManager: React.FC = () => {
         classOrder,
       });
       setPreview(result);
+      setEditSelection(null);
+      setPrevPreview(null);
+      setDroppedStudentIds([]);
     } catch (err) {
       setPreview(null);
       setPreviewError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  // --- S5: হাতে বদল (move / swap / seat / unseat) ---
+  const editInputs = (): SeatPlanStudentInput[] =>
+    buildSeatPlanInputs(examStudents, classes);
+
+  const applyEdit = (next: SeatPlanResult) => {
+    setPrevPreview(preview);
+    setPreview(next);
+    setEditSelection(null);
+    setPreviewError(null);
+  };
+
+  /** বসা আসনে চাপ — প্রথম চাপে বাছা হয়, দ্বিতীয় চাপে অদলবদল হয়। */
+  const handleSeatClick = (seat: {
+    roomNo: string;
+    benchNo: number;
+    seatNo: number;
+    studentId: string;
+  }) => {
+    if (!preview) return;
+    try {
+      if (!editSelection) {
+        setEditSelection({
+          kind: 'seated',
+          studentId: seat.studentId,
+          roomNo: seat.roomNo,
+          benchNo: seat.benchNo,
+          seatNo: seat.seatNo,
+        });
+        return;
+      }
+      const inputs = editInputs();
+      if (editSelection.kind === 'seated') {
+        if (editSelection.studentId === seat.studentId) {
+          setEditSelection(null);
+          return;
+        }
+        applyEdit(
+          swapSeatAssignments({
+            result: preview,
+            students: inputs,
+            rooms,
+            studentIdA: editSelection.studentId,
+            studentIdB: seat.studentId,
+            classOrder,
+          }),
+        );
+      } else {
+        // "জায়গা হয়নি" ছাত্র বসা আসনে চাপ দিলে — ওই আসনের ছাত্র জায়গা ছাড়ে।
+        const withoutOccupant = removeStudentFromSeat({
+          result: preview,
+          students: inputs,
+          rooms,
+          studentId: seat.studentId,
+          classOrder,
+        });
+        applyEdit(
+          seatUnseatedStudent({
+            result: withoutOccupant,
+            students: inputs,
+            rooms,
+            studentId: editSelection.studentId,
+            target: { roomNo: seat.roomNo, benchNo: seat.benchNo, seatNo: seat.seatNo },
+            classOrder,
+          }),
+        );
+      }
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** খালি আসনে চাপ — বাছা ছাত্র সেখানে বসে (move / seat)। */
+  const handleEmptySeatClick = (target: { roomNo: string; benchNo: number; seatNo: number }) => {
+    if (!preview || !editSelection) return;
+    try {
+      const inputs = editInputs();
+      const next =
+        editSelection.kind === 'seated'
+          ? moveSeatAssignment({
+              result: preview,
+              students: inputs,
+              rooms,
+              studentId: editSelection.studentId,
+              target,
+              classOrder,
+            })
+          : seatUnseatedStudent({
+              result: preview,
+              students: inputs,
+              rooms,
+              studentId: editSelection.studentId,
+              target,
+              classOrder,
+            });
+      applyEdit(next);
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** "জায়গা হয়নি" ছাত্রে চাপ — বাছা হয়, তারপর খালি/বসা আসনে চাপ দিলে বসে। */
+  const handleUnseatedClick = (studentId: string) => {
+    if (!preview) return;
+    if (editSelection?.kind === 'unseated' && editSelection.studentId === studentId) {
+      setEditSelection(null);
+      return;
+    }
+    setEditSelection({ kind: 'unseated', studentId });
+  };
+
+  /** বাছা বসা ছাত্রকে আসন থেকে সরাও — "জায়গা হয়নি" তালিকায় ফেরে। */
+  const handleUnseatSelected = () => {
+    if (!preview || editSelection?.kind !== 'seated') return;
+    try {
+      applyEdit(
+        removeStudentFromSeat({
+          result: preview,
+          students: editInputs(),
+          rooms,
+          studentId: editSelection.studentId,
+          classOrder,
+        }),
+      );
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** শেষ বদলটা ফেরাও (এক ধাপ undo)। */
+  const handleUndoEdit = () => {
+    if (!prevPreview) return;
+    setPreview(prevPreview);
+    setPrevPreview(null);
+    setEditSelection(null);
+  };
+
+  /** সেভ করা প্ল্যানে ফেরাও — অসংরক্ষিত বদল মুছে যায়। */
+  const handleRevertToSaved = () => {
+    if (!savedRecord) return;
+    applyRecordToView(savedRecord, false);
+    setEditSelection(null);
+    setPrevPreview(null);
+  };
+
+  // --- S5: সেভ — local apply সাথে সাথে, cloud confirm background-এ ---
+  const handleSave = async () => {
+    if (!preview || !selectedExam) return;
+    const record = buildSeatPlanRecord({
+      exam: selectedExam,
+      rooms,
+      result: preview,
+      classIds: [...checkedClassIds],
+      updatedBy: authUser?.email || currentUser?.email || '',
+      createdAt: savedRecord?.createdAt,
+    });
+    // Local apply সাথে সাথে — বোতাম আটকে থাকে না, প্ল্যান এখনই "সেভ করা" দেখায়।
+    setSavedRecord(record);
+    setSaveStatus('saving');
+    setSaveError(null);
+    writeSeatPlanCache(record);
+    queueSeatPlanSave(record); // intent FIRST — ট্যাব বন্ধ হলেও বদল হারাবে না।
+    const res = await confirmSeatPlanSave(record);
+    if (loadedExamIdRef.current !== selectedExam.id) return;
+    if (res.success) {
+      removeQueuedSeatPlanRecord(record.id);
+      setSaveStatus('confirmed');
+      setLastSavedAt(record.updatedAt);
+    } else {
+      setSaveStatus('failed');
+      setSaveError(res.rawMessage || res.message || null);
+    }
+  };
+
+  /** Queue-তে থাকা সেভ আবার চেষ্টা করো (amber badge-এর বোতাম)। */
+  const handleRetrySave = async () => {
+    if (!selectedExam) return;
+    setSaveStatus('saving');
+    setSaveError(null);
+    const { failed } = await retryQueuedSeatPlanSaves();
+    if (loadedExamIdRef.current !== selectedExam.id) return;
+    if (!queuedSeatPlanRecord(selectedExam.id)) {
+      setSaveStatus('confirmed');
+      if (savedRecord) setLastSavedAt(savedRecord.updatedAt);
+    } else {
+      setSaveStatus('failed');
+      const f = failed.find((x) => x.id === selectedExam.id);
+      setSaveError(f?.message || null);
     }
   };
 
@@ -279,8 +660,8 @@ export const SeatPlanManager: React.FC = () => {
             </h3>
             <p className="text-xs text-slate-500 font-medium">
               {isBn
-                ? 'পরীক্ষার ছাত্রদের আসন অটোমেটিক বসানো হবে — ক্লাস মিশিয়ে, রোল ক্রমে। প্রিভিউ read-only, কিছু সেভ হয় না।'
-                : 'Seats are assigned automatically — mixed classes, roll order. Preview only, nothing is saved.'}
+                ? 'পরীক্ষার ছাত্রদের আসন অটোমেটিক বসানো হবে — ক্লাস মিশিয়ে, রোল ক্রমে। প্রিভিউতে আসন বদলানো যায়, সেভ করলে সব ডিভাইসে দেখা যাবে।'
+                : 'Seats are assigned automatically — mixed classes, roll order. Edit seats in the preview and save to share it on all devices.'}
             </p>
           </div>
         </div>
@@ -488,11 +869,115 @@ export const SeatPlanManager: React.FC = () => {
             <span>{previewError}</span>
           </div>
         )}
+
+        {savedRecord && !preview && (
+          <div className="p-3 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 text-xs font-bold">
+            {isBn
+              ? 'এই পরীক্ষার সেভ করা প্ল্যান আছে — [অটো সিট প্ল্যান বানাও] চাপলে সেটা দেখা যাবে।'
+              : 'This exam has a saved plan — generate to view it.'}
+          </div>
+        )}
       </div>
 
       {/* প্রিভিউ */}
       {preview && (
         <div className="space-y-4 print:hidden">
+          {/* সেভ (Job S5) — প্রিন্টে আসবে না */}
+          <div className="bg-white p-4 rounded-3xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  {isBn ? 'সেভ করা প্ল্যান' : 'Saved Plan'}
+                </h3>
+                {savedRecord ? (
+                  saveStatus === 'failed' ? (
+                    <span className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-full px-2 py-0.5">
+                      {isBn ? 'cloud-এ যায়নি — শুধু এই ডিভাইসে' : 'Not in cloud — this device only'}
+                    </span>
+                  ) : saveStatus === 'saving' ? (
+                    <span className="text-[10px] font-bold text-sky-800 bg-sky-100 border border-sky-300 rounded-full px-2 py-0.5">
+                      {isBn ? 'সেভ হচ্ছে…' : 'Saving…'}
+                    </span>
+                  ) : saveStatus === 'confirmed' ? (
+                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 rounded-full px-2 py-0.5">
+                      {isBn ? 'cloud-এ সেভ হয়েছে' : 'Saved in cloud'}
+                    </span>
+                  ) : dirty ? (
+                    <span className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-full px-2 py-0.5">
+                      {isBn ? 'অসংরক্ষিত বদল আছে' : 'Unsaved changes'}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 rounded-full px-2 py-0.5">
+                      {isBn ? 'সব বদল সেভ করা হয়েছে' : 'All changes saved'}
+                    </span>
+                  )
+                ) : (
+                  <span className="text-[10px] font-bold text-slate-500 bg-slate-100 border border-slate-200 rounded-full px-2 py-0.5">
+                    {isBn ? 'এখনো সেভ করা হয়নি' : 'Not saved yet'}
+                  </span>
+                )}
+                {savedFromCache && savedRecord && (
+                  <span className="text-[10px] font-bold text-slate-500 bg-slate-100 border border-slate-200 rounded-full px-2 py-0.5">
+                    {isBn ? 'সংরক্ষিত তথ্য' : 'Saved copy'}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 font-medium mt-1">
+                {savedRecord && lastSavedAt
+                  ? isBn
+                    ? `শেষ সেভ: ${new Date(lastSavedAt).toLocaleString('bn-BD')}${savedRecord.updatedBy ? ` · ${savedRecord.updatedBy}` : ''}`
+                    : `Last saved: ${new Date(lastSavedAt).toLocaleString('en-GB')}${savedRecord.updatedBy ? ` · ${savedRecord.updatedBy}` : ''}`
+                  : isBn
+                    ? 'সেভ করলে এই পরীক্ষার প্ল্যান সব ডিভাইসে দেখা যাবে।'
+                    : 'Save to share this exam plan on all devices.'}
+              </p>
+              {saveStatus === 'failed' && saveError && (
+                <p className="text-[11px] text-amber-800 font-semibold mt-1">{saveError}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {prevPreview && (
+                <button
+                  type="button"
+                  onClick={handleUndoEdit}
+                  className="px-3 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw size={15} />
+                  <span>{isBn ? 'পূর্বাবস্থায় ফেরান' : 'Undo'}</span>
+                </button>
+              )}
+              {dirty && savedRecord && (
+                <button
+                  type="button"
+                  onClick={handleRevertToSaved}
+                  className="px-3 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw size={15} />
+                  <span>{isBn ? 'সেভ করা প্ল্যানে ফেরান' : 'Revert to saved'}</span>
+                </button>
+              )}
+              {saveStatus === 'failed' && (
+                <button
+                  type="button"
+                  onClick={handleRetrySave}
+                  className="px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white transition-all flex items-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw size={15} />
+                  <span>{isBn ? 'আবার চেষ্টা করুন' : 'Retry'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={!dirty && saveStatus === 'confirmed'}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Save size={15} />
+                <span>{isBn ? 'সিট প্ল্যান সেভ করুন' : 'Save Seat Plan'}</span>
+              </button>
+            </div>
+          </div>
+
           {/* মোট হিসাব */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
@@ -525,11 +1010,71 @@ export const SeatPlanManager: React.FC = () => {
             />
           </div>
 
+          {/* হাতে বদল (Job S5) — আসনে চাপ দিয়ে বাছুন, গন্তব্য আসনে চাপ দিয়ে সরান */}
+          <div className="bg-white p-3 rounded-2xl border border-slate-200 text-xs font-semibold text-slate-600">
+            {editSelection ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {isBn
+                    ? `${selectedStudent ? displayName(selectedStudent) : ''}-কে সরানো হচ্ছে — গন্তব্য আসনে চাপ দিন। খালি আসনে বসবে, বসা আসনে চাপ দিলে অদলবদল হবে।`
+                    : `Moving ${selectedStudent ? displayName(selectedStudent) : ''} — tap a destination seat. An empty seat moves, an occupied seat swaps.`}
+                </span>
+                <span className="flex flex-wrap gap-2">
+                  {editSelection.kind === 'seated' && (
+                    <button
+                      type="button"
+                      onClick={handleUnseatSelected}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer"
+                    >
+                      {isBn ? 'আসন থেকে সরান' : 'Remove from seat'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setEditSelection(null)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
+                  >
+                    {isBn ? 'বাতিল' : 'Cancel'}
+                  </button>
+                </span>
+              </div>
+            ) : (
+              <span>
+                {isBn
+                  ? 'আসন বদলাতে ছাত্রের আসনে চাপ দিন, তারপর গন্তব্য আসনে চাপ দিন। "জায়গা হয়নি" ছাত্রকেও খালি আসনে বসানো যাবে।'
+                  : 'To move a seat, tap a student seat, then tap the destination seat. Unseated students can be seated too.'}
+              </span>
+            )}
+          </div>
+
+          {sameClassBenches > 0 && (
+            <div className="p-3 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold flex items-center gap-2">
+              <AlertTriangle size={15} className="shrink-0" />
+              <span>
+                {isBn
+                  ? `${fmt(sameClassBenches)}টি বেঞ্চে একই শ্রেণির দুজন বসেছে — নকল রোধের নিয়ম ভাঙছে।`
+                  : `${fmt(sameClassBenches)} benches have two students of the same class.`}
+              </span>
+            </div>
+          )}
+
+          {droppedStudentIds.length > 0 && (
+            <div className="p-3 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold flex items-center gap-2">
+              <AlertTriangle size={15} className="shrink-0" />
+              <span>
+                {isBn
+                  ? `${fmt(droppedStudentIds.length)} জন ছাত্র আর এই পরীক্ষায় নেই — তাদের আসন বাদ দেওয়া হয়েছে।`
+                  : `${fmt(droppedStudentIds.length)} students are no longer in this exam — their seats were removed.`}
+              </span>
+            </div>
+          )}
+
           {/* রুমভিত্তিক তালিকা */}
           {preview.rooms.map((room) => {
             const visibleBenches = room.benches
               .map((bench) => ({
                 ...bench,
+                allSeats: bench.seats,
                 seats: bench.seats.filter((seat) => {
                   const st = studentById.get(seat.studentId);
                   return st ? matchesSearch(st) : false;
@@ -537,6 +1082,13 @@ export const SeatPlanManager: React.FC = () => {
               }))
               .filter((bench) => bench.seats.length > 0);
             if (search.trim() && visibleBenches.length === 0) return null;
+            // খালি বেঞ্চ (একজনও বসেনি) — শুধু বদলের সময় গন্তব্য হিসেবে।
+            const roomCfg = rooms.find((r) => r.roomNo === room.roomNo);
+            const emptyBenchNos = editSelection
+              ? Array.from({ length: roomCfg?.benches ?? 0 }, (_, i) => i + 1).filter(
+                  (n) => !room.benches.some((b) => b.benchNo === n),
+                )
+              : [];
             return (
               <div key={room.roomNo} className="bg-white rounded-3xl border border-slate-200 overflow-hidden">
                 <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -551,7 +1103,16 @@ export const SeatPlanManager: React.FC = () => {
                   </span>
                 </div>
                 <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {visibleBenches.map((bench) => (
+                  {visibleBenches.map((bench) => {
+                    const seatsPerBench =
+                      roomCfg?.seatsPerBench ?? DEFAULT_SEATS_PER_BENCH;
+                    const occupiedSeatNos = new Set(bench.allSeats.map((s) => s.seatNo));
+                    const emptySeatNos = editSelection
+                      ? Array.from({ length: seatsPerBench }, (_, i) => i + 1).filter(
+                          (n) => !occupiedSeatNos.has(n),
+                        )
+                      : [];
+                    return (
                     <div
                       key={bench.benchNo}
                       className="bg-slate-50 rounded-2xl border border-slate-200 p-3"
@@ -563,10 +1124,24 @@ export const SeatPlanManager: React.FC = () => {
                         {bench.seats.map((seat) => {
                           const st = studentById.get(seat.studentId);
                           if (!st) return null;
+                          const isSelected = editSelection?.studentId === seat.studentId;
                           return (
-                            <div
+                            <button
                               key={seat.seatNo}
-                              className="flex items-center justify-between gap-2 bg-white rounded-xl border border-slate-200 px-2.5 py-2"
+                              type="button"
+                              onClick={() =>
+                                handleSeatClick({
+                                  roomNo: room.roomNo,
+                                  benchNo: bench.benchNo,
+                                  seatNo: seat.seatNo,
+                                  studentId: seat.studentId,
+                                })
+                              }
+                              className={`w-full text-left flex items-center justify-between gap-2 bg-white rounded-xl border px-2.5 py-2 cursor-pointer transition-all ${
+                                isSelected
+                                  ? 'border-teal-600 ring-2 ring-teal-600'
+                                  : 'border-slate-200 hover:border-teal-300'
+                              }`}
                             >
                               <div className="min-w-0">
                                 <div className="text-xs font-bold text-slate-900 truncate">
@@ -579,13 +1154,54 @@ export const SeatPlanManager: React.FC = () => {
                               <span className="text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded-full px-2 py-0.5 shrink-0">
                                 {isBn ? 'সিট' : 'Seat'} {fmt(seat.seatNo)}
                               </span>
-                            </div>
+                            </button>
                           );
                         })}
+                        {emptySeatNos.map((seatNo) => (
+                          <button
+                            key={`empty-${seatNo}`}
+                            type="button"
+                            onClick={() =>
+                              handleEmptySeatClick({
+                                roomNo: room.roomNo,
+                                benchNo: bench.benchNo,
+                                seatNo,
+                              })
+                            }
+                            className="w-full flex items-center justify-between gap-2 bg-white rounded-xl border border-dashed border-teal-400 px-2.5 py-2 cursor-pointer hover:bg-teal-50 transition-all"
+                          >
+                            <span className="text-xs font-bold text-teal-700">
+                              {isBn ? 'খালি' : 'Empty'} · {isBn ? 'সিট' : 'Seat'} {fmt(seatNo)}
+                            </span>
+                            <span className="text-[10px] font-bold text-teal-600">
+                              {isBn ? 'বসান' : 'Seat here'}
+                            </span>
+                          </button>
+                        ))}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
+                {emptyBenchNos.length > 0 && (
+                  <div className="px-4 pb-4 flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {isBn ? 'খালি বেঞ্চ (১ নম্বর সিটে বসবে):' : 'Empty benches (seat 1):'}
+                    </span>
+                    {emptyBenchNos.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() =>
+                          handleEmptySeatClick({ roomNo: room.roomNo, benchNo: n, seatNo: 1 })
+                        }
+                        className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-dashed border-teal-400 text-teal-700 hover:bg-teal-50 cursor-pointer"
+                      >
+                        {isBn ? 'বেঞ্চ' : 'Bench'} {fmt(n)}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -603,23 +1219,38 @@ export const SeatPlanManager: React.FC = () => {
                 </span>
               </div>
               <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {preview.unseated.filter(matchesSearch).map((u) => {
-                  const st = studentById.get(u.studentId);
-                  if (!st) return null;
-                  return (
-                    <div
-                      key={u.studentId}
-                      className="bg-white rounded-xl border border-amber-200 px-3 py-2"
-                    >
-                      <div className="text-xs font-bold text-slate-900 truncate">
-                        {displayName(st)}
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-semibold">
-                        {isBn ? 'রোল' : 'Roll'} {displayRoll(st)} · {displayClass(st)}
-                      </div>
-                    </div>
-                  );
-                })}
+                {preview.unseated
+                  .filter((u) => {
+                    // নামে খুঁজতে Student লাগে — input-এ (S2) নাম নেই বলে
+                    // সরাসরি filter করলে নামে মিলত না।
+                    const st = studentById.get(u.studentId);
+                    return st ? matchesSearch(st) : false;
+                  })
+                  .map((u) => {
+                    const st = studentById.get(u.studentId);
+                    if (!st) return null;
+                    const isSelected =
+                      editSelection?.kind === 'unseated' && editSelection.studentId === u.studentId;
+                    return (
+                      <button
+                        key={u.studentId}
+                        type="button"
+                        onClick={() => handleUnseatedClick(u.studentId)}
+                        className={`w-full text-left bg-white rounded-xl border px-3 py-2 cursor-pointer transition-all ${
+                          isSelected
+                            ? 'border-teal-600 ring-2 ring-teal-600'
+                            : 'border-amber-200 hover:border-teal-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {displayName(st)}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-semibold">
+                          {isBn ? 'রোল' : 'Roll'} {displayRoll(st)} · {displayClass(st)}
+                        </div>
+                      </button>
+                    );
+                  })}
               </div>
               <p className="px-4 pb-4 text-[11px] text-amber-800 font-semibold">
                 {isBn

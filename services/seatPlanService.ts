@@ -284,3 +284,293 @@ export function generateSeatPlan(args: {
 
   return { assignments, unseated, rooms: roomResults, totals };
 }
+
+// ============================================================================
+// Job S5 — হাতে বদল (move / swap / seat / unseat) + rebuild।
+//
+// সব pure, ইনপুট বদলায় না — assignment-তালিকাই একমাত্র সত্য; রুমভিত্তিক
+// তালিকা আর মোট হিসাব প্রতিবার নতুন করে গড়া হয় (generateSeatPlan-এর
+// মতোই)। তাই move/swap-এ কখনো totals বা room-তালিকা হাতে মেলাতে হয় না।
+// ============================================================================
+
+/** একটা আসনের চাবি — খালি আসন খুঁজতে আর duplicate ধরতে। */
+function seatKey(roomNo: string, benchNo: number, seatNo: number): string {
+  return `${roomNo}__${benchNo}__${seatNo}`;
+}
+
+/**
+ * assignment-তালিকা থেকে `SeatPlanResult` নতুন করে গড়ো।
+ *
+ * `students` = এই পরীক্ষার সব ছাত্র (আসন পাওয়া + না-পাওয়া) — unseated
+ * বের করতে আর classId মেলাতে লাগে। assignments-এ নেই এমন studentId
+ * থাকলে Error — ভুল ইনপুটে ভাঙা প্ল্যান নয় (সেভ করা রেকর্ড খোলার
+ * সময় অচেনা studentId আগেই ছেঁকে ফেলা হয় — `seatPlanStore`-এ)।
+ */
+export function rebuildSeatPlanResult(args: {
+  assignments: SeatAssignment[];
+  students: SeatPlanStudentInput[];
+  rooms: ExamRoom[];
+  classOrder?: string[];
+  defaultSeatsPerBench?: number;
+}): SeatPlanResult {
+  const { assignments, students, rooms } = args;
+  const classOrder = args.classOrder ?? [];
+  const defaultSeatsPerBench = args.defaultSeatsPerBench ?? DEFAULT_SEATS_PER_BENCH;
+  if (!Array.isArray(assignments)) throw new Error('সিট প্ল্যান: assignment-এর তালিকা দিতে হবে।');
+  if (!Array.isArray(students)) throw new Error('সিট প্ল্যান: ছাত্রের তালিকা দিতে হবে।');
+
+  const normalizedRooms = normalizeRooms(rooms, defaultSeatsPerBench);
+  const byId = new Map(students.map((st) => [st.studentId, st]));
+
+  const seenStudents = new Set<string>();
+  const seenSeats = new Set<string>();
+  for (const a of assignments) {
+    const id = String(a?.studentId ?? '');
+    if (id === '') throw new Error('সিট প্ল্যান: studentId ছাড়া assignment থাকবে না।');
+    if (!byId.has(id)) throw new Error(`সিট প্ল্যান: '${id}' এই পরীক্ষার ছাত্র নয়।`);
+    if (seenStudents.has(id)) throw new Error(`সিট প্ল্যান: studentId '${id}' দুইবার দেওয়া হয়েছে।`);
+    seenStudents.add(id);
+    const room = normalizedRooms.find((r) => r.roomNo === a.roomNo);
+    if (!room) throw new Error(`সিট প্ল্যান: রুম '${a.roomNo}' এই প্ল্যানে নেই।`);
+    if (!Number.isInteger(a.benchNo) || a.benchNo < 1 || a.benchNo > room.benches) {
+      throw new Error(`সিট প্ল্যান: রুম '${a.roomNo}'-এ বেঞ্চ নম্বর ${a.benchNo} হয় না।`);
+    }
+    if (!Number.isInteger(a.seatNo) || a.seatNo < 1 || a.seatNo > room.seatsPerBench) {
+      throw new Error(`সিট প্ল্যান: রুম '${a.roomNo}' বেঞ্চ ${a.benchNo}-এ সিট নম্বর ${a.seatNo} হয় না।`);
+    }
+    const key = seatKey(a.roomNo, a.benchNo, a.seatNo);
+    if (seenSeats.has(key)) throw new Error(`সিট প্ল্যান: রুম '${a.roomNo}' বেঞ্চ ${a.benchNo} সিট ${a.seatNo}-এ দুজন বসানো হয়েছে।`);
+    seenSeats.add(key);
+  }
+
+  const totalBenches = normalizedRooms.reduce((s, r) => s + r.benches, 0);
+  const totalSeats = normalizedRooms.reduce((s, r) => s + r.benches * r.seatsPerBench, 0);
+
+  // রুমের দেওয়া ক্রম → বেঞ্চ → সিট ক্রমে সাজানো assignment।
+  const roomIndex = new Map(normalizedRooms.map((r, i) => [r.roomNo, i]));
+  const sorted = [...assignments].sort((x, y) => {
+    const rx = roomIndex.get(x.roomNo) ?? 0;
+    const ry = roomIndex.get(y.roomNo) ?? 0;
+    if (rx !== ry) return rx - ry;
+    if (x.benchNo !== y.benchNo) return x.benchNo - y.benchNo;
+    return x.seatNo - y.seatNo;
+  });
+
+  const roomResults: SeatPlanRoomResult[] = normalizedRooms.map((room) => {
+    const benches: SeatPlanBench[] = [];
+    let seatedInRoom = 0;
+    for (let benchNo = 1; benchNo <= room.benches; benchNo++) {
+      const seats = sorted
+        .filter((a) => a.roomNo === room.roomNo && a.benchNo === benchNo)
+        .map((a) => ({
+          seatNo: a.seatNo,
+          studentId: a.studentId,
+          classId: byId.get(a.studentId)?.classId ?? '',
+        }));
+      if (seats.length > 0) {
+        benches.push({ benchNo, seats });
+        seatedInRoom += seats.length;
+      }
+    }
+    return { roomNo: room.roomNo, benches, seatedCount: seatedInRoom };
+  });
+
+  const seatedIds = new Set(assignments.map((a) => a.studentId));
+  const unseated = sortSeatPlanStudents(
+    students.filter((st) => !seatedIds.has(st.studentId)),
+    classOrder,
+  );
+
+  const totals: SeatPlanTotals = {
+    students: students.length,
+    seated: assignments.length,
+    unseated: unseated.length,
+    rooms: normalizedRooms.length,
+    benches: totalBenches,
+    seats: totalSeats,
+  };
+
+  return { assignments: sorted, unseated, rooms: roomResults, totals };
+}
+
+/** গন্তব্য আসনটা খালি কি না — খালি না হলে move/seat করা যাবে না (swap লাগবে)। */
+function assertTargetEmpty(
+  result: SeatPlanResult,
+  target: { roomNo: string; benchNo: number; seatNo: number },
+): void {
+  const occupant = result.assignments.find(
+    (a) => a.roomNo === target.roomNo && a.benchNo === target.benchNo && a.seatNo === target.seatNo,
+  );
+  if (occupant) {
+    throw new Error('সিট প্ল্যান: ওই আসনে একজন বসে আছে — সরাতে হলে বসা আসনে চাপ দিয়ে অদলবদল করুন।');
+  }
+}
+
+/**
+ * বসা ছাত্রকে খালি আসনে সরাও (move)।
+ * গন্তব্যে কেউ বসে থাকলে Error — তখন swap লাগবে। একই আসনে সরালে কিছু বদলায় না।
+ */
+export function moveSeatAssignment(args: {
+  result: SeatPlanResult;
+  students: SeatPlanStudentInput[];
+  rooms: ExamRoom[];
+  studentId: string;
+  target: { roomNo: string; benchNo: number; seatNo: number };
+  classOrder?: string[];
+}): SeatPlanResult {
+  const { result, students, rooms, studentId, target } = args;
+  const current = result.assignments.find((a) => a.studentId === studentId);
+  if (!current) throw new Error('সিট প্ল্যান: ওই ছাত্র আসন পায়নি — আগে খালি আসনে বসান।');
+  if (
+    current.roomNo === target.roomNo &&
+    current.benchNo === target.benchNo &&
+    current.seatNo === target.seatNo
+  ) {
+    return result;
+  }
+  assertTargetEmpty(result, target);
+  const next = result.assignments.map((a) =>
+    a.studentId === studentId
+      ? { studentId, roomNo: target.roomNo, benchNo: target.benchNo, seatNo: target.seatNo }
+      : a,
+  );
+  return rebuildSeatPlanResult({
+    assignments: next,
+    students,
+    rooms,
+    classOrder: args.classOrder,
+  });
+}
+
+/**
+ * দুই বসা ছাত্রের আসন অদলবদল করো (swap)।
+ * একই ছাত্র দুইবার দিলে কিছু বদলায় না।
+ */
+export function swapSeatAssignments(args: {
+  result: SeatPlanResult;
+  students: SeatPlanStudentInput[];
+  rooms: ExamRoom[];
+  studentIdA: string;
+  studentIdB: string;
+  classOrder?: string[];
+}): SeatPlanResult {
+  const { result, students, rooms, studentIdA, studentIdB } = args;
+  if (studentIdA === studentIdB) return result;
+  const a = result.assignments.find((x) => x.studentId === studentIdA);
+  const b = result.assignments.find((x) => x.studentId === studentIdB);
+  if (!a) throw new Error('সিট প্ল্যান: প্রথম ছাত্র আসন পায়নি।');
+  if (!b) throw new Error('সিট প্ল্যান: দ্বিতীয় ছাত্র আসন পায়নি।');
+  const next = result.assignments.map((x) => {
+    if (x.studentId === studentIdA) {
+      return { studentId: studentIdA, roomNo: b.roomNo, benchNo: b.benchNo, seatNo: b.seatNo };
+    }
+    if (x.studentId === studentIdB) {
+      return { studentId: studentIdB, roomNo: a.roomNo, benchNo: a.benchNo, seatNo: a.seatNo };
+    }
+    return x;
+  });
+  return rebuildSeatPlanResult({
+    assignments: next,
+    students,
+    rooms,
+    classOrder: args.classOrder,
+  });
+}
+
+/**
+ * "জায়গা হয়নি" ছাত্রকে খালি আসনে বসাও।
+ * গন্তব্যে কেউ বসে থাকলে Error — তখন বসা আসনে চাপ দিয়ে অদলবদল (Manager-এ)।
+ */
+export function seatUnseatedStudent(args: {
+  result: SeatPlanResult;
+  students: SeatPlanStudentInput[];
+  rooms: ExamRoom[];
+  studentId: string;
+  target: { roomNo: string; benchNo: number; seatNo: number };
+  classOrder?: string[];
+}): SeatPlanResult {
+  const { result, students, rooms, studentId, target } = args;
+  if (result.assignments.some((a) => a.studentId === studentId)) {
+    throw new Error('সিট প্ল্যান: ওই ছাত্র ইতিমধ্যে আসন পেয়েছে।');
+  }
+  if (!students.some((s) => s.studentId === studentId)) {
+    throw new Error('সিট প্ল্যান: ওই ছাত্র এই পরীক্ষার নয়।');
+  }
+  assertTargetEmpty(result, target);
+  const next = [
+    ...result.assignments,
+    { studentId, roomNo: target.roomNo, benchNo: target.benchNo, seatNo: target.seatNo },
+  ];
+  return rebuildSeatPlanResult({
+    assignments: next,
+    students,
+    rooms,
+    classOrder: args.classOrder,
+  });
+}
+
+/** বসা ছাত্রকে আসন থেকে সরাও — "জায়গা হয়নি" তালিকায় ফেরে। */
+export function removeStudentFromSeat(args: {
+  result: SeatPlanResult;
+  students: SeatPlanStudentInput[];
+  rooms: ExamRoom[];
+  studentId: string;
+  classOrder?: string[];
+}): SeatPlanResult {
+  const { result, students, rooms, studentId } = args;
+  if (!result.assignments.some((a) => a.studentId === studentId)) {
+    throw new Error('সিট প্ল্যান: ওই ছাত্র আসন পায়নি।');
+  }
+  const next = result.assignments.filter((a) => a.studentId !== studentId);
+  return rebuildSeatPlanResult({
+    assignments: next,
+    students,
+    rooms,
+    classOrder: args.classOrder,
+  });
+}
+
+/** খালি আসনের তালিকা — রুম → বেঞ্চ → সিট ক্রমে (move-এর গন্তব্য দেখাতে)। */
+export interface SeatPlanEmptySeat {
+  roomNo: string;
+  benchNo: number;
+  seatNo: number;
+}
+
+export function listEmptySeats(result: SeatPlanResult, rooms: ExamRoom[]): SeatPlanEmptySeat[] {
+  const normalized = normalizeRooms(rooms, DEFAULT_SEATS_PER_BENCH);
+  const occupied = new Set(result.assignments.map((a) => seatKey(a.roomNo, a.benchNo, a.seatNo)));
+  const out: SeatPlanEmptySeat[] = [];
+  for (const room of normalized) {
+    for (let benchNo = 1; benchNo <= room.benches; benchNo++) {
+      for (let seatNo = 1; seatNo <= room.seatsPerBench; seatNo++) {
+        if (!occupied.has(seatKey(room.roomNo, benchNo, seatNo))) {
+          out.push({ roomNo: room.roomNo, benchNo, seatNo });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * কত বেঞ্চে একই শ্রেণির দুজন (বা বেশি) বসেছে — নকল রোধের নিয়ম
+ * ভাঙার সতর্কবার্তা দেখাতে। ইঞ্জিন (S1) নিজে এই নিয়ম মানে, কিন্তু
+ * হাতে বদলে (S5) admin চাইলে ভাঙতে পারে — তখন শুধু সতর্ক করা হয়,
+ * বাধা দেওয়া হয় না (বিশেষ ছাত্রের ক্ষেত্রে দরকার হতে পারে)।
+ */
+export function countSameClassBenches(result: SeatPlanResult): number {
+  let count = 0;
+  for (const room of result.rooms || []) {
+    for (const bench of room.benches || []) {
+      const seen = new Map<string, number>();
+      for (const seat of bench.seats || []) {
+        const c = seat.classId || '';
+        if (c === '') continue;
+        seen.set(c, (seen.get(c) ?? 0) + 1);
+      }
+      if (Array.from(seen.values()).some((n) => n >= 2)) count += 1;
+    }
+  }
+  return count;
+}

@@ -87,3 +87,41 @@ export interface SeatPlanResult {
   rooms: SeatPlanRoomResult[];
   totals: SeatPlanTotals;
 }
+
+/**
+ * সেভ করা সিট প্ল্যান — Job S5।
+ *
+ * নতুন collection `institutions/inst_madrasah_primary/seatPlans`-এ এক
+ * পরীক্ষায় একটা doc — doc id = examId (পরীক্ষা-ভিত্তিক একটাই প্ল্যান,
+ * plan §০-৬)। রেকর্ড-লেভেল লেখা: একটা doc-ই পুরো প্ল্যান, setDoc
+ * merge দিয়ে — কোনো wholesale overwrite নয়, কোনো delete নয়
+ * (repo rules-এ delete শুধু super_admin-এর — S5-এ delete লাগেও না:
+ * আবার বানানো মানে একই doc-এ নতুন প্ল্যান overwrite)।
+ */
+export interface SeatPlanRecord {
+  /** doc id — examId-ই (এক পরীক্ষায় একটাই প্ল্যান)। */
+  id: string;
+  /** কোন পরীক্ষার প্ল্যান। */
+  examId: string;
+  /** পরীক্ষার নাম (সেভের সময়ের) — তালিকায় চেনাতে। */
+  examName: string;
+  /** রুম কনফিগ (সেভের সময়ের) — আবার খুললে একই রুমে ফেরে। */
+  rooms: ExamRoom[];
+  /** সব assignment — রুম → বেঞ্চ → সিট ক্রমে। */
+  assignments: SeatAssignment[];
+  /** আসন পায়নি — শুধু studentId (নাম/রোল ছাত্রের রেকর্ড থেকে আসে)। */
+  unseatedStudentIds: string[];
+  /** কোন কোন শ্রেণি এই প্ল্যানে আছে (পরীক্ষার classIds থেকে বাছা)। */
+  classIds: string[];
+  /** স্কিমা সংস্করণ — ভবিষ্যতে আকৃতি বদলালে মেলাতে। */
+  version: number;
+  /** প্রথম সেভ (ISO)। */
+  createdAt: string;
+  /** শেষ সেভ/বদল (ISO) — queue-prune আর "কখন সেভ হয়েছে" দেখাতে। */
+  updatedAt: string;
+  /** কে সেভ করেছে (ইমেইল)। */
+  updatedBy: string;
+}
+
+/** সেভের অবস্থা — কখনো মিথ্যা cloud-success নয়: confirm না হলে 'failed'। */
+export type SeatPlanSaveStatus = 'none' | 'saving' | 'confirmed' | 'failed';
