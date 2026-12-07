@@ -34,7 +34,10 @@ export const DEFAULT_PROJECT_ID = 'ldsdmms';
 const CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const IDENTITYTOOLKIT_SCOPE = 'https://www.googleapis.com/auth/identitytoolkit';
+// One shared cached token serves Identity Toolkit (admin endpoints)
+// AND Firestore REST (admission + guardian transport), so it carries both scopes.
+const SERVICE_ACCOUNT_SCOPES =
+  'https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/datastore';
 
 export interface ServiceAccountCredential {
   client_email: string;
@@ -188,7 +191,7 @@ export async function getServiceAccountAccessToken(
     { alg: 'RS256', typ: 'JWT' },
     {
       iss: cred.client_email,
-      scope: IDENTITYTOOLKIT_SCOPE,
+      scope: SERVICE_ACCOUNT_SCOPES,
       aud: TOKEN_URL,
       exp: nowSeconds + 3600,
       iat: nowSeconds,
