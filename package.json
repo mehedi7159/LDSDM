@@ -48,6 +48,7 @@
     "test:duplicate-student-id": "tsx scripts/verify-duplicate-student-id.ts",
     "test:blank-marksheet-play": "tsx scripts/verify-blank-marksheet-play.ts",
     "test:marksheet-all-classes": "tsx scripts/verify-marksheet-all-classes-2026-12-07.ts",
+    "test:marksheet-pdf-round2": "tsx scripts/verify-marksheet-pdf-round2-2026-12-07.ts",
     "test:pass-rate": "tsx scripts/verify-pass-rate.ts",
     "test:notice-button-viewer": "tsx scripts/verify-notice-button-viewer.ts",
     "test:guardian-portal-ids": "tsx scripts/verify-guardian-portal-ids.ts",

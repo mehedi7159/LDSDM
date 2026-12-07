@@ -174,6 +174,12 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
         compress: true
       });
 
+      // Safe printer margins (mm): the old full-bleed 0, 0, 210, 297 put
+      // the form border on the paper edge and printers clipped it.
+      const PDF_MARGIN_MM = 5;
+      const PDF_MAX_W = 210 - PDF_MARGIN_MM * 2; // 200
+      const PDF_MAX_H = 297 - PDF_MARGIN_MM * 2; // 287
+
       for (let idx = 0; idx < pages.length; idx++) {
         const pageEl = pages[idx] as HTMLElement;
         stage.innerHTML = '';
@@ -182,10 +188,17 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
         clone.style.margin = '0';
         clone.style.boxShadow = 'none';
         clone.style.border = 'none';
+        // Preview-only annotations (page number, layout note) must not
+        // reach the PDF — print:hidden hides them from window.print()
+        // but html2canvas renders screen styles, so strip them here.
+        clone.querySelectorAll('.pdf-exclude').forEach(el => el.remove());
         stage.appendChild(clone);
 
         await new Promise(r => setTimeout(r, 120));
 
+        // Measure the real page height: the old fixed 1123px cropped
+        // any page taller than that (compact 2x2 pages run ~1150px).
+        const pageH = clone.offsetHeight;
         const canvas = await html2canvas(stage, {
           scale: 2.2,
           useCORS: true,
@@ -193,14 +206,23 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
           allowTaint: true,
           backgroundColor: '#ffffff',
           width: 794,
-          height: 1123 // 297mm at 96 DPI
+          height: pageH
         });
 
         const imgData = canvas.toDataURL('image/jpeg', 0.96);
         if (idx > 0) {
           pdf.addPage('a4', 'portrait');
         }
-        pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+        // Fit inside the safe margins, keep aspect ratio, top-aligned
+        // so the form starts at the top of the sheet (easy to cut out).
+        let imgW = PDF_MAX_W;
+        let imgH = (canvas.height / canvas.width) * imgW;
+        if (imgH > PDF_MAX_H) {
+          imgH = PDF_MAX_H;
+          imgW = (canvas.width / canvas.height) * imgH;
+        }
+        const imgX = (210 - imgW) / 2;
+        pdf.addImage(imgData, 'JPEG', imgX, PDF_MARGIN_MM, imgW, imgH, undefined, 'FAST');
       }
 
       const examNameStr = currentExam?.name || 'Exam';
@@ -228,8 +250,8 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
     return (
       <div 
         key={`${item.className}-${subject.id}`} 
-        className={`w-[48.5%] flex flex-col justify-between bg-white text-black border-2 border-black rounded-xs shadow-none font-bangla print:border-2 print:border-black ${
-          isCompact ? 'p-1.5 text-[10px] min-h-[490px]' : 'p-2.5 text-xs min-h-[960px]'
+        className={`w-[48.5%] flex flex-col bg-white text-black border-2 border-black rounded-xs shadow-none font-bangla print:border-2 print:border-black ${
+          isCompact ? 'p-1.5 text-[10px]' : 'p-2 text-xs'
         }`}
         style={{ boxSizing: 'border-box' }}
       >
@@ -245,36 +267,23 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
             <div className={`${isCompact ? 'text-[9.5px]' : 'text-[11px]'} font-bold text-gray-900 mt-0.5 leading-normal`}>
               {language === 'bn' ? (currentExam?.nameBn || currentExam?.name) : currentExam?.name} - {formatNumber(schoolProfile.academicYear, language)}
             </div>
-            {/* Badge in its own block row — the old inline-block badge with
-                tight line-height let html2canvas climb it onto the exam
-                line in the PDF. */}
-            <div className="mt-1 flex justify-center">
-              <span className={`inline-block bg-black text-white px-2 py-0.5 font-black ${isCompact ? 'text-[9px]' : 'text-[10px]'} tracking-wider rounded-xs uppercase leading-normal whitespace-nowrap`}>
+            {/* Plain-text label — the old filled black badge rendered as
+                a black blob over the exam line in the real PDF, so the
+                filled background is gone for good (no bg-* here). */}
+            <div className="mt-0.5 flex justify-center">
+              <span className={`inline-block text-black border border-black px-2 py-0.5 font-black ${isCompact ? 'text-[9px]' : 'text-[10px]'} tracking-wider rounded-xs uppercase leading-normal whitespace-nowrap`}>
                 নম্বর ফর্দ
               </span>
             </div>
 
-            {/* Class, Subject, Full Marks Info */}
-            <div className={`grid grid-cols-2 gap-1 ${isCompact ? 'text-[9.5px] mt-1 pt-0.5' : 'text-[11px] mt-1.5 pt-1'} font-bold text-gray-950 border-t border-black text-left`}>
-              <div>
-                <span className="font-semibold text-gray-700">শ্রেণি: </span>
-                <span className="font-black">{language === 'bn' ? (t(`cls_${item.className.replace(' ', '')}` as any) || item.className) : item.className}</span>
-              </div>
-              <div className="text-right">
-                <span className="font-semibold text-gray-700">পূর্ণমান: </span>
-                <span className="font-black">{formatNumber(subject.fullMarks, language)}</span>
-                {subject.hasCQ && <span className="text-[9px] ml-1 text-gray-800">(CQ: {formatNumber(subject.cqMarks || 0, language)})</span>}
-                {subject.hasMCQ && <span className="text-[9px] ml-1 text-gray-800">(MCQ: {formatNumber(subject.mcqMarks || 0, language)})</span>}
-              </div>
-              <div className="col-span-2">
-                <span className="font-semibold text-gray-700">বিষয়: </span>
-                <span className={`font-black ${isCompact ? 'text-[11px]' : 'text-[12px]'}`}>{language === 'bn' ? subNameBn : subNameEn}</span>
-                {subject.group && subject.group !== 'All' && (
-                  <span className="ml-1 text-[9px] bg-gray-200 px-1 py-0.2 rounded font-bold">
-                    ({subject.group})
-                  </span>
-                )}
-              </div>
+            {/* Class + Subject + Full Marks on ONE line (Mehedi, 7 Dec) -
+                saves a row per slip. */}
+            <div className={`flex flex-wrap items-center justify-center gap-x-2 ${isCompact ? 'text-[9.5px] mt-1 pt-0.5' : 'text-[11px] mt-1.5 pt-1'} font-bold text-gray-950 border-t border-black`}>
+              <span><span className="font-semibold text-gray-700">শ্রেণি: </span><span className="font-black">{language === 'bn' ? (t(`cls_${item.className.replace(' ', '')}` as any) || item.className) : item.className}</span></span>
+              <span className="text-gray-400">·</span>
+              <span><span className="font-semibold text-gray-700">বিষয়: </span><span className={`font-black ${isCompact ? 'text-[11px]' : 'text-[12px]'}`}>{language === 'bn' ? subNameBn : subNameEn}</span>{subject.group && subject.group !== 'All' && (<span className="ml-1 text-[9px] bg-gray-200 px-1 py-0.2 rounded font-bold">({subject.group})</span>)}</span>
+              <span className="text-gray-400">·</span>
+              <span><span className="font-semibold text-gray-700">পূর্ণমান: </span><span className="font-black">{formatNumber(subject.fullMarks, language)}</span>{subject.hasCQ && <span className="text-[9px] ml-1 text-gray-800">(CQ: {formatNumber(subject.cqMarks || 0, language)})</span>}{subject.hasMCQ && <span className="text-[9px] ml-1 text-gray-800">(MCQ: {formatNumber(subject.mcqMarks || 0, language)})</span>}</span>
             </div>
           </div>
 
@@ -375,7 +384,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
         </div>
 
         {/* Footer with Signature and Date */}
-        <div className={`mt-2 pt-1.5 border-t border-dashed border-black grid grid-cols-2 gap-2 font-bold text-gray-900 ${isCompact ? 'text-[9px]' : 'text-[10px]'}`}>
+        <div className={`mt-1 pt-1.5 border-t border-dashed border-black grid grid-cols-2 gap-2 font-bold text-gray-900 ${isCompact ? 'text-[9px]' : 'text-[10px]'}`}>
           <div>
             <div className="border-b border-black w-20 mb-0.5"></div>
             <div className="leading-tight">বিষয় শিক্ষকের স্বাক্ষর</div>
@@ -563,7 +572,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
           itemPages.map((pageChunk, pageIndex) => (
             <div
               key={`page-4-${pageIndex}`}
-              className="a4-sheet-page bg-white mx-auto print:shadow-none border border-slate-300 print:border-none p-3 mb-8 print:mb-0"
+              className="a4-sheet-page bg-white mx-auto print:shadow-none border border-slate-300 print:border-none p-2 mb-8 print:mb-0"
               style={{
                 width: '100%',
                 maxWidth: '794px',
@@ -574,18 +583,18 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
               }}
             >
               {/* Page Number indicator for screen view */}
-              <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono mb-1 pb-1 border-b border-slate-100 print:hidden">
+              <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono mb-1 pb-1 border-b border-slate-100 pdf-exclude print:hidden">
                 <span>A4 Page #{pageIndex + 1} of {itemPages.length}</span>
                 <span className="text-emerald-700 font-bold">(৪টি বিষয়ের ২x২ গ্রিড নম্বর ফর্দ)</span>
               </div>
 
-              <div className="flex flex-col justify-between min-h-[1050px] gap-2">
+              <div className="flex flex-col gap-1">
                 {/* Top Row: Left & Right */}
-                <div className="flex justify-between items-stretch gap-2 flex-1">
+                <div className="flex justify-between items-stretch gap-1 flex-1">
                   {pageChunk[0] ? renderSingleSlip(pageChunk[0], true) : <div className="w-[48.5%]" />}
                   
                   {/* Vertical Cutting Line Top */}
-                  <div className="flex flex-col items-center justify-between py-2 text-gray-400 select-none w-3">
+                  <div className="flex flex-col items-center justify-between py-1 text-gray-400 select-none w-3">
                     <Scissors size={12} className="transform rotate-90 text-gray-500" />
                     <div className="w-0.5 flex-1 border-r border-dashed border-gray-400 my-1"></div>
                     <Scissors size={12} className="transform rotate-90 text-gray-500" />
@@ -595,7 +604,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
                 </div>
 
                 {/* Horizontal Center Cutting Line */}
-                <div className="flex items-center justify-between px-4 py-1 text-gray-400 select-none my-0.5">
+                <div className="flex items-center justify-between px-2 py-0.5 text-gray-400 select-none">
                   <Scissors size={12} className="text-gray-500" />
                   <div className="flex-1 border-b border-dashed border-gray-400 mx-2"></div>
                   <span className="text-[9px] font-mono tracking-widest uppercase px-2 whitespace-nowrap text-gray-500 font-semibold">
@@ -606,11 +615,11 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
                 </div>
 
                 {/* Bottom Row: Left & Right */}
-                <div className="flex justify-between items-stretch gap-2 flex-1">
+                <div className="flex justify-between items-stretch gap-1 flex-1">
                   {pageChunk[2] ? renderSingleSlip(pageChunk[2], true) : <div className="w-[48.5%]" />}
                   
                   {/* Vertical Cutting Line Bottom */}
-                  <div className="flex flex-col items-center justify-between py-2 text-gray-400 select-none w-3">
+                  <div className="flex flex-col items-center justify-between py-1 text-gray-400 select-none w-3">
                     <Scissors size={12} className="transform rotate-90 text-gray-500" />
                     <div className="w-0.5 flex-1 border-r border-dashed border-gray-400 my-1"></div>
                     <Scissors size={12} className="transform rotate-90 text-gray-500" />
@@ -626,7 +635,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
           itemPages.map((pair, pageIndex) => (
             <div
               key={`page-2-${pageIndex}`}
-              className="a4-sheet-page bg-white mx-auto print:shadow-none border border-slate-300 print:border-none p-4 mb-8 print:mb-0"
+              className="a4-sheet-page bg-white mx-auto print:shadow-none border border-slate-300 print:border-none p-2 mb-8 print:mb-0"
               style={{
                 width: '100%',
                 maxWidth: '794px', // Standard A4 width preview
@@ -637,18 +646,18 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
               }}
             >
               {/* Page Number indicator for screen view */}
-              <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono mb-2 pb-1 border-b border-slate-100 print:hidden">
+              <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono mb-2 pb-1 border-b border-slate-100 pdf-exclude print:hidden">
                 <span>A4 Page #{pageIndex + 1} of {itemPages.length}</span>
                 <span>(ডান-বাম ২টি বিষয়ের নম্বর ফর্দ)</span>
               </div>
 
               {/* 2 Slips Side-by-Side with Center Cutting Line */}
-              <div className="flex justify-between items-stretch gap-2 relative min-h-[1050px]">
+              <div className="flex justify-between items-stretch gap-1 relative">
                 {/* Left Subject Slip */}
                 {renderSingleSlip(pair[0], false)}
 
                 {/* Vertical Cutting Line with Scissor Indicator */}
-                <div className="flex flex-col items-center justify-between py-4 text-gray-400 select-none w-4">
+                <div className="flex flex-col items-center justify-between py-2 text-gray-400 select-none w-3">
                   <Scissors size={14} className="transform rotate-90 text-gray-500" />
                   <div className="w-0.5 flex-1 border-r border-dashed border-gray-400 my-2"></div>
                   <span className="text-[9px] font-mono tracking-widest uppercase transform -rotate-90 py-2 whitespace-nowrap text-gray-500 font-semibold">
