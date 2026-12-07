@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { SeatPlanMasterPrint } from './SeatPlanMasterPrint';
+import { SeatPlanBenchCards } from './SeatPlanBenchCards';
 import { useApp } from '../../context/AppContext';
 import { filterStudents, toAsciiDigits } from '../../services/studentService';
 import { formatNumber, getStudentRoll } from '../../services/utils';
@@ -107,7 +108,7 @@ export function buildSeatPlanInputs(
 }
 
 export const SeatPlanManager: React.FC = () => {
-  const { exams = [], classes = [], students = [], schoolProfile, language } = useApp();
+  const { exams = [], classes = [], students = [], sections = [], schoolProfile, language } = useApp();
   const isBn = language === 'bn';
 
   const openExams = useMemo(
@@ -121,6 +122,10 @@ export const SeatPlanManager: React.FC = () => {
   const [preview, setPreview] = useState<SeatPlanResult | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  // প্রিন্টের লক্ষ্য — মাস্টার কপি নাকি বেঞ্চ কার্ড (Job S4)।
+  // দুটো বোতামই window.print() ডাকে, কিন্তু ছাপার আগে লক্ষ্য বদলে
+  // অন্যটাকে print:hidden করা হয় — নইলে দুটোই একসাথে ছাপা হতো।
+  const [printTarget, setPrintTarget] = useState<'master' | 'bench'>('master');
 
   const effectiveExamId = examId || defaultExam?.id || '';
   const selectedExam = openExams.find((e) => e.id === effectiveExamId);
@@ -169,6 +174,12 @@ export const SeatPlanManager: React.FC = () => {
     (classes || []).forEach((c) => map.set(c.id, isBn ? c.nameBn || c.name : c.name));
     return map;
   }, [classes, isBn]);
+
+  const sectionLabelById = useMemo(() => {
+    const map = new Map<string, string>();
+    (sections || []).forEach((sec) => map.set(sec.id, isBn ? sec.displayName || sec.name : sec.name));
+    return map;
+  }, [sections, isBn]);
 
   const clearPreview = () => {
     setPreview(null);
@@ -628,7 +639,7 @@ export const SeatPlanManager: React.FC = () => {
         </div>
       )}
 
-      {/* মাস্টার কপি — প্রিন্ট প্রিভিউ (Job S3, plan §২.৩)। প্রিন্টে শুধু এটাই ছাপা হবে। */}
+      {/* মাস্টার কপি — প্রিন্ট প্রিভিউ (Job S3, plan §২.৩)। প্রিন্টের লক্ষ্য 'master' হলে শুধু এটাই ছাপা হবে (printTarget, Job S4)। */}
       {preview && selectedExam && (
         <div className="space-y-4">
           <div className="print:hidden bg-white p-4 rounded-3xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
@@ -644,24 +655,70 @@ export const SeatPlanManager: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                setPrintTarget('master');
+                setTimeout(() => window.print(), 100);
+              }}
               className="px-4 py-2.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition-all flex items-center gap-2 cursor-pointer"
             >
               <Printer size={15} />
               <span>{isBn ? 'মাস্টার কপি প্রিন্ট' : 'Print Master Copy'}</span>
             </button>
           </div>
-          <SeatPlanMasterPrint
-            exam={selectedExam}
-            preview={preview}
-            rooms={rooms}
-            studentById={studentById}
-            classLabelById={classLabelById}
-            displayName={displayName}
-            isBn={isBn}
-            schoolName={isBn ? schoolProfile.nameBn || schoolProfile.name : schoolProfile.name}
-            schoolAddress={isBn ? schoolProfile.addressBn || schoolProfile.address : schoolProfile.address}
-          />
+          <div className={printTarget === 'bench' ? 'print:hidden' : ''}>
+            <SeatPlanMasterPrint
+              exam={selectedExam}
+              preview={preview}
+              rooms={rooms}
+              studentById={studentById}
+              classLabelById={classLabelById}
+              displayName={displayName}
+              isBn={isBn}
+              schoolName={isBn ? schoolProfile.nameBn || schoolProfile.name : schoolProfile.name}
+              schoolAddress={isBn ? schoolProfile.addressBn || schoolProfile.address : schoolProfile.address}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* বেঞ্চ কার্ড — প্রিন্ট (Job S4, plan §২.৪)। প্রিন্টের লক্ষ্য 'bench' হলে শুধু এটাই ছাপা হবে। */}
+      {preview && selectedExam && preview.totals.seated > 0 && (
+        <div className="space-y-4">
+          <div className="print:hidden bg-white p-4 rounded-3xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                {isBn ? 'বেঞ্চ কার্ড — প্রিন্ট প্রিভিউ' : 'Bench Cards — Print Preview'}
+              </h3>
+              <p className="text-xs text-slate-500 font-medium">
+                {isBn
+                  ? `প্রিন্ট করলে শুধু বেঞ্চ কার্ডই ছাপা হবে — ${fmt(preview.totals.seated)}টি কার্ড, এক পাতায় ৮টি। সেটআপ, প্রিভিউ ও মাস্টার কপি ছাপায় আসবে না।`
+                  : `Printing prints only the bench cards — ${fmt(preview.totals.seated)} cards, 8 per page. Setup, preview and master copy are excluded.`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPrintTarget('bench');
+                setTimeout(() => window.print(), 100);
+              }}
+              className="px-4 py-2.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <Printer size={15} />
+              <span>{isBn ? 'বেঞ্চ কার্ড প্রিন্ট' : 'Print Bench Cards'}</span>
+            </button>
+          </div>
+          <div className={printTarget === 'master' ? 'print:hidden' : ''}>
+            <SeatPlanBenchCards
+              exam={selectedExam}
+              preview={preview}
+              studentById={studentById}
+              classLabelById={classLabelById}
+              sectionLabelById={sectionLabelById}
+              displayName={displayName}
+              isBn={isBn}
+              schoolName={isBn ? schoolProfile.nameBn || schoolProfile.name : schoolProfile.name}
+            />
+          </div>
         </div>
       )}
     </div>
