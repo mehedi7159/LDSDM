@@ -3,6 +3,7 @@ import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useApp } from '../../context/AppContext';
 import { 
   Award, 
+  Armchair,
   Layers, 
   PenTool, 
   FileSpreadsheet, 
@@ -42,6 +43,7 @@ import { MarksEntry } from '../MarksEntry';
 const BlankMarksheetView = lazyWithRetry(() => import('../BlankMarksheetView').then(m => ({ default: m.BlankMarksheetView })));
 const ResultGenerator = lazyWithRetry(() => import('../ResultView').then(m => ({ default: m.ResultGenerator })));
 const ClassResultView = lazyWithRetry(() => import('../ClassResultView').then(m => ({ default: m.ClassResultView })));
+const SeatPlanManager = lazyWithRetry(() => import('./SeatPlanManager').then(m => ({ default: m.SeatPlanManager })));
 import { WebResultView } from '../WebResultView';
 import { ResultSmsNotificationModal } from '../ResultSmsNotificationModal';
 import { Button } from '../ui/Button';
@@ -50,6 +52,7 @@ import { SkeletonTable } from '../ui/ShimmerSkeleton';
 
 export type ExamSubTab = 
   | 'setup' 
+  | 'seat_plan'
   | 'marks' 
   | 'blank_sheet' 
   | 'cards' 
@@ -144,6 +147,12 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
       labelBn: 'সেটআপ', 
       labelEn: 'Setup', 
       icon: Layers 
+    },
+    { 
+      id: 'seat_plan' as ExamSubTab, 
+      labelBn: 'সিট প্ল্যান', 
+      labelEn: 'Seat Plan', 
+      icon: Armchair 
     },
     { 
       id: 'marks' as ExamSubTab, 
@@ -374,14 +383,23 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
           </div>
         )}
 
-        {/* 2. Marks Entry & Evaluation */}
+        {/* 2. Seat Plan (auto-assign) */}
+        {activeTab === 'seat_plan' && (
+          <div className="space-y-4">
+            <Suspense fallback={<SkeletonTable rows={6} />}>
+              <SeatPlanManager />
+            </Suspense>
+          </div>
+        )}
+
+        {/* 3. Marks Entry & Evaluation */}
         {activeTab === 'marks' && (
           <div className="space-y-4">
             <MarksEntry onNavigate={(tab) => onNavigateTab ? onNavigateTab(tab) : undefined} />
           </div>
         )}
 
-        {/* 3. Blank Marksheets for Teachers */}
+        {/* 4. Blank Marksheets for Teachers */}
         {activeTab === 'blank_sheet' && (
           <div className="space-y-4">
             <Suspense fallback={<SkeletonTable rows={6} />}>
@@ -390,7 +408,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
           </div>
         )}
 
-        {/* 4. Individual Marksheets / Grade Cards */}
+        {/* 5. Individual Marksheets / Grade Cards */}
         {activeTab === 'cards' && (
           <div className="space-y-4">
             <Suspense fallback={<SkeletonTable rows={6} />}>
@@ -399,7 +417,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
           </div>
         )}
 
-        {/* 5. Class Merit Tabulation Sheet */}
+        {/* 6. Class Merit Tabulation Sheet */}
         {activeTab === 'tabulation' && (
           <div className="space-y-4">
             {/* Tabulation Top Control Bar */}
@@ -457,14 +475,14 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
           </div>
         )}
 
-        {/* 6. Online Result Search & Public QR Verification */}
+        {/* 7. Online Result Search & Public QR Verification */}
         {activeTab === 'web_results' && (
           <div className="space-y-4">
             <WebResultView />
           </div>
         )}
 
-        {/* 7. Result SMS Broadcast Hub */}
+        {/* 8. Result SMS Broadcast Hub */}
         {activeTab === 'sms' && (
           <div className="space-y-5">
             {/* SMS Hub Control Bar */}
@@ -656,7 +674,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
           </div>
         )}
 
-        {/* 8. Exam Performance Analytics */}
+        {/* 9. Exam Performance Analytics */}
         {activeTab === 'analytics' && (
           <div className="space-y-5">
             {/* Analytics Filter Strip */}
@@ -815,3 +833,4 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
     </div>
   );
 };
+
