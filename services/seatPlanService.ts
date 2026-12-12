@@ -39,6 +39,26 @@ import type {
 /** প্রতি বেঞ্চে আসন — না বলা থাকলে এই ডিফল্ট (plan §৪-৪: ২ জন)। */
 export const DEFAULT_SEATS_PER_BENCH = 2;
 
+/**
+ * সিট প্ল্যানে বাছা যাবে এমন শ্রেণি + ডিফল্ট টিক (12 Dec 2026)।
+ * সব শ্রেণিই বাছা যায় — পরীক্ষায় শ্রেণি বসানো না থাকলেও পেজ খালি
+ * থাকে না। ডিফল্ট টিক: পরীক্ষার শ্রেণি থাকলে সেগুলোই (classIds-এ
+ * id বা নাম — দুটোই মেলে), না থাকলে সব শ্রেণি, যাতে সব active
+ * ছাত্র বসে। পরীক্ষার ডেটা বদলায় না — এটা শুধু পেজের বাছাই।
+ */
+export function seatPlanClassSelection<T extends { id: string; name: string; order?: number }>(
+  examClassIds: string[] | undefined,
+  classes: T[],
+): { available: T[]; defaultChecked: Set<string> } {
+  const available = [...(classes || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const wanted = new Set(examClassIds || []);
+  const examClasses = available.filter((c) => wanted.has(c.id) || wanted.has(c.name));
+  const defaultChecked = new Set(
+    (examClasses.length > 0 ? examClasses : available).map((c) => c.id),
+  );
+  return { available, defaultChecked };
+}
+
 /** বাংলা অঙ্ক → ASCII অঙ্ক (services/studentService.ts-এর helper-এর অনুলিপি)। */
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 

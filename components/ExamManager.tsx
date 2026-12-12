@@ -409,6 +409,60 @@ export const ExamManager = () => {
     confirmAssignmentsInBackground(res.examSubjectAssignments, res.assignment.id);
   };
 
+  // সব বিষয় একসাথে যোগ (12 Dec 2026, সাগরের নির্দেশ): শ্রেণিভিত্তিক
+  // "সবগুলো" আর সব শ্রেণির "সব বিষয়" — আগে একটা একটা করে চাপতে হতো।
+  // শুধু যোগ হয়: যেগুলো আগেই আছে সেগুলো বাদ (skip), কিছু মুছে না।
+  // Cloud confirm একবারই, পুরো জমা তালিকা দিয়ে।
+  const handleAddAllSubjectSchedules = (onlyClass?: typeof classes[number]) => {
+    if (!schedulingExam) return;
+    setAssignmentSaveError(null);
+    const added: ExamSubjectAssignment[] = [];
+    let firstError = '';
+    for (const cls of classes) {
+      if (onlyClass && cls.id !== onlyClass.id) continue;
+      const targetClassId = cls.id || cls.name;
+      const classSubjects = subjects.filter(
+        (sub) => sub.classLevel === cls.name && sub.status !== 'INACTIVE',
+      );
+      for (const sub of classSubjects) {
+        const already = examSubjectAssignments.some(
+          (es) => es.examId === schedulingExam.id &&
+            es.subjectId === sub.id &&
+            (es.classId === targetClassId || es.classId === cls.name) &&
+            es.status === 'ACTIVE',
+        );
+        if (already) continue;
+        const res = scheduleExamSubject({
+          examId: schedulingExam.id,
+          academicYearId: selectedYearId,
+          classId: targetClassId,
+          subjectId: sub.id,
+          fullMarks: sub.fullMarks,
+          passMarks: sub.passMarks,
+          cqFullMarks: sub.cqMarks,
+          cqPassMarks: sub.cqPassMarks,
+          mcqFullMarks: sub.mcqMarks,
+          mcqPassMarks: sub.mcqPassMarks,
+          practicalFullMarks: sub.practicalMarks,
+          practicalPassMarks: sub.practicalPassMarks,
+          status: 'ACTIVE'
+        });
+        if (res.error || !res.assignment) {
+          if (!firstError) firstError = res.error || ASSIGNMENTS_CLOUD_FAILURE_MESSAGE;
+        } else {
+          added.push(res.assignment);
+        }
+      }
+    }
+    if (added.length > 0) {
+      confirmAssignmentsInBackground(
+        [...examSubjectAssignments, ...added],
+        added[added.length - 1].id,
+      );
+    }
+    if (firstError) setAssignmentSaveError(firstError);
+  };
+
   const startEditExam = (exam: Exam) => {
     setEditingExamId(exam.id);
     setFormData({
@@ -878,6 +932,17 @@ export const ExamManager = () => {
               </div>
             )}
 
+            <div>
+              <button
+                type="button"
+                onClick={() => handleAddAllSubjectSchedules()}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition-all flex items-center gap-2 cursor-pointer"
+              >
+                <CheckCheck size={15} />
+                <span>{language === 'bn' ? 'সব শ্রেণির সব বিষয় যোগ করুন' : 'Add all subjects of all classes'}</span>
+              </button>
+            </div>
+
             <div className="space-y-4">
               {classes.map(cls => {
                 const classSubjects = subjects.filter(s => s.classLevel === cls.name && s.status !== 'INACTIVE');
@@ -885,9 +950,18 @@ export const ExamManager = () => {
 
                 return (
                   <div key={cls.id} className="border border-gray-200 dark:border-slate-700 rounded-xl p-4 bg-gray-50/50 space-y-3">
-                    <h4 className="font-bold text-gray-800 dark:text-slate-100 text-sm flex items-center justify-between">
+                    <h4 className="font-bold text-gray-800 dark:text-slate-100 text-sm flex flex-wrap items-center justify-between gap-2">
                       <span>{cls.displayName || cls.nameBn || cls.name}</span>
-                      <span className="text-xs text-gray-400 dark:text-slate-500">মোট বিষয়: {classSubjects.length} টি</span>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-gray-400 dark:text-slate-500">মোট বিষয়: {classSubjects.length} টি</span>
+                        <button
+                          type="button"
+                          onClick={() => handleAddAllSubjectSchedules(cls)}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 transition-all cursor-pointer"
+                        >
+                          {language === 'bn' ? 'এই শ্রেণির সবগুলো যোগ করুন' : 'Add all of this class'}
+                        </button>
+                      </span>
                     </h4>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
