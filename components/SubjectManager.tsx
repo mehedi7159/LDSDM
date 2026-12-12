@@ -377,6 +377,37 @@ export const SubjectManager: React.FC<SubjectManagerProps> = ({ initialTab = 'di
     confirmSubjectsInBackground(saved.subjects, saved.subject.id);
   };
 
+  // সব বিষয় একসাথে যোগ (12 Dec 2026, সাগরের নির্দেশ): এই শ্রেণির
+  // সব বিষয়, বা সব শ্রেণির সব বিষয় — এক চাপে। শুধু যোগ হয়: যেগুলো
+  // আগেই পরীক্ষায় আছে সেগুলো বাদ (skip), কিছু মুছে না। Cloud confirm
+  // একবারই, পুরো জমা তালিকা দিয়ে।
+  const handleAddAllSubjectsToExam = (scope: 'class' | 'all') => {
+    if (!selectedExamId) return;
+    const targets = subjects.filter(
+      (sub) => sub.status !== 'INACTIVE' &&
+        (scope === 'all' || sub.classLevel === selectedClass) &&
+        !(sub.examIds || []).includes(selectedExamId),
+    );
+    let nextSubjects = subjects;
+    let lastSavedId = '';
+    let firstError = '';
+    for (const sub of targets) {
+      const saved = updateSubject({
+        ...sub,
+        examIds: [...(sub.examIds || []), selectedExamId],
+      });
+      if (saved.error || !saved.subject) {
+        if (!firstError) firstError = saved.error || SUBJECTS_CLOUD_FAILURE_MESSAGE;
+      } else {
+        const savedSubject = saved.subject;
+        nextSubjects = nextSubjects.map((x) => (x.id === savedSubject.id ? savedSubject : x));
+        lastSavedId = savedSubject.id;
+      }
+    }
+    if (lastSavedId) confirmSubjectsInBackground(nextSubjects, lastSavedId);
+    setSubjectFormError(firstError || null);
+  };
+
   // Find class sections
   const currentClassObj = classes.find(c => c.name === selectedClass || c.id === selectedClass);
   const classSections = currentClassObj ? sections.filter(s => s.classId === currentClassObj.id || s.classId === currentClassObj.name) : [];
@@ -1200,6 +1231,23 @@ export const SubjectManager: React.FC<SubjectManagerProps> = ({ initialTab = 'di
                 </select>
               </div>
             </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handleAddAllSubjectsToExam('class')}
+              className="px-4 py-2.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition-all cursor-pointer"
+            >
+              {language === 'bn' ? 'এই শ্রেণির সব বিষয় যোগ করুন' : 'Add all subjects of this class'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAddAllSubjectsToExam('all')}
+              className="px-4 py-2.5 rounded-xl text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 transition-all cursor-pointer"
+            >
+              {language === 'bn' ? 'সব শ্রেণির সব বিষয় যোগ করুন' : 'Add all subjects of all classes'}
+            </button>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">

@@ -24,6 +24,7 @@ import {
   moveSeatAssignment,
   removeStudentFromSeat,
   seatPlanCapacity,
+  seatPlanClassSelection,
   seatUnseatedStudent,
   swapSeatAssignments,
 } from '../../services/seatPlanService';
@@ -185,13 +186,19 @@ export const SeatPlanManager: React.FC = () => {
     () => getExamClasses(selectedExam, classes),
     [selectedExam, classes],
   );
-  const examClassKey = examClasses.map((c) => c.id).join(',');
+  // সব শ্রেণিই বাছা যায়; পরীক্ষায় শ্রেণি না থাকলে সব টিক থাকে
+  // (12 Dec 2026 — আগে বাছার অপশনই আসত না, 0 শ্রেণি · 0 ছাত্র)।
+  const { available: availableClasses, defaultChecked } = useMemo(
+    () => seatPlanClassSelection(selectedExam?.classIds, classes),
+    [selectedExam, classes],
+  );
+  const examClassKey = `${availableClasses.map((c) => c.id).join(',')}|${[...defaultChecked].join(',')}`;
 
   // পরীক্ষা বদলালে শ্রেণি সব টিক দেওয়া হয়। শুধু পরীক্ষার id বদলালে
   // পুরনো প্রিভিউ/সেভ-অবস্থা মুছে যায় — শ্রেণি-তালিকা দেরিতে এলে
   // (examClassKey বদলে) চলমান বদল মুছে যাবে না (S5)।
   useEffect(() => {
-    setCheckedClassIds(new Set(examClasses.map((c) => c.id)));
+    setCheckedClassIds(new Set(defaultChecked));
     if (selectedExam?.id === loadedExamIdRef.current) return;
     loadedExamIdRef.current = selectedExam?.id || '';
     setPreview(null);
@@ -210,7 +217,7 @@ export const SeatPlanManager: React.FC = () => {
   const classCounts = useMemo(() => {
     const all = getExamStudents({
       exam: selectedExam,
-      checkedClassIds: new Set(examClasses.map((c) => c.id)),
+      checkedClassIds: new Set(availableClasses.map((c) => c.id)),
       students,
       classes,
     });
@@ -220,7 +227,7 @@ export const SeatPlanManager: React.FC = () => {
       map.set(key, (map.get(key) ?? 0) + 1);
     });
     return map;
-  }, [selectedExam, examClasses, students, classes]);
+  }, [selectedExam, availableClasses, students, classes]);
 
   const examStudents = useMemo(
     () => getExamStudents({ exam: selectedExam, checkedClassIds, students, classes }),
@@ -228,7 +235,7 @@ export const SeatPlanManager: React.FC = () => {
   );
 
   const totalSeats = useMemo(() => seatPlanCapacity(rooms), [rooms]);
-  const classOrder = useMemo(() => examClasses.map((c) => c.id), [examClasses]);
+  const classOrder = useMemo(() => availableClasses.map((c) => c.id), [availableClasses]);
   const studentById = useMemo(
     () => new Map(examStudents.map((s) => [s.id, s])),
     [examStudents],
@@ -278,10 +285,10 @@ export const SeatPlanManager: React.FC = () => {
   const applyRecordToView = (record: SeatPlanRecord, fromCache: boolean) => {
     if (!selectedExam) return;
     const wanted: Set<string> = new Set(
-      (record.classIds || []).filter((id) => examClasses.some((c) => c.id === id)),
+      (record.classIds || []).filter((id) => availableClasses.some((c) => c.id === id)),
     );
     const classIdsForLoad: Set<string> =
-      wanted.size > 0 ? wanted : new Set(examClasses.map((c) => c.id));
+      wanted.size > 0 ? wanted : new Set(defaultChecked);
     const inputs = buildSeatPlanInputs(
       getExamStudents({
         exam: selectedExam,
@@ -313,7 +320,7 @@ export const SeatPlanManager: React.FC = () => {
   // নইলে অসম্পূর্ণ ছাত্র-তালিকায় সেভের assignment বাদ পড়ে যেত।
   useEffect(() => {
     const exam = selectedExam;
-    if (!exam || examClasses.length === 0) return;
+    if (!exam || availableClasses.length === 0) return;
     let cancelled = false;
 
     // ১. Cache + queue (sync — সাথে সাথে), শুধু প্রিভিউ না থাকলে।
@@ -691,20 +698,38 @@ export const SeatPlanManager: React.FC = () => {
           {selectedExam && (
             <p className="text-[11px] text-slate-500 font-semibold mt-1.5">
               {isBn
-                ? `${examClasses.length} টি শ্রেণি · ${fmt(examStudents.length)} জন ছাত্র`
-                : `${examClasses.length} classes · ${fmt(examStudents.length)} students`}
+                ? `${checkedClassIds.size} টি শ্রেণি · ${fmt(examStudents.length)} জন ছাত্র`
+                : `${checkedClassIds.size} classes · ${fmt(examStudents.length)} students`}
             </p>
           )}
         </div>
 
         {/* শ্রেণি চেকলিস্ট */}
-        {selectedExam && examClasses.length > 0 && (
+        {selectedExam && availableClasses.length > 0 && (
           <div>
-            <div className="text-[11px] font-bold text-slate-500 mb-1.5">
-              {isBn ? 'শ্রেণি (টিক উঠালে ওই শ্রেণি বাদ যাবে):' : 'Classes (untick to exclude):'}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <div className="text-[11px] font-bold text-slate-500">
+                {isBn ? 'শ্রেণি বাছুন (টিক উঠালে ওই শ্রেণি বাদ যাবে):' : 'Select classes (untick to exclude):'}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => { setCheckedClassIds(new Set(availableClasses.map((c) => c.id))); clearPreview(); }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 transition-all cursor-pointer"
+                >
+                  {isBn ? 'সব শ্রেণি টিক দিন' : 'Tick all classes'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setCheckedClassIds(new Set()); clearPreview(); }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition-all cursor-pointer"
+                >
+                  {isBn ? 'সব টিক উঠান' : 'Untick all'}
+                </button>
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {examClasses.map((c) => {
+              {availableClasses.map((c) => {
                 const checked = checkedClassIds.has(c.id);
                 const count = classCounts.get(c.id) ?? 0;
                 return (
@@ -735,11 +760,11 @@ export const SeatPlanManager: React.FC = () => {
             </div>
           </div>
         )}
-        {selectedExam && examClasses.length === 0 && (
-          <div className="p-3 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold">
+        {selectedExam && examClasses.length === 0 && availableClasses.length > 0 && (
+          <div className="p-3 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 text-xs font-bold">
             {isBn
-              ? 'এই পরীক্ষায় কোনো শ্রেণি দেওয়া নেই।'
-              : 'No classes assigned to this exam.'}
+              ? 'এই পরীক্ষায় শ্রেণি বসানো নেই — তাই সব শ্রেণি টিক দেওয়া আছে, সব active ছাত্র বসবে। দরকার হলে টিক উঠিয়ে দিন।'
+              : 'No classes assigned to this exam — all classes are ticked, so all active students will be seated. Untick any you do not need.'}
           </div>
         )}
 
