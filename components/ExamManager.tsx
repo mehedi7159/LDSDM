@@ -26,6 +26,7 @@ import { SectionCard } from './ui/SectionCard';
 import { EmptyState } from './ui/EmptyState';
 import { useTheme } from '../context/ThemeContext';
 import { validateExamFinalization } from '../services/examValidation';
+import { examSubjectComponentMarks } from '../services/examService';
 import { amountFor, isFeeTypeEnabled } from '../services/feeTypes';
 
 export const ExamManager = () => {
@@ -394,12 +395,7 @@ export const ExamManager = () => {
       subjectId: sub.id,
       fullMarks: sub.fullMarks,
       passMarks: sub.passMarks,
-      cqFullMarks: sub.cqMarks,
-      cqPassMarks: sub.cqPassMarks,
-      mcqFullMarks: sub.mcqMarks,
-      mcqPassMarks: sub.mcqPassMarks,
-      practicalFullMarks: sub.practicalMarks,
-      practicalPassMarks: sub.practicalPassMarks,
+      ...examSubjectComponentMarks(sub),
       status: 'ACTIVE'
     });
     if (res.error || !res.assignment) {
@@ -439,16 +435,15 @@ export const ExamManager = () => {
           subjectId: sub.id,
           fullMarks: sub.fullMarks,
           passMarks: sub.passMarks,
-          cqFullMarks: sub.cqMarks,
-          cqPassMarks: sub.cqPassMarks,
-          mcqFullMarks: sub.mcqMarks,
-          mcqPassMarks: sub.mcqPassMarks,
-          practicalFullMarks: sub.practicalMarks,
-          practicalPassMarks: sub.practicalPassMarks,
+          ...examSubjectComponentMarks(sub),
           status: 'ACTIVE'
         });
         if (res.error || !res.assignment) {
-          if (!firstError) firstError = res.error || ASSIGNMENTS_CLOUD_FAILURE_MESSAGE;
+          if (!firstError) {
+            const classLabel = cls.displayName || cls.nameBn || cls.name;
+            const subjectLabel = sub.nameBn || sub.name;
+            firstError = `${classLabel} — ${subjectLabel} যোগ হয়নি: ${res.error || ASSIGNMENTS_CLOUD_FAILURE_MESSAGE}`;
+          }
         } else {
           added.push(res.assignment);
         }
