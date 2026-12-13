@@ -78,34 +78,103 @@ function firestoreDocPath(projectId: string): string {
   return `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/institutions/${PRIMARY_INSTITUTION_ID}/admissionApplications`;
 }
 
-// Lists EVERY application doc. Follows nextPageToken until the list
-// is complete — a single pageSize=500 fetch silently truncated the
-// list past 500 docs, and the dedupe / 5-per-day / numbering decisions
-// below are all computed from this list (review Important 2).
-async function listAdmissionApplications(
+// ---------------------------------------------------------------------------
+// Targeted structured query (read reduction, 13 Dec 2026)
+//
+// Spark quota is 50k reads/day; listing a whole collection per public
+// request burned it by morning. runQuery with a field filter reads
+// only matching docs. Shared with server/guardianTransportApi.ts.
+// Single-field filters need no composite index (Firestore maintains
+// single-field indexes automatically); AND of range filters on the
+// SAME field is also index-free.
+// ---------------------------------------------------------------------------
+
+export interface FirestoreFieldFilter {
+  field: string;
+  op: 'EQUAL' | 'IN' | 'GREATER_THAN_OR_EQUAL' | 'LESS_THAN';
+  values: string[];
+}
+
+export async function queryCollectionDocs(
   projectId: string,
-  accessToken: string
+  accessToken: string,
+  collection: string,
+  filters: FirestoreFieldFilter[],
+  limit?: number
 ): Promise<Record<string, any>[]> {
-  const all: Record<string, any>[] = [];
-  let pageToken: string | undefined;
-  do {
-    const url = `${firestoreDocPath(projectId)}?pageSize=500${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!res.ok) {
-      throw new Error(`Firestore list failed: ${res.status}`);
-    }
-    const data: any = await res.json();
-    for (const d of data.documents || []) {
-      const rec = fromFirestoreFields(d.fields || {});
-      const name = String(d.name || '');
-      const docId = name.split('/').pop() || '';
-      all.push({ ...rec, id: (rec as any).id || docId });
-    }
-    pageToken = data.nextPageToken as string | undefined;
-  } while (pageToken);
-  return all;
+  const fieldFilter = (f: FirestoreFieldFilter) => ({
+    fieldFilter: {
+      field: { fieldPath: f.field },
+      op: f.op,
+      value: f.op === 'IN'
+        ? { arrayValue: { values: f.values.map((v) => ({ stringValue: v })) } }
+        : { stringValue: f.values[0] },
+    },
+  });
+  const structuredQuery: Record<string, any> = {
+    from: [{ collectionId: collection }],
+  };
+  if (filters.length === 1) structuredQuery.where = fieldFilter(filters[0]);
+  else if (filters.length > 1) {
+    structuredQuery.where = { compositeFilter: { op: 'AND', filters: filters.map(fieldFilter) } };
+  }
+  if (limit) structuredQuery.limit = limit;
+  const parent = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/institutions/${PRIMARY_INSTITUTION_ID}`;
+  const res = await fetch(`${parent}:runQuery`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ structuredQuery }),
+  });
+  if (!res.ok) {
+    throw new Error(`Firestore query failed (${collection}): ${res.status}`);
+  }
+  const data: any = await res.json();
+  const rows: Record<string, any>[] = [];
+  for (const entry of Array.isArray(data) ? data : []) {
+    const d = entry?.document;
+    if (!d) continue;
+    const rec = fromFirestoreFields(d.fields || {});
+    const docId = String(d.name || '').split('/').pop() || '';
+    rows.push({ ...rec, id: (rec as any).id || docId });
+  }
+  return rows;
+}
+
+/**
+ * Only the applications the decision can touch: same guardian phone
+ * (dedupe + 5-per-day) in every stored shape, plus this year's
+ * application numbers (numbering). Office rows may store the phone
+ * as +880…/880… or under `phone`, so query all shapes — still a
+ * handful of reads instead of the whole collection.
+ */
+async function relevantAdmissionApplications(
+  projectId: string,
+  accessToken: string,
+  phone: string,
+  year: number
+): Promise<Record<string, any>[]> {
+  const local = phone.startsWith('0') ? phone.slice(1) : phone;
+  const variants = [...new Set([phone, `+880${local}`, `880${local}`, local])];
+  const [byGuardianPhone, byPhone, byYear] = await Promise.all([
+    queryCollectionDocs(projectId, accessToken, 'admissionApplications', [
+      { field: 'guardianPhone', op: 'IN', values: variants },
+    ]),
+    queryCollectionDocs(projectId, accessToken, 'admissionApplications', [
+      { field: 'phone', op: 'IN', values: variants },
+    ]),
+    queryCollectionDocs(projectId, accessToken, 'admissionApplications', [
+      { field: 'applicationNo', op: 'GREATER_THAN_OR_EQUAL', values: [`ADM-${year}-`] },
+      { field: 'applicationNo', op: 'LESS_THAN', values: [`ADM-${year + 1}-`] },
+    ]),
+  ]);
+  const byId = new Map<string, Record<string, any>>();
+  for (const r of [...byGuardianPhone, ...byPhone, ...byYear]) byId.set(String(r.id), r);
+  // decideAdmissionApply reads guardianPhone; office rows may carry it
+  // under `phone` only — normalize the shape it sees.
+  return [...byId.values()].map((r) => ({ ...r, guardianPhone: r.guardianPhone || r.phone || '' }));
 }
 
 async function writeAdmissionApplication(
@@ -172,9 +241,12 @@ export async function handleAdmissionApplyApi(req: IncomingMessage, res: ServerR
       }
       const record = validation.record;
 
-      const existing = await listAdmissionApplications(projectId, accessToken);
+      const year = Number(String(record.appliedDate).slice(0, 4)) || new Date().getFullYear();
+      const existing = await relevantAdmissionApplications(
+        projectId, accessToken, String(record.guardianPhone || ''), year
+      );
 
-      // One pure decision over the full list (dedupe → 429 → number) —
+      // One pure decision over the relevant rows (dedupe → 429 → number) —
       // tested for real in scripts/verify-guardian-admission-2026-12-04.ts.
       const decided = decideAdmissionApply(record as any, existing as any);
       if (decided.decision === 'duplicate') {

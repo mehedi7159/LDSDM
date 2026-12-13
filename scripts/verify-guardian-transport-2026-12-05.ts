@@ -434,6 +434,34 @@ console.log('--- Handler end-to-end (stubbed fetch) ---');
     if (u.includes('oauth2.googleapis.com/token')) {
       return ok(200, { access_token: 'test-token', expires_in: 3600 });
     }
+    // 13 Dec 2026 read reduction: targeted structured query.
+    if (u.endsWith(':runQuery')) {
+      const q = JSON.parse(String(opts?.body || '{}')).structuredQuery;
+      const qCollection = q.from[0].collectionId;
+      const evalFilter = (f: any, rec: any): boolean => {
+        if (f.compositeFilter) {
+          const parts = f.compositeFilter.filters.map((x: any) => evalFilter(x, rec));
+          return f.compositeFilter.op === 'OR' ? parts.some(Boolean) : parts.every(Boolean);
+        }
+        const ff = f.fieldFilter;
+        const actual = String(rec[ff.field.fieldPath] ?? '');
+        const vals = ff.value.arrayValue ? ff.value.arrayValue.values.map((v: any) => v.stringValue) : [ff.value.stringValue];
+        if (ff.op === 'EQUAL') return actual === vals[0];
+        if (ff.op === 'IN') return vals.includes(actual);
+        if (ff.op === 'GREATER_THAN_OR_EQUAL') return actual >= vals[0];
+        if (ff.op === 'LESS_THAN') return actual < vals[0];
+        return false;
+      };
+      const rows = [...col(qCollection).entries()]
+        .filter(([id, rec]) => !hiddenFromList.has(`${qCollection}/${id}`) && (!q.where || evalFilter(q.where, rec)))
+        .map(([id, rec]) => ({
+          document: {
+            name: `projects/ldsdmms/databases/(default)/documents/institutions/inst_madrasah_primary/${qCollection}/${id}`,
+            fields: toFirestoreFields(rec),
+          },
+        }));
+      return ok(200, rows);
+    }
     const m = u.match(/\/documents\/institutions\/[^/]+\/([^/?]+)(?:\/([^?]+))?/);
     if (!m) return ok(404, { error: { message: 'not found' } });
     const collection = m[1];

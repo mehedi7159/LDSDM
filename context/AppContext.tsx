@@ -2197,6 +2197,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // fields it wrote. A field never present in a snapshot stays
   // undefined until its first confirmed write.
   const lastConfirmedRef = useRef<Record<string, any>>({});
+  // Read reduction (13 Dec 2026): portal rebuild coalescing — a burst
+  // of confirmed saves triggers one rebuild, plus at most one rerun.
+  const portalRebuildInFlightRef = useRef(false);
+  const portalRebuildQueuedRef = useRef(false);
 
   // Phase 1 — refs for the fields that previously had no confirm
   // reader (same pattern as studentsRef/transactionsRef above).
@@ -5717,7 +5721,48 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // portal OUTPUT is unchanged — buildPublicPortalData picks the same
   // fields from the same-shaped source.
   const rebuildPublicPortalFromCloud = async () => {
+    if (portalRebuildInFlightRef.current) {
+      portalRebuildQueuedRef.current = true;
+      return;
+    }
+    portalRebuildInFlightRef.current = true;
     try {
+      await rebuildPublicPortalOnce();
+      while (portalRebuildQueuedRef.current) {
+        portalRebuildQueuedRef.current = false;
+        await rebuildPublicPortalOnce();
+      }
+    } finally {
+      portalRebuildInFlightRef.current = false;
+    }
+  };
+
+  const rebuildPublicPortalOnce = async () => {
+    try {
+      // Read reduction (13 Dec 2026): this ran after EVERY confirmed
+      // save and re-read ~3000 docs (marks alone 2601) — the quota
+      // killer. lastConfirmedRef IS the confirmed cloud state (kept
+      // current by the snapshot feeds + confirm merges, trash-filtered),
+      // so once every portal field has hydrated, build from it with
+      // zero reads. Before hydration, fall through to the collection
+      // reads below exactly as before.
+      const confirmed = lastConfirmedRef.current;
+      const portalFields = ['notices', 'subjects', 'exams', 'examSubjectAssignments', 'classes', 'remarks', 'marks', 'students'];
+      if (portalFields.every((f) => Array.isArray(confirmed[f])) &&
+          confirmed.schoolProfile && typeof confirmed.schoolProfile === 'object') {
+        await setDoc(doc(db, 'institution', 'public_portal'), buildPublicPortalData({
+          notices: confirmed.notices,
+          subjects: confirmed.subjects,
+          exams: confirmed.exams,
+          examSubjectAssignments: confirmed.examSubjectAssignments,
+          classes: confirmed.classes,
+          remarks: confirmed.remarks,
+          marks: confirmed.marks,
+          students: confirmed.students,
+          schoolProfile: confirmed.schoolProfile,
+        }));
+        return;
+      }
       // Last good build — the fallback base for any field whose
       // collection read fails below. buildPublicPortalData re-picks
       // the same public fields, so feeding it back is idempotent.
