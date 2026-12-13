@@ -6658,6 +6658,13 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     }
     const nextStudents = students.map(s => s.id === finalStudent.id ? finalStudent : s);
     setStudents(nextStudents);
+    // 13 Dec 2026 (audit: edit lost on immediate reload): queue the
+    // edited record optimistically, mirroring addStudent. Durability
+    // used to depend on confirmStudentsCloudSync's diff creating the
+    // queue entry — any diff miss or fast confirm failure lost the
+    // edit on reload. Merges by key with the confirm's pre-queue.
+    queuePendingPayload({ field: 'students', op: 'upsert', records: [finalStudent], updatedBy: confirmActorName() });
+    refreshPendingPayloads();
     if (authUser) {
       recordStudentAuditEvent({
         action: 'STUDENT_UPDATED',
@@ -8107,7 +8114,15 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
             } else {
               continue;
             }
-            clearPendingPayload(item.id);
+            // 13 Dec 2026: clear content-aware, not by item id — a
+            // newer edit merged into this item while the retry write
+            // was in flight must stay queued (confirm path got this
+            // 26 Nov; retry never did). Scalars keep the id clear.
+            if (item.hasScalar) {
+              clearPendingPayload(item.id);
+            } else {
+              clearConfirmedUpsertRecords(item.field, item.records || []);
+            }
           } else if (item.op === 'delete' && item.removals) {
             await writeDeleteFieldsToCloud(item.removals, (item.trashEntries || []) as { id: string }[], actor);
             for (const removal of item.removals) {
