@@ -498,6 +498,11 @@ export interface TrashItem {
   // 'section' was previously cast with `as any` at the call site.
   deletedBy?: string;
   reason?: string;
+  // 13 Dec 2026: set on the trash-collection doc when the entry is
+  // removed (restore / permanent delete). The principal cannot
+  // deleteDoc it (Rules: super admin only), so the doc is marked
+  // instead and every reader ignores marked docs. Null/absent = in bin.
+  removedAt?: string | null;
 }
 
 export type UserRole = 'super_admin' | 'principal' | 'teacher' | 'accountant' | 'staff' | 'guardian';

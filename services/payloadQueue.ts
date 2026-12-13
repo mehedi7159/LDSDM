@@ -702,7 +702,24 @@ export function pruneQueueAgainstRemoteData(data: Record<string, any>): boolean 
       // retry/snapshot. Void the upserts for records that sit in the
       // remote trashBin (trashed again after the restore was queued);
       // drop the entry when nothing is left to do.
-      const stripped = stripTrashOpUpsertsForKeys(item, trashedIds);
+      // 13 Dec 2026: the record's OWN bin entry (the one this restore
+      // removes, plus stacked twins) must not strip its upsert — the
+      // orphan trash doc is always in the remote bin for a principal
+      // restore, so the queued restore was pruned into uselessness.
+      const ownIds = new Set((item.removeTrashIds || []).map(String));
+      const ownKeys = new Set<string>();
+      remoteTrashBin.forEach((t: any) => {
+        if (t && ownIds.has(String(t.id)) && t.data?.id != null) ownKeys.add(`${t.type}:${String(t.data.id)}`);
+      });
+      const effectiveTrashed = new Set<string>();
+      remoteTrashBin.forEach((t: any) => {
+        if (!t || t.removedAt) return;
+        if (ownIds.has(String(t.id))) return;
+        if (t.data?.id != null && ownKeys.has(`${t.type}:${String(t.data.id)}`)) return;
+        if (t.data?.id) effectiveTrashed.add(String(t.data.id));
+        if (t.id) effectiveTrashed.add(String(t.id));
+      });
+      const stripped = stripTrashOpUpsertsForKeys(item, effectiveTrashed);
       if (stripped === null) {
         changed = true;
         continue;
