@@ -4,11 +4,11 @@
 //
 // One registry + one per-user layout drive BOTH surfaces:
 //  - desktop: components/Dashboard.tsx sections
-//  - mobile:  components/StaffMobileApp.tsx home cards (hero + stat
-//    cards; the other mobile home cards are role-work cards — routine
-//    strip, class reports, recent collections, staff cards, parent
-//    children, next-task nudge — not report sections, so the layout
-//    does not touch them).
+//  - mobile:  components/StaffMobileApp.tsx principal/admin home
+//    (13 Dec 2026 Batch 2: every desktop section has a mobile
+//    counterpart or door there). Teacher/cashier/guardian/staff homes
+//    still render hero + mobileStats only — StaffMobileApp filters
+//    their resolved sections, so their homes stay as they were.
 //
 // The reference app's এক নজরে কার্ড / নজর দেওয়ার তালিকা / পরীক্ষার
 // রিপোর্ট all live INSIDE the desktop 'academic' (একাডেমিক চিত্র)
@@ -74,16 +74,16 @@ const STAFF_ROLES: DashboardRoleKey[] = ['admin', 'principal', 'teacher', 'accou
 export const DASHBOARD_SECTIONS: DashboardSectionDef[] = [
   { id: 'hero', titleBn: 'হিরো (নাম, তারিখ ও দ্রুত কাজ)', titleEn: 'Hero (name, date, quick actions)', roles: [...STAFF_ROLES, 'guardian'], surfaces: ['desktop', 'mobile'] },
   { id: 'mobileStats', titleBn: 'সংক্ষিপ্ত সংখ্যা (মোবাইল)', titleEn: 'Summary numbers (mobile)', subtitleBn: 'শুধু মোবাইল হোমে দেখায়', roles: [...STAFF_ROLES, 'guardian'], surfaces: ['mobile'] },
-  { id: 'notices', titleBn: 'জরুরি নোটিশ', titleEn: 'Urgent notices', subtitleBn: 'নোটিশ না থাকলে নিজে লুকিয়ে যায়', roles: [...STAFF_ROLES, 'guardian'], surfaces: ['desktop'] },
-  { id: 'approvals', titleBn: 'অনুমোদনের অপেক্ষায়', titleEn: 'Pending approvals', roles: ['admin', 'principal'], surfaces: ['desktop'] },
-  { id: 'tasks', titleBn: 'আজকের করণীয়', titleEn: "Today's To-Do", roles: STAFF_ROLES, surfaces: ['desktop'] },
-  { id: 'academic', titleBn: 'একাডেমিক চিত্র', titleEn: 'Academic Overview', subtitleBn: 'এক নজরে, পরীক্ষার রিপোর্ট, মেধা তালিকা, নজর দেওয়ার তালিকা', roles: STAFF_ROLES, surfaces: ['desktop'] },
-  { id: 'finance', titleBn: 'আর্থিক চিত্র — সর্বোচ্চ বকেয়া', titleEn: 'Finance — Top Fee Dues', subtitleBn: 'বকেয়া রিপোর্ট', roles: STAFF_ROLES, surfaces: ['desktop'] },
-  { id: 'attendance', titleBn: 'হাজিরা রিপোর্ট', titleEn: 'Attendance Report', subtitleBn: 'আজকের হাজিরা, শ্রেণি অনুযায়ী', roles: STAFF_ROLES, surfaces: ['desktop'] },
-  { id: 'incomeExpense', titleBn: 'আয়-ব্যয় রিপোর্ট', titleEn: 'Income-Expense Report', subtitleBn: 'এই সেশনের আয়, ব্যয় ও নিট', roles: ['admin', 'principal', 'accountant'], surfaces: ['desktop'] },
-  { id: 'feeCollection', titleBn: 'ফি আদায় ও ব্যাচ', titleEn: 'Fee Collection & Batch', subtitleBn: 'শ্রেণি অনুযায়ী আদায়', roles: ['admin', 'principal', 'accountant', 'teacher'], surfaces: ['desktop'] },
-  { id: 'reports', titleBn: 'মাদ্রাসা রিপোর্ট', titleEn: 'Madrasa Reports', roles: STAFF_ROLES, surfaces: ['desktop'] },
-  { id: 'doors', titleBn: 'প্রতিবেদন (দরজা)', titleEn: 'Reports (doors)', roles: STAFF_ROLES, surfaces: ['desktop'] }
+  { id: 'notices', titleBn: 'জরুরি নোটিশ', titleEn: 'Urgent notices', subtitleBn: 'নোটিশ না থাকলে নিজে লুকিয়ে যায়', roles: [...STAFF_ROLES, 'guardian'], surfaces: ['desktop', 'mobile'] },
+  { id: 'approvals', titleBn: 'অনুমোদনের অপেক্ষায়', titleEn: 'Pending approvals', roles: ['admin', 'principal'], surfaces: ['desktop', 'mobile'] },
+  { id: 'tasks', titleBn: 'আজকের করণীয়', titleEn: "Today's To-Do", roles: STAFF_ROLES, surfaces: ['desktop', 'mobile'] },
+  { id: 'academic', titleBn: 'একাডেমিক চিত্র', titleEn: 'Academic Overview', subtitleBn: 'এক নজরে, পরীক্ষার রিপোর্ট, মেধা তালিকা, নজর দেওয়ার তালিকা', roles: STAFF_ROLES, surfaces: ['desktop', 'mobile'] },
+  { id: 'finance', titleBn: 'আর্থিক চিত্র — সর্বোচ্চ বকেয়া', titleEn: 'Finance — Top Fee Dues', subtitleBn: 'বকেয়া রিপোর্ট', roles: STAFF_ROLES, surfaces: ['desktop', 'mobile'] },
+  { id: 'attendance', titleBn: 'হাজিরা রিপোর্ট', titleEn: 'Attendance Report', subtitleBn: 'আজকের হাজিরা, শ্রেণি অনুযায়ী', roles: STAFF_ROLES, surfaces: ['desktop', 'mobile'] },
+  { id: 'incomeExpense', titleBn: 'আয়-ব্যয় রিপোর্ট', titleEn: 'Income-Expense Report', subtitleBn: 'এই সেশনের আয়, ব্যয় ও নিট', roles: ['admin', 'principal', 'accountant'], surfaces: ['desktop', 'mobile'] },
+  { id: 'feeCollection', titleBn: 'ফি আদায় ও ব্যাচ', titleEn: 'Fee Collection & Batch', subtitleBn: 'শ্রেণি অনুযায়ী আদায়', roles: ['admin', 'principal', 'accountant', 'teacher'], surfaces: ['desktop', 'mobile'] },
+  { id: 'reports', titleBn: 'মাদ্রাসা রিপোর্ট', titleEn: 'Madrasa Reports', roles: STAFF_ROLES, surfaces: ['desktop', 'mobile'] },
+  { id: 'doors', titleBn: 'প্রতিবেদন (দরজা)', titleEn: 'Reports (doors)', roles: STAFF_ROLES, surfaces: ['desktop', 'mobile'] }
 ];
 
 export const DEFAULT_DASHBOARD_ORDER: DashboardSectionId[] = [

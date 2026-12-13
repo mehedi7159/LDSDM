@@ -13,6 +13,7 @@ import {
   type DashboardLayout
 } from '../services/dashboardLayout';
 import { resolveGuardianChildren } from '../services/guardianScope';
+import { getAdmissionApplications } from '../services/admissionApplicationsService';
 import { PWAInstallButton } from './ui/PWAInstallButton';
 import { ServerDataGate } from './ui/ServerDataGate';
 import { OfflineIndicator } from './ui/OfflineIndicator';
@@ -78,7 +79,9 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
-  UserCheck
+  UserCheck,
+  UserPlus,
+  ListChecks
 } from 'lucide-react';
 
 /**
@@ -399,6 +402,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setActiveTab,
     isAdmin,
     isSuperAdmin,
+    pendingMembers = [],
   } = useApp();
 
   const { accentTheme, setAccentTheme, darkMode, setDarkMode } = useTheme();
@@ -528,7 +532,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   }, [mobileLayoutUserId]);
   const userRole: MobileHome =
     homeOverride && availableHomes.includes(homeOverride) ? homeOverride : primaryHome;
-  const mobileVisibleSections = resolveVisibleSections(mobileLayout, dashboardRoleKeyFromMobileHome(userRole), 'mobile');
+  const resolvedMobileSections = resolveVisibleSections(mobileLayout, dashboardRoleKeyFromMobileHome(userRole), 'mobile');
+  // Batch 2 (13 Dec): principal/admin home renders every dashboard
+  // section; other homes keep exactly hero + mobileStats as before
+  // (their role-work cards below are not layout sections).
+  const mobileVisibleSections = userRole === 'principal' ? resolvedMobileSections : resolvedMobileSections.filter(id => id === 'hero' || id === 'mobileStats');
 
   const [activeBottomNav, setActiveBottomNav] = useState<string>('home');
   const [moreOpen, setMoreOpen] = useState(false);
@@ -1551,11 +1559,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       ];
     }
     if (userRole === 'principal') {
+      // Batch 2 quick actions: the four daily doors.
       return [
-        { id: 'students', title: 'ছাত্র তালিকা ও বকেয়া', icon: Users, moduleKey: 'mobile_students', chip: 'bg-[#dbeafe] text-[#2563eb] dark:bg-blue-500/15 dark:text-blue-300' },
-        { id: 'attendance', title: 'হাজিরা শিট ও রেজিস্টার', icon: CheckSquare, moduleKey: 'attendance', chip: 'bg-[#d1fae5] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-300' },
+        { id: 'admission', title: 'নতুন ভর্তি', icon: UserPlus, moduleKey: 'student_admission', chip: 'brand-soft' },
         { id: 'finance_collect', title: 'ফি আদায় ও রসিদ', icon: Wallet, moduleKey: 'cashier_collect', chip: 'bg-[#d1fae5] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-300' },
-        { id: 'finance_reports', title: 'আর্থিক রিপোর্ট', icon: FileSpreadsheet, moduleKey: 'finance_reports', chip: 'brand-soft' }
+        { id: 'attendance', title: 'হাজিরা শিট ও রেজিস্টার', icon: CheckSquare, moduleKey: 'attendance', chip: 'bg-[#d1fae5] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-300' },
+        { id: 'notices', title: 'নোটিশ', icon: Bell, moduleKey: 'notice_board', chip: 'brand-soft' }
       ];
     }
     return [
@@ -2268,10 +2277,48 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const totalDue = allDuesSummary.totalDue;
     return [
       { value: toBn(activeCount) + ' জন', label: 'মোট শিক্ষার্থী' },
-      { value: '৳' + toBn(cashierFigures.todayIncome.toLocaleString()), label: 'আজকের আদায়' },
+      {
+        value: principalTodayAttendance.total > 0 ? toBn(principalTodayAttendance.rate) + '%' : '—',
+        label: principalTodayAttendance.total > 0 ? 'আজকের হাজিরা' : 'আজ হাজিরা নেওয়া হয়নি'
+      },
       { value: '৳' + toBn(totalDue.toLocaleString()), label: 'মোট বকেয়া' }
     ];
-  }, [students, allDuesSummary, cashierFigures]);
+  }, [students, allDuesSummary, principalTodayAttendance]);
+
+  // Batch 2 principal dashboard data — same predicates as desktop
+  // Dashboard.tsx (urgent notices, today's tasks), computed from
+  // context data already here; no desktop Dashboard import.
+  const principalDashboard = useMemo(() => {
+    if (userRole !== 'principal') {
+      return { urgentNotices: [] as typeof notices, attendancePendingClasses: [] as typeof classes, pendingLeaves: [] as typeof staffLeaves, pendingAdmissions: 0, classCounts: [] as { name: string; count: number }[], latestExam: null as (typeof exams)[number] | null, latestExamMarks: 0 };
+    }
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const urgentNotices = (notices || [])
+      .filter(n => n && n.isActive !== false && n.showAlertBanner !== false
+        && !(n.expiresAt && String(n.expiresAt).slice(0, 10) < todayStr)
+        && (n.priority === 'urgent' || n.category === 'urgent' || n.category === 'cancellation'))
+      .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')))
+      .slice(0, 3);
+    const recordedClasses = new Set(
+      (dailyStudentAttendance || []).filter(r => r && r.date === todayStr).map(r => r.classLevel)
+    );
+    const attendancePendingClasses = (classes || []).filter(c =>
+      c && c.status !== 'INACTIVE'
+      && students.some(st => st && st.classLevel === c.name && st.status === 'Active' && !st.isFormer)
+      && !recordedClasses.has(c.name));
+    const pendingLeaves = (staffLeaves || []).filter(l => l && l.status === 'PENDING');
+    let pendingAdmissions = 0;
+    try {
+      pendingAdmissions = getAdmissionApplications().filter(a => a.status === 'pending' || a.status === 'interview_called').length;
+    } catch { pendingAdmissions = 0; }
+    const active = students.filter(st => st.status === 'Active' && !st.isFormer);
+    const classCounts = (classes || [])
+      .map(c => ({ name: c.nameBn || c.name, count: active.filter(st => st.classLevel === c.name).length }))
+      .filter(c => c.count > 0);
+    const latestExam = exams.length > 0 ? exams[exams.length - 1] : null;
+    const latestExamMarks = latestExam ? marks.filter(m => m.examId === latestExam.id).length : 0;
+    return { urgentNotices, attendancePendingClasses, pendingLeaves, pendingAdmissions, classCounts, latestExam, latestExamMarks };
+  }, [userRole, notices, classes, students, dailyStudentAttendance, staffLeaves, exams, marks]);
 
   // Teacher: this month's attendance rate per assigned class (same
   // recorded-only counting as monthlyAttendance, per class).
@@ -5406,7 +5453,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     results: 'ফলাফল',
     finance: 'ফি',
     child_profile: 'সন্তানের তথ্য',
-    id_cards: 'আইডি কার্ড'
+    id_cards: 'আইডি কার্ড',
+    admission: 'নতুন ভর্তি'
   };
 
   // Principal uses the whole-madrasa cards above (roleStats cannot see
@@ -5599,8 +5647,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             fully separate from the role switcher above (clear gap,
             never overlapping it). */}
         <div className="mt-4">
-          <div className={`grid ${roleActions.filter(a => a.id !== 'notices').length === 3 ? 'grid-cols-3' : 'grid-cols-4'} gap-2`}>
-              {roleActions.filter(a => a.id !== 'notices').map(a => {
+          <div className={`grid ${roleActions.length === 3 ? 'grid-cols-3' : 'grid-cols-4'} gap-2`}>
+              {roleActions.map(a => {
                 const TileIcon = a.icon;
                 return (
                   <button
@@ -5629,6 +5677,46 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         </div>
         </div>
       )}
+      {/* PRINCIPAL needs-attention: approvals + urgent notices, only
+          when present (desktop Dashboard counterparts). */}
+      {userRole === 'principal' && mobileVisibleSections.includes('approvals') && pendingMembers.length > 0 && (
+        <div data-dashboard-section="approvals">
+          <button
+            type="button"
+            onClick={() => handleOpenModule('user_roles')}
+            className="w-full text-left rounded-2xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-4 min-h-[56px] flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-all"
+          >
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-black">{isEn ? `${pendingMembers.length} awaiting approval` : `অনুমোদনের অপেক্ষায় ${toBn(pendingMembers.length)} জন`}</span>
+              <span className="block text-xs text-[#5b6478] dark:text-slate-400 truncate">
+                {pendingMembers.slice(0, 3).map(m => m.displayName || m.email || 'User').join(', ')}
+              </span>
+            </span>
+            <ChevronRight size={16} className="shrink-0 text-[#8a93a8]" />
+          </button>
+        </div>
+      )}
+      {userRole === 'principal' && mobileVisibleSections.includes('notices') && principalDashboard.urgentNotices.length > 0 && (
+        <div data-dashboard-section="notices">
+          <section className={`${cardCls} p-4 space-y-1`}>
+            <h3 className="text-sm font-black px-1 pb-1">{isEn ? 'Urgent notices' : 'জরুরি নোটিশ'}</h3>
+            {principalDashboard.urgentNotices.map(n => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => handleOpenModule('notice_board')}
+                className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2"
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[13px] font-bold truncate">{n.title}</span>
+                  <span className="block text-[11px] text-[#8a93a8]">{toBn(n.publishDate || (n as any).date || '')}</span>
+                </span>
+                <ChevronRight size={14} className="text-[#c3c9d9] shrink-0" />
+              </button>
+            ))}
+          </section>
+        </div>
+      )}
       {mobileVisibleSections.includes('mobileStats') && (
         <div data-dashboard-section="mobileStats" style={{ order: mobileVisibleSections.indexOf('mobileStats') }}>
         {/* STAT CARDS — icon chip on top, big value, soft label (Tutor App pattern) */}
@@ -5644,6 +5732,56 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         </section>
         </div>
       )}
+
+
+        {/* PRINCIPAL today's tasks — pending work only; empty = all clear. */}
+        {userRole === 'principal' && mobileVisibleSections.includes('tasks') && (
+          <div data-dashboard-section="tasks">
+            <section className={`${cardCls} p-4 space-y-1`}>
+              <h3 className="text-sm font-black px-1 pb-1 flex items-center gap-2">
+                <ListChecks size={16} className="text-teal-600 dark:text-teal-400" />
+                {isEn ? "Today's tasks" : 'আজকের করণীয়'}
+              </h3>
+              {principalDashboard.attendancePendingClasses.length === 0
+                && principalDashboard.pendingAdmissions === 0
+                && principalDashboard.pendingLeaves.length === 0 ? (
+                <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300 px-1 py-2">
+                  {isEn ? 'All clear — nothing pending today.' : 'সব কাজ সম্পন্ন — আজ আর কিছু বাকি নেই।'}
+                </p>
+              ) : (
+                <>
+                  {principalDashboard.attendancePendingClasses.length > 0 && (
+                    <button type="button" onClick={() => handleOpenModule('attendance')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[13px] font-bold">{isEn ? "Today's attendance not taken" : 'আজকের হাজিরা নেওয়া হয়নি'}</span>
+                        <span className="block text-[11px] text-[#8a93a8] truncate">{principalDashboard.attendancePendingClasses.map(c => c.nameBn || c.name).join(', ')}</span>
+                      </span>
+                      <span className="text-xs font-black shrink-0">{toBn(principalDashboard.attendancePendingClasses.length)}</span>
+                      <ChevronRight size={14} className="text-[#c3c9d9] shrink-0" />
+                    </button>
+                  )}
+                  {principalDashboard.pendingAdmissions > 0 && (
+                    <button type="button" onClick={() => handleOpenModule('admission_applications')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
+                      <span className="flex-1 text-[13px] font-bold">{isEn ? 'Admission applications pending' : 'ভর্তির আবেদন অপেক্ষমাণ'}</span>
+                      <span className="text-xs font-black shrink-0">{toBn(principalDashboard.pendingAdmissions)}</span>
+                      <ChevronRight size={14} className="text-[#c3c9d9] shrink-0" />
+                    </button>
+                  )}
+                  {principalDashboard.pendingLeaves.length > 0 && (
+                    <button type="button" onClick={() => handleOpenModule('staff_leaves')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[13px] font-bold">{isEn ? 'Leave applications pending' : 'ছুটির আবেদন অপেক্ষমাণ'}</span>
+                        <span className="block text-[11px] text-[#8a93a8] truncate">{principalDashboard.pendingLeaves.slice(0, 2).map(l => l.teacherName).join(', ')}</span>
+                      </span>
+                      <span className="text-xs font-black shrink-0">{toBn(principalDashboard.pendingLeaves.length)}</span>
+                      <ChevronRight size={14} className="text-[#c3c9d9] shrink-0" />
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
+          </div>
+        )}
 
         {/* PARENT: my children — the guardian's OWN child(ren) only.
             An unlinked guardian gets the honest no-link state, never
@@ -6255,7 +6393,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {/* PRINCIPAL: today's report — whole madrasa, recorded-only
             attendance with an honest not-taken state (MadrasaReports
             pattern), real ledger money only. */}
-        {userRole === 'principal' && (
+        {userRole === 'principal' && mobileVisibleSections.includes('attendance') && (
+          <div data-dashboard-section="attendance">
           <section className={`${cardCls} p-5 space-y-3`}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black flex items-center gap-2">
@@ -6298,57 +6437,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </div>
             )}
           </section>
-        )}
-
-        {/* PRINCIPAL: this month's report — ledger income/expense/net +
-            monthly attendance from recorded days only. */}
-        {userRole === 'principal' && (
-          <section className={`${cardCls} p-5 space-y-3`}>
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl brand-soft flex items-center justify-center">
-                  <BarChart3 size={15} />
-                </span>
-                {isEn ? "This month's report" : 'এই মাসের প্রতিবেদন'}
-              </h3>
-              <button
-                onClick={() => handleOpenModule('finance_reports')}
-                className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer"
-              >
-                {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
-              </button>
-            </div>
-            <div className="flex items-center justify-between text-[12px] font-semibold">
-              <span>{isEn ? 'Income' : 'আয়'}</span>
-              <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(principalMonthSummary.income.toLocaleString())}</span>
-            </div>
-            <div className="flex items-center justify-between text-[12px] font-semibold">
-              <span>{isEn ? 'Expense' : 'ব্যয়'}</span>
-              <span className="text-[#dc2626] dark:text-rose-300 font-black">৳{toBn(principalMonthSummary.expense.toLocaleString())}</span>
-            </div>
-            <div className="flex items-center justify-between text-[12px] font-black pt-2 border-t border-dashed border-[#e8ecf4] dark:border-white/10">
-              <span>{isEn ? 'Net' : 'নিট'}</span>
-              <span>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
-            </div>
-            {principalMonthSummary.attTotal === 0 ? (
-              <p className="text-xs font-semibold text-[#8a93a8] py-1">
-                {isEn ? 'No attendance records this month yet.' : 'এই মাসে এখনো হাজিরা রেকর্ড নেই।'}
-              </p>
-            ) : (
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs font-bold">{isEn ? 'Monthly attendance (recorded days)' : 'মাসিক হাজিরা (রেকর্ডকৃত দিন)'}</span>
-                <span className="text-xs font-black">
-                  {toBn(principalMonthSummary.attRate)}% · {toBn(principalMonthSummary.recordedDays)} {isEn ? 'days' : 'দিন'}
-                </span>
-              </div>
-            )}
-          </section>
+                  </div>
         )}
 
         {/* PRINCIPAL: Due report with aging buckets (Tutor pattern) over
             all active students — same buckets/rows as the cashier's
             report, same Collect/WhatsApp/call handlers. */}
-        {userRole === 'principal' && (
+        {userRole === 'principal' && mobileVisibleSections.includes('finance') && (
+          <div data-dashboard-section="finance">
           <section className={`${cardCls} p-5 space-y-3`}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black flex items-center gap-2">
@@ -6434,6 +6530,174 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </div>
             )}
           </section>
+                  </div>
+        )}
+
+        {/* PRINCIPAL: this month's report — ledger income/expense/net +
+            monthly attendance from recorded days only. */}
+        {userRole === 'principal' && (
+          <div data-dashboard-section="incomeExpense">
+          <section className={`${cardCls} p-5 space-y-3`}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl brand-soft flex items-center justify-center">
+                  <BarChart3 size={15} />
+                </span>
+                {isEn ? "This month's report" : 'এই মাসের প্রতিবেদন'}
+              </h3>
+              <button
+                onClick={() => handleOpenModule('finance_reports')}
+                className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer"
+              >
+                {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
+              </button>
+            </div>
+            <div className="flex items-center justify-between text-[12px] font-semibold">
+              <span>{isEn ? 'Income' : 'আয়'}</span>
+              <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(principalMonthSummary.income.toLocaleString())}</span>
+            </div>
+            <div className="flex items-center justify-between text-[12px] font-semibold">
+              <span>{isEn ? 'Expense' : 'ব্যয়'}</span>
+              <span className="text-[#dc2626] dark:text-rose-300 font-black">৳{toBn(principalMonthSummary.expense.toLocaleString())}</span>
+            </div>
+            <div className="flex items-center justify-between text-[12px] font-black pt-2 border-t border-dashed border-[#e8ecf4] dark:border-white/10">
+              <span>{isEn ? 'Net' : 'নিট'}</span>
+              <span>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
+            </div>
+            {principalMonthSummary.attTotal === 0 ? (
+              <p className="text-xs font-semibold text-[#8a93a8] py-1">
+                {isEn ? 'No attendance records this month yet.' : 'এই মাসে এখনো হাজিরা রেকর্ড নেই।'}
+              </p>
+            ) : (
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs font-bold">{isEn ? 'Monthly attendance (recorded days)' : 'মাসিক হাজিরা (রেকর্ডকৃত দিন)'}</span>
+                <span className="text-xs font-black">
+                  {toBn(principalMonthSummary.attRate)}% · {toBn(principalMonthSummary.recordedDays)} {isEn ? 'days' : 'দিন'}
+                </span>
+              </div>
+            )}
+          </section>
+                  </div>
+        )}
+
+        {/* PRINCIPAL fee collection summary — this month expected vs
+            paid from the shared dues summary + today's collection. */}
+        {userRole === 'principal' && mobileVisibleSections.includes('feeCollection') && (
+          <div data-dashboard-section="feeCollection">
+            <section className={`${cardCls} p-5 space-y-3`}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-xl brand-soft flex items-center justify-center">
+                    <Wallet size={15} />
+                  </span>
+                  {isEn ? 'Fee collection' : 'ফি আদায়'}
+                </h3>
+                <button onClick={() => handleOpenModule('finance_reports')} className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]">
+                  {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-[12px] font-semibold">
+                <span>{isEn ? "This month's fee" : 'চলতি মাসের ফি'}</span>
+                <span className="font-black">৳{toBn(monthlyCollectionTrend.thisMonthExpected.toLocaleString())}</span>
+              </div>
+              <div className="flex items-center justify-between text-[12px] font-semibold">
+                <span>{isEn ? 'Paid this month' : 'এই মাসে আদায়'}</span>
+                <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString())}</span>
+              </div>
+              <div className="flex items-center justify-between text-[12px] font-semibold">
+                <span>{isEn ? 'Collected today' : 'আজকের আদায়'}</span>
+                <span className="font-black">৳{toBn(cashierFigures.todayIncome.toLocaleString())}</span>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* PRINCIPAL academic snapshot — class counts + latest exam;
+            merit/at-risk detail lives behind the reports door. */}
+        {userRole === 'principal' && mobileVisibleSections.includes('academic') && (
+          <div data-dashboard-section="academic">
+            <section className={`${cardCls} p-5 space-y-3`}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-xl brand-soft flex items-center justify-center">
+                    <GraduationCap size={15} />
+                  </span>
+                  {isEn ? 'Academic overview' : 'একাডেমিক চিত্র'}
+                </h3>
+                <button onClick={() => handleOpenModule('academic_reports')} className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]">
+                  {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
+                </button>
+              </div>
+              {principalDashboard.classCounts.length === 0 ? (
+                <p className="text-xs font-semibold text-[#8a93a8] py-1">{isEn ? 'No active students yet.' : 'এখনো কোনো সক্রিয় শিক্ষার্থী নেই।'}</p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {principalDashboard.classCounts.map(c => (
+                    <div key={c.name} className="flex items-center justify-between rounded-xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 px-3 py-2.5">
+                      <span className="text-[12px] font-bold truncate">{c.name}</span>
+                      <span className="text-[12px] font-black shrink-0">{toBn(c.count)} {isEn ? '' : 'জন'}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {principalDashboard.latestExam && (
+                <button type="button" onClick={() => handleOpenModule('results')} className="w-full text-left flex items-center gap-2 px-1 py-2 min-h-[44px] cursor-pointer">
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[13px] font-bold truncate">{principalDashboard.latestExam.nameBn || principalDashboard.latestExam.name}</span>
+                    <span className="block text-[11px] text-[#8a93a8]">{isEn ? 'Marks entered' : 'নম্বর উঠেছে'} {toBn(principalDashboard.latestExamMarks)} {isEn ? '' : 'টি'}</span>
+                  </span>
+                  <ChevronRight size={14} className="text-[#c3c9d9] shrink-0" />
+                </button>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* PRINCIPAL reports + report doors (desktop counterparts). */}
+        {userRole === 'principal' && mobileVisibleSections.includes('reports') && (
+          <div data-dashboard-section="reports">
+            <button type="button" onClick={() => handleOpenModule('admin_reports')} className={`w-full text-left ${cardCls} p-4 min-h-[56px] flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-all`}>
+              <span className="w-10 h-10 rounded-xl brand-soft flex items-center justify-center shrink-0"><BarChart3 size={17} /></span>
+              <span className="flex-1 text-sm font-black">{isEn ? 'Madrasa reports' : 'মাদ্রাসা রিপোর্ট'}</span>
+              <ChevronRight size={16} className="text-[#c3c9d9] shrink-0" />
+            </button>
+          </div>
+        )}
+        {userRole === 'principal' && mobileVisibleSections.includes('doors') && (
+          <div data-dashboard-section="doors">
+            <section className={`${cardCls} p-4 space-y-3`}>
+              <h3 className="text-sm font-black px-1">{isEn ? 'Reports' : 'প্রতিবেদন'}</h3>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { tab: 'admin_reports', label: isEn ? 'Institutional' : 'প্রাতিষ্ঠানিক রিপোর্ট', icon: Briefcase },
+                  { tab: 'finance_reports', label: isEn ? 'Finance' : 'আর্থিক রিপোর্ট', icon: Wallet },
+                  { tab: 'attendance_reports', label: isEn ? 'Attendance' : 'হাজিরা রিপোর্ট', icon: UserCheck },
+                  { tab: 'student_reports', label: isEn ? 'Students' : 'শিক্ষার্থী রিপোর্ট', icon: Users },
+                  { tab: 'academic_reports', label: isEn ? 'Academic' : 'একাডেমিক রিপোর্ট', icon: BookOpen }
+                ].map(r => {
+                  const RIcon = r.icon;
+                  return (
+                    <button key={r.tab} type="button" onClick={() => handleOpenModule(r.tab)} className="flex items-center gap-2 rounded-xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-all">
+                      <RIcon size={17} className="text-teal-600 dark:text-teal-400 shrink-0" />
+                      <span className="text-[12px] font-bold leading-tight">{r.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {userRole === 'principal' && (
+          <button
+            type="button"
+            data-home-all-modules
+            onClick={() => { window.scrollTo(0, 0); setShowAllModules(true); }}
+            className="w-full py-4 min-h-[56px] rounded-2xl brand-flat text-white text-sm font-black flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
+          >
+            <LayoutGrid size={17} />
+            {isEn ? 'All modules' : 'সব মডিউল'}
+          </button>
         )}
 
         {/* Next-task nudge (all roles) */}
