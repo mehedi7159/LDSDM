@@ -2915,8 +2915,15 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     teacherSubjectAssignments: 'madrasha_teacher_subject_assignments',
     classTeacherAssignments: 'madrasha_class_teacher_assignments',
   };
-  const applyAcademicFieldFromRemote = (field: AcademicSplitField, records: any[], opts: { fromAcademicCollection?: boolean } | undefined, snapshotApplied: Record<string, any>) => {
-    const cleanRecords = field === 'subjects' ? (records || []).filter((s) => !s.id?.startsWith('demo-sub-')) : records;
+  const applyAcademicFieldFromRemote = (field: AcademicSplitField, records: any[], opts: { fromAcademicCollection?: boolean } | undefined, snapshotApplied: Record<string, any>, trashedIds: Set<string>) => {
+    // 13 Dec 2026 (Sagor: Class 9 science subjects deleted, then back):
+    // the principal cannot deleteDoc the split doc (Rules: super admin
+    // only), so a deleted subject's doc survives behind the trash
+    // filter — but this apply never had that filter, unlike
+    // students/teachers. Filter every academic field by trashedIds.
+    const cleanRecords = (records || [])
+      .filter((r) => r && !trashedIds.has(String(r.id)))
+      .filter((r) => field !== 'subjects' || !r.id?.startsWith('demo-sub-'));
     if (opts?.fromAcademicCollection || !academicFromCollectionRef.current) {
       if (field === 'subjects') {
         setSubjects(cleanRecords);
@@ -2945,7 +2952,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       }
     } else {
       const colIds = new Set((lastCollectionAcademicRef.current[field] || []).map((r) => String(r.id)));
-      const stragglers = (cleanRecords || []).filter((r) => !colIds.has(String(r.id)));
+      const stragglers = (cleanRecords || []).filter((r) => !trashedIds.has(String(r.id)) && !colIds.has(String(r.id)));
       if (stragglers.length > 0) void backfillAcademicOnce(field, stragglers);
     }
   };
@@ -3363,10 +3370,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       }
     }
     if (data.subjects && Array.isArray(data.subjects)) {
-      applyAcademicFieldFromRemote('subjects', data.subjects, opts, snapshotApplied);
+      applyAcademicFieldFromRemote('subjects', data.subjects, opts, snapshotApplied, trashedIds);
     }
     if (data.exams && Array.isArray(data.exams)) {
-      applyAcademicFieldFromRemote('exams', data.exams, opts, snapshotApplied);
+      applyAcademicFieldFromRemote('exams', data.exams, opts, snapshotApplied, trashedIds);
     }
     // Admin global mark-entry switch: only a real boolean overwrites
     // the default — an old cloud doc without the flag leaves it open.
@@ -3544,16 +3551,16 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       applyScheduleFieldFromRemote('calendarEvents', data.calendarEvents.filter((r: any) => !trashedIds.has(String(r.id))), opts, snapshotApplied);
     }
     if (data.classSubjectAssignments && Array.isArray(data.classSubjectAssignments)) {
-      applyAcademicFieldFromRemote('classSubjectAssignments', data.classSubjectAssignments, opts, snapshotApplied);
+      applyAcademicFieldFromRemote('classSubjectAssignments', data.classSubjectAssignments, opts, snapshotApplied, trashedIds);
     }
     if (data.teacherSubjectAssignments && Array.isArray(data.teacherSubjectAssignments)) {
-      applyAcademicFieldFromRemote('teacherSubjectAssignments', data.teacherSubjectAssignments, opts, snapshotApplied);
+      applyAcademicFieldFromRemote('teacherSubjectAssignments', data.teacherSubjectAssignments, opts, snapshotApplied, trashedIds);
     }
     if (data.classTeacherAssignments && Array.isArray(data.classTeacherAssignments)) {
-      applyAcademicFieldFromRemote('classTeacherAssignments', data.classTeacherAssignments, opts, snapshotApplied);
+      applyAcademicFieldFromRemote('classTeacherAssignments', data.classTeacherAssignments, opts, snapshotApplied, trashedIds);
     }
     if (data.examSubjectAssignments && Array.isArray(data.examSubjectAssignments)) {
-      applyAcademicFieldFromRemote('examSubjectAssignments', data.examSubjectAssignments, opts, snapshotApplied);
+      applyAcademicFieldFromRemote('examSubjectAssignments', data.examSubjectAssignments, opts, snapshotApplied, trashedIds);
     }
     if (data.users && Array.isArray(data.users)) {
       // Job 15: main_store users apply only while the staff feeds have
@@ -3734,8 +3741,16 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       // feed leaves an empty ref, and re-applying [] would wipe the
       // fallback lists. The staff pair goes together (both refs must
       // be non-empty) — the teachers/users branches share one flag.
+      const academicRefilter: Record<string, any> = {};
+      (['subjects', 'exams', 'examSubjectAssignments', 'classSubjectAssignments', 'teacherSubjectAssignments', 'classTeacherAssignments'] as AcademicSplitField[])
+        .forEach((f) => {
+          if (lastCollectionAcademicRef.current[f].length > 0) {
+            academicRefilter[f] = lastCollectionAcademicRef.current[f];
+          }
+        });
       const refilterData: Record<string, any> = {
         trashBin: takeoverList,
+        ...academicRefilter,
         ...(lastCollectionStudentsRef.current.length > 0 ? { students: lastCollectionStudentsRef.current } : {}),
         ...(lastCollectionTeachersRef.current.length > 0 && lastCollectionUsersRef.current.length > 0
           ? { teachers: lastCollectionTeachersRef.current, users: lastCollectionUsersRef.current }
@@ -3743,6 +3758,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       };
       const refilterOpts = {
         fromTrashCollection: true,
+        ...(Object.keys(academicRefilter).length > 0 ? { fromAcademicCollection: true } : {}),
         ...(lastCollectionStudentsRef.current.length > 0 ? { fromStudentsCollection: true } : {}),
         ...(lastCollectionTeachersRef.current.length > 0 && lastCollectionUsersRef.current.length > 0 ? { fromStaffCollection: true } : {}),
       };
