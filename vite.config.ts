@@ -62,7 +62,20 @@ export default defineConfig(({ mode }) => {
           workbox: {
             maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
             globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+            // PDF/charts vendor chunks (~360 kB gzip) are not needed to
+            // open the app; precaching them made first install download
+            // ~5 MB. They runtime-cache on first use instead.
+            globIgnores: ['**/vendor-pdf-*.js', '**/vendor-charts-*.js'],
             runtimeCaching: [
+              {
+                urlPattern: /\/assets\/vendor-(pdf|charts)-.*\.js$/,
+                handler: 'CacheFirst',
+                options: {
+                  cacheName: 'heavy-vendor-cache',
+                  expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                  cacheableResponse: { statuses: [0, 200] },
+                },
+              },
               {
                 urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
                 handler: 'CacheFirst',
@@ -165,11 +178,18 @@ export default defineConfig(({ mode }) => {
             // The PDF chain stays out of the boot path: it is only reachable
             // through dynamic import() and lazy route chunks.
             manualChunks(id: string) {
+              // Vite's preload helper must live in a boot chunk, else
+              // Rollup parks it in vendor-pdf and boot preloads 173 kB
+              // gzip of PDF code just to import lazy tabs.
+              if (id.includes('vite/preload-helper')) return 'vendor-react';
               if (!id.includes('node_modules')) return undefined;
               if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
               if (/node_modules\/(@firebase|firebase)\//.test(id)) return 'vendor-firebase';
               if (/node_modules\/recharts\//.test(id)) return 'vendor-charts';
-              if (/node_modules\/(jspdf|html2canvas|dompurify|canvg|rgbcolor|stackblur-canvas|svg-pathdata|css-line-break|text-segmentation|performance-now|raf)\//.test(id)) return 'vendor-pdf';
+              // Only the PDF roots: listing their small shared deps (raf,
+              // performance-now, ...) here dragged the whole 243 kB-gzip
+              // chunk into boot when eager code used one tiny helper.
+              if (/node_modules\/(jspdf|html2canvas)\//.test(id)) return 'vendor-pdf';
               return undefined;
             }
           }

@@ -1,6 +1,9 @@
 import { SUPER_ADMIN_EMAIL } from '../services/appConfig';
 import React, { useState, useEffect, useMemo, memo, Suspense } from 'react';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
+// Charts load after dashboard text (13 Dec 2026 loading batch).
+const GradeTierChart = lazyWithRetry(() => import('./DashboardCharts').then(m => ({ default: m.GradeTierChart })));
+const PassFailChart = lazyWithRetry(() => import('./DashboardCharts').then(m => ({ default: m.PassFailChart })));
 import { useApp } from '../context/AppContext';
 import { 
   Users, 
@@ -48,24 +51,9 @@ import {
   ShieldCheck,
   Megaphone
 } from 'lucide-react';
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  Legend, 
-  ResponsiveContainer, 
-  PieChart, 
-  Pie, 
-  Cell 
-} from 'recharts';
 import { calcPassRate } from '../services/gradingEngine';
 import { calcExamPassRate } from '../services/examPassRate';
 import { classNamesMatch } from '../services/classNames';
-import { SubjectPerformanceAnalytics } from './SubjectPerformanceAnalytics';
-import { StudentPerformanceCard } from './StudentPerformanceCard';
 import { DashboardDailyOverview } from './DashboardDailyOverview';
 import { MadrasaReports } from './MadrasaReports';
 import { DashboardAttendanceReport } from './DashboardAttendanceReport';
@@ -1297,24 +1285,9 @@ export const Dashboard = () => {
               icon={BarChart3}
               iconTone="brand"
             >
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={gradeTiers} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} interval={0} />
-                    <YAxis tick={{ fontSize: 11, fill: '#64748b' }} allowDecimals={false} />
-                    <Tooltip 
-                      formatter={(val: any) => [`${toBanglaDigits(val, language)} জন`, 'শিক্ষার্থী']}
-                      contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px', fontWeight: 'bold' }}
-                    />
-                    <Bar dataKey="count" radius={[6, 6, 0, 0]}>
-                      {gradeTiers.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.fill} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              <Suspense fallback={<div className="h-64 w-full" />}>
+                <GradeTierChart gradeTiers={gradeTiers} language={language} />
+              </Suspense>
             </SectionCard>
 
             {/* Pass vs Fail Ratio Card */}
@@ -1331,29 +1304,9 @@ export const Dashboard = () => {
               }
             >
 
-              <div className="h-52 w-full flex items-center justify-center">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={statusData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={50}
-                      outerRadius={75}
-                      paddingAngle={4}
-                      dataKey="value"
-                    >
-                      {statusData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.fill} />
-                      ))}
-                    </Pie>
-                    <Tooltip 
-                      formatter={(val: any) => [`${toBanglaDigits(val, language)} জন`, '']}
-                      contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px', fontWeight: 'bold' }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
+              <Suspense fallback={<div className="h-52 w-full" />}>
+                <PassFailChart statusData={statusData} language={language} />
+              </Suspense>
 
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-center">
                 <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/50">
