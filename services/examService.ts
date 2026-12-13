@@ -190,6 +190,29 @@ export function examSubjectComponentMarks(subject: Subject): {
   };
 }
 
+/**
+ * পরীক্ষায় নির্ধারিত বিষয়ের আসল তালিকা (13 Dec 2026)।
+ * দুটো তালিকা চলছে: পুরোনো subject.examIds (মার্ক/রেজাল্ট এটা দিয়েই
+ * হয়েছে) আর নতুন examSubjectAssignments (বিষয় সিডিউল)। সাময়িক
+ * পরীক্ষাগুলো নতুন তালিকায় ওঠেনি বলে কার্ডে ০ দেখাচ্ছিল, অথচ
+ * রেজাল্ট ঠিক আছে। দুটো মিলিয়ে গুনলেই আসল সংখ্যা। কোনো ডাটা
+ * লেখা হয় না — add-all চাপলে আগের মতোই নতুন তালিকায় ওঠে।
+ */
+export function scheduledExamSubjectIds(
+  examId: string,
+  assignments: ExamSubjectAssignment[],
+  subjects: Subject[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const es of assignments) {
+    if (es.examId === examId && es.status === 'ACTIVE') ids.add(es.subjectId);
+  }
+  for (const sub of subjects) {
+    if (sub.status !== 'INACTIVE' && sub.examIds?.includes(examId)) ids.add(sub.id);
+  }
+  return ids;
+}
+
 export function buildCreateExamSubjectPayload(
   input: Omit<ExamSubjectAssignment, 'id'>,
   institutionId: string = CANONICAL_PRIMARY_INSTITUTION_ID,
