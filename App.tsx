@@ -183,15 +183,16 @@ const AppContent = () => {
            roleId === 'role_staff' || roleId === 'staff';
   }, [isSuperAdmin, isAdmin, currentMember, authRole, currentUser, userRole, pinGuardianStudentId]);
 
-  // Phase 1b: principal / super_admin get a dedicated mobile home at
-  // phone widths (StaffMobileApp) while desktop keeps Layout+Dashboard
-  // exactly. Keyed on the same role signals the gate above uses. Plain
-  // 'admin' users are NOT included — they keep Layout at all widths.
-  const isPrincipalMobile = useMemo(() => {
-    if (isSuperAdmin || currentUser?.role === 'super_admin') return true;
+  // Admin-tier mobile shell (13 Dec 2026, Sagor): principal,
+  // super_admin AND plain admin get the same dedicated mobile home at
+  // phone widths (StaffMobileApp) with every desktop module; desktop
+  // ≥md keeps Layout+Dashboard exactly. Routing only — permission
+  // gates (isTabAllowedForUser) are unchanged, no new access.
+  const isAdminTierMobile = useMemo(() => {
+    if (isSuperAdmin || isAdmin || currentUser?.role === 'super_admin') return true;
     if (currentUser?.role === 'principal' || currentMember?.roleId === 'role_principal' || userRole === 'principal') return true;
     return (effectiveRoles || []).includes('principal');
-  }, [isSuperAdmin, currentUser, currentMember, userRole, effectiveRoles]);
+  }, [isSuperAdmin, isAdmin, currentUser, currentMember, userRole, effectiveRoles]);
 
   // Persisted display prefs (text size / corner) apply on boot so a
   // saved Settings choice survives reloads on every page that reads them.
@@ -941,13 +942,14 @@ const AppContent = () => {
 
   return (
     <div className={language === 'bn' ? 'font-bangla' : ''}>
-      {isNonAdminRole || isPrincipalMobile ? (
+      {isNonAdminRole || isAdminTierMobile ? (
         <>
           {/* Dedicated Native Mobile App View for Teacher, Cashier, Parent, Staff, Principal (phone widths only; desktop below is Layout) */}
           <div className="block md:hidden">
             <Suspense fallback={<TabLoadingFallback />}>
               <StaffMobileApp
                 onLogout={() => logoutAdmin()}
+                onOpenSettingsSubTab={openSettingsSubTab}
                 renderModuleContent={() => (
                   <Suspense fallback={<TabLoadingFallback />}>
                     {renderContent()}
@@ -960,7 +962,7 @@ const AppContent = () => {
               staff, guardian) never see the system here: blank background +
               a kind message asking them to switch to mobile view instead. */}
           <div className="hidden md:block">
-            {isNonAdminRole && !isPrincipalMobile ? (
+            {isNonAdminRole && !isAdminTierMobile ? (
               <div className="min-h-screen bg-[#f4f6fb] flex items-center justify-center p-6">
                 <div className="w-full max-w-sm text-center">
                   <span className="mx-auto w-20 h-20 rounded-full brand-soft flex items-center justify-center">
