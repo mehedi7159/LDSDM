@@ -26,7 +26,7 @@ import { SectionCard } from './ui/SectionCard';
 import { EmptyState } from './ui/EmptyState';
 import { useTheme } from '../context/ThemeContext';
 import { validateExamFinalization } from '../services/examValidation';
-import { examSubjectComponentMarks } from '../services/examService';
+import { examSubjectComponentMarks, scheduledExamSubjectIds } from '../services/examService';
 import { amountFor, isFeeTypeEnabled } from '../services/feeTypes';
 
 export const ExamManager = () => {
@@ -629,7 +629,7 @@ export const ExamManager = () => {
               filteredExams.map(exam => {
                 const isFinalized = exam.status === 'FINALIZED';
                 const isArchived = exam.status === 'ARCHIVED';
-                const scheduledSubjects = examSubjectAssignments.filter(es => es.examId === exam.id && es.status === 'ACTIVE');
+                const scheduledCount = scheduledExamSubjectIds(exam.id, examSubjectAssignments, subjects).size;
 
                 return (
                   <div 
@@ -668,7 +668,7 @@ export const ExamManager = () => {
                         <div className="text-xs text-gray-500 dark:text-slate-400 mt-1 flex flex-wrap gap-3">
                           <span>শিক্ষাবর্ষ: <strong>{exam.academicYear}</strong></span>
                           <span>•</span>
-                          <span>নির্ধারিত বিষয়: <strong>{scheduledSubjects.length} টি</strong></span>
+                          <span>নির্ধারিত বিষয়: <strong>{scheduledCount} টি</strong></span>
                           {exam.startDate && (
                             <>
                               <span>•</span>
@@ -968,7 +968,9 @@ export const ExamManager = () => {
                                (es.classId === targetClassId || es.classId === cls.name) &&
                                es.status === 'ACTIVE'
                         );
-                        const isScheduled = !!assignment;
+                        const inOlderList = !assignment && !!sub.examIds?.includes(schedulingExam.id);
+                        const isScheduled = !!assignment ||
+                          scheduledExamSubjectIds(schedulingExam.id, examSubjectAssignments, subjects).has(sub.id);
 
                         return (
                           <div
@@ -982,7 +984,7 @@ export const ExamManager = () => {
                           >
                             <div>
                               <div className="text-xs font-bangla">{sub.nameBn || sub.name}</div>
-                              <div className="text-[10px] text-gray-400 dark:text-slate-500 font-normal">পূর্ণমান: {sub.fullMarks}</div>
+                              <div className="text-[10px] text-gray-400 dark:text-slate-500 font-normal">পূর্ণমান: {sub.fullMarks}{inOlderList ? ' · আগের তালিকায় আছে' : ''}</div>
                               {/* Job 2: this assignment's background cloud
                                   confirm failed — local-only until retry. */}
                               {assignment && isRecordUnconfirmed('examSubjectAssignments', assignment.id) && (
