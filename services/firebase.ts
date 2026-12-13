@@ -1,11 +1,13 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { 
-  initializeFirestore, 
-  getFirestore, 
-  doc, 
+import {
+  initializeFirestore,
+  getFirestore,
+  doc,
   getDoc,
   setLogLevel,
-  Firestore 
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  Firestore
 } from 'firebase/firestore';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -32,6 +34,15 @@ let dbInstance: Firestore;
 try {
   dbInstance = initializeFirestore(app, {
     experimentalForceLongPolling: true,
+    // Read-reduce batch 2 (13 Dec 2026): persistent IndexedDB cache.
+    // Without it every reload re-read every collection feed from the
+    // server (~3,500 docs: marks 2,601 + students + ...), which is
+    // what burns the Spark daily read quota. With it, listeners
+    // resume from cache and the server sends only changed docs.
+    // Multi-tab manager so two open tabs share one cache safely.
+    // Unsupported environments (private mode) fall back to memory
+    // cache automatically inside the SDK.
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   }, databaseId);
 } catch {
   dbInstance = getFirestore(app, databaseId);

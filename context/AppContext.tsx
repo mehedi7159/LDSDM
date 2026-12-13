@@ -4990,20 +4990,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         startMainStoreFeed();
       };
 
-      getDoc(publicDocRef)
-        .then((snap) => {
-          if (cancelled) return;
-          if (snap.exists()) {
-            applyRemoteData(snap.data());
-          } else {
-            fallbackToMainStore();
-          }
-        })
-        .catch((err) => {
-          console.warn('Public portal getDoc load notice:', err?.message || err);
-          fallbackToMainStore();
-        });
-
+      // Read-reduce batch 2 (13 Dec 2026): no one-off getDoc beside
+      // the listener — it read the same public_portal doc a second
+      // time on every public load. The listener's first snapshot
+      // covers apply + missing-doc fallback + permission fallback.
       activeUnsubscribe = onSnapshot(
         publicDocRef,
         (snapshot) => {
