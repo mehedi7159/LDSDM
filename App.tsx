@@ -16,29 +16,31 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { PwaUpdatePrompt } from './components/ui/PwaUpdatePrompt';
 import { Layout } from './components/Layout';
-import { Dashboard } from './components/Dashboard';
-import { RecycleBinPage } from './components/RecycleBinPage';
 import { AccessRestrictedView } from './components/AccessRestrictedView';
 import { Button } from './components/ui/Button';
 import { Download, Loader2, LogOut, Smartphone } from 'lucide-react';
-import { VerifiedResultModal } from './components/VerifiedResultModal';
-import { LocalDataRecoveryModal } from './components/LocalDataRecoveryModal';
 import { AuthPage } from './components/AuthPage';
 import { LandingView } from './components/LandingView';
-import { PublicAdmissionForm } from './components/PublicAdmissionForm';
 import { PendingApprovalView } from './components/PendingApprovalView';
 import { ServerDataGate } from './components/ui/ServerDataGate';
-import { StudentProfileView } from './components/StudentProfileView';
 import { SkeletonStatCard, SkeletonTable } from './components/ui/ShimmerSkeleton';
 
 // ---------------------------------------------------------------------------
 // Phase 5 — route-level code splitting.
 // Heavy tab modules load on demand (the first time their tab is opened)
-// instead of inflating the initial bundle. Kept eager by design: the auth
-// flow, layout/sidebar, Dashboard (landing tab), AppContext, and the public
-// portal path (LandingView / AuthPage / StudentProfileView /
-// VerifiedResultModal) so logged-out portal behaviour is byte-identical.
+// instead of inflating the initial bundle. Kept eager: auth flow
+// (LandingView / AuthPage), layout/sidebar, AppContext. Dashboard,
+// StudentProfileView, VerifiedResultModal (jspdf/html2canvas chain),
+// PublicAdmissionForm and the recovery modal are lazy (13 Dec 2026
+// loading batch) — same screens, downloaded when first opened, so the
+// PDF/charts vendor chunks no longer block first paint.
 // ---------------------------------------------------------------------------
+const Dashboard = lazyWithRetry(() => import('./components/Dashboard').then(m => ({ default: m.Dashboard })));
+const RecycleBinPage = lazyWithRetry(() => import('./components/RecycleBinPage').then(m => ({ default: m.RecycleBinPage })));
+const VerifiedResultModal = lazyWithRetry(() => import('./components/VerifiedResultModal').then(m => ({ default: m.VerifiedResultModal })));
+const LocalDataRecoveryModal = lazyWithRetry(() => import('./components/LocalDataRecoveryModal').then(m => ({ default: m.LocalDataRecoveryModal })));
+const PublicAdmissionForm = lazyWithRetry(() => import('./components/PublicAdmissionForm').then(m => ({ default: m.PublicAdmissionForm })));
+const StudentProfileView = lazyWithRetry(() => import('./components/StudentProfileView').then(m => ({ default: m.StudentProfileView })));
 const StudentManager = lazyWithRetry(() => import('./components/StudentManager').then(m => ({ default: m.StudentManager })));
 const FinanceManager = lazyWithRetry(() => import('./components/FinanceManager').then(m => ({ default: m.FinanceManager })));
 const AcademicManager = lazyWithRetry(() => import('./components/academic/AcademicManager').then(m => ({ default: m.AcademicManager })));
@@ -198,6 +200,17 @@ const AppContent = () => {
   // saved Settings choice survives reloads on every page that reads them.
   useEffect(() => {
     applyPrefPreview(loadUserPrefs());
+  }, []);
+
+  // Idle-prefetch the home chunk for this width (mobile shell or
+  // desktop dashboard) so it is ready when auth resolves.
+  useEffect(() => {
+    const prefetch = () => {
+      if (window.innerWidth < 768) void import('./components/StaffMobileApp');
+      else void import('./components/Dashboard');
+    };
+    const ric = (window as any).requestIdleCallback as ((cb: () => void) => number) | undefined;
+    if (ric) ric(prefetch); else window.setTimeout(prefetch, 300);
   }, []);
 
   useEffect(() => {
@@ -881,6 +894,7 @@ const AppContent = () => {
   if (!isAuthenticated) {
     return (
       <div className={language === 'bn' ? 'font-bangla' : ''}>
+       <Suspense fallback={<TabLoadingFallback />}>
         {unauthScreen === 'landing' && (
           <LandingView
             onViewResults={() => setUnauthScreen('results')}
@@ -927,6 +941,7 @@ const AppContent = () => {
             onClose={() => setDirectVerifyData(null)}
           />
         )}
+       </Suspense>
       </div>
     );
   }
@@ -1008,6 +1023,7 @@ const AppContent = () => {
       )}
 
       {directVerifyData && (
+       <Suspense fallback={null}>
         <VerifiedResultModal
           student={directVerifyData.student}
           exam={directVerifyData.exam}
@@ -1018,12 +1034,17 @@ const AppContent = () => {
           language={language}
           onClose={() => setDirectVerifyData(null)}
         />
+       </Suspense>
       )}
 
-      <LocalDataRecoveryModal
-        isOpen={isRecoveryModalOpen}
-        onClose={() => setIsRecoveryModalOpen(false)}
-      />
+      {isRecoveryModalOpen && (
+        <Suspense fallback={null}>
+          <LocalDataRecoveryModal
+            isOpen={isRecoveryModalOpen}
+            onClose={() => setIsRecoveryModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
