@@ -159,6 +159,37 @@ export function buildFinalizeExamPayload(
 // EXAM SUBJECT ASSIGNMENT BUILDERS
 // -------------------------------------------------------------
 
+/**
+ * পরীক্ষায় বিষয় বসানোর সময় কোন উপাদানের নম্বর যাবে (12 Dec 2026)।
+ * শুধু চালু (hasCQ/hasMCQ/hasPractical) উপাদানই যায়। বন্ধ উপাদানের
+ * ঘরে ফরমের ডিফল্ট (CQ 70 / MCQ 30 / ব্যবহারিক 25) জমা থাকে — সেটা
+ * কপি করলে ৫০ নম্বরের বিষয়ে cqFullMarks=70 হয়ে "Invalid CQ full
+ * marks" আসত, আর যোগফলও মিলত না (70+30+25=125)।
+ */
+export function examSubjectComponentMarks(subject: Subject): {
+  cqFullMarks?: number;
+  cqPassMarks?: number;
+  mcqFullMarks?: number;
+  mcqPassMarks?: number;
+  practicalFullMarks?: number;
+  practicalPassMarks?: number;
+} {
+  return {
+    ...(subject.hasCQ
+      ? { cqFullMarks: subject.cqMarks, cqPassMarks: subject.cqPassMarks }
+      : {}),
+    ...(subject.hasMCQ
+      ? { mcqFullMarks: subject.mcqMarks, mcqPassMarks: subject.mcqPassMarks }
+      : {}),
+    ...(subject.hasPractical
+      ? {
+          practicalFullMarks: subject.practicalMarks,
+          practicalPassMarks: subject.practicalPassMarks,
+        }
+      : {}),
+  };
+}
+
 export function buildCreateExamSubjectPayload(
   input: Omit<ExamSubjectAssignment, 'id'>,
   institutionId: string = CANONICAL_PRIMARY_INSTITUTION_ID,
