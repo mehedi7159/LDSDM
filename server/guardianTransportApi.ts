@@ -51,6 +51,7 @@ import {
 import {
   toFirestoreFields,
   fromFirestoreFields,
+  queryCollectionDocs,
 } from './admissionApi.js';
 import {
   verifyGuardianPinForTransport,
@@ -74,34 +75,6 @@ const PRIMARY_INSTITUTION_ID = 'inst_madrasah_primary';
 
 function collectionUrl(projectId: string, collection: string): string {
   return `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/institutions/${PRIMARY_INSTITUTION_ID}/${collection}`;
-}
-
-/** Lists EVERY doc in a split collection (follows nextPageToken). */
-async function listCollectionDocs(
-  projectId: string,
-  accessToken: string,
-  collection: string
-): Promise<Record<string, any>[]> {
-  const all: Record<string, any>[] = [];
-  let pageToken: string | undefined;
-  do {
-    const url = `${collectionUrl(projectId, collection)}?pageSize=500${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!res.ok) {
-      throw new Error(`Firestore list failed (${collection}): ${res.status}`);
-    }
-    const data: any = await res.json();
-    for (const d of data.documents || []) {
-      const rec = fromFirestoreFields(d.fields || {});
-      const name = String(d.name || '');
-      const docId = name.split('/').pop() || '';
-      all.push({ ...rec, id: (rec as any).id || docId });
-    }
-    pageToken = data.nextPageToken as string | undefined;
-  } while (pageToken);
-  return all;
 }
 
 async function writeTrxSubmissionDoc(
@@ -265,8 +238,17 @@ async function authenticateGuardian(
   studentIdInput: unknown,
   pinInput: unknown
 ): Promise<TransportStudentRef | null> {
-  const students = await listCollectionDocs(projectId, accessToken, 'students');
-  const cleanId = String(studentIdInput || '').trim().toLowerCase();
+  // Targeted lookup (read reduction 13 Dec 2026): was list-all
+  // students per call. Case variants cover the case-insensitive
+  // match below; student IDs are numeric in practice.
+  const rawId = String(studentIdInput || '').trim();
+  const idVariants = [...new Set([rawId, rawId.toUpperCase(), rawId.toLowerCase()])].filter(Boolean);
+  const students = idVariants.length
+    ? await queryCollectionDocs(projectId, accessToken, 'students', [
+        { field: 'studentId', op: 'IN', values: idVariants },
+      ])
+    : [];
+  const cleanId = rawId.toLowerCase();
   const found = students.find(s => (String(s.studentId || '').trim().toLowerCase()) === cleanId);
   if (!found) return null;
   const student = toStudentRef(found);
@@ -300,8 +282,12 @@ export async function handleGuardianInboxApi(req: IncomingMessage, res: ServerRe
       return;
     }
     const [messages, submissions] = await Promise.all([
-      listCollectionDocs(auth.projectId, auth.accessToken, 'guardianMessages'),
-      listCollectionDocs(auth.projectId, auth.accessToken, 'trxSubmissions'),
+      queryCollectionDocs(auth.projectId, auth.accessToken, 'guardianMessages', [
+        { field: 'studentId', op: 'EQUAL', values: [student.id] },
+      ]),
+      queryCollectionDocs(auth.projectId, auth.accessToken, 'trxSubmissions', [
+        { field: 'studentId', op: 'EQUAL', values: [student.id] },
+      ]),
     ]);
     sendJson(res, 200, {
       success: true,
@@ -365,9 +351,25 @@ export async function handleGuardianTrxSubmitApi(req: IncomingMessage, res: Serv
     // fast path for the common sequential case; the atomic backstop
     // is the document id below (create-only — a simultaneous
     // double-submit collides on the same doc id and gets 409).
+    // Duplicate check by referenceNo query instead of listing both
+    // collections. Stored claim referenceNos are normalized
+    // (uppercase); office transaction referenceNos are as typed, so
+    // query case variants. shortcut: a mixed-case office referenceNo
+    // (e.g. AbC123) can slip this pre-check — the atomic TrxID doc id
+    // still guards claim-vs-claim; normalize referenceNo at office
+    // entry to close it fully.
+    const refVariants = [...new Set([
+      normalizeTrxIdValue(data.referenceNo),
+      String(data.referenceNo || '').trim(),
+      String(data.referenceNo || '').trim().toLowerCase(),
+    ])].filter(Boolean);
     const [submissions, transactions] = await Promise.all([
-      listCollectionDocs(auth.projectId, auth.accessToken, 'trxSubmissions'),
-      listCollectionDocs(auth.projectId, auth.accessToken, 'transactions'),
+      queryCollectionDocs(auth.projectId, auth.accessToken, 'trxSubmissions', [
+        { field: 'referenceNo', op: 'IN', values: refVariants },
+      ]),
+      queryCollectionDocs(auth.projectId, auth.accessToken, 'transactions', [
+        { field: 'referenceNo', op: 'IN', values: refVariants },
+      ]),
     ]);
     if (isDuplicateTrxIdForTransport(data.referenceNo, submissions as any, transactions as any)) {
       sendJson(res, 409, {

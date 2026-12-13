@@ -280,8 +280,11 @@ console.log('--- Statics: server endpoint ---');
     srv.includes('getServiceAccountAccessToken('));
   check('(13) handler decides via the pure decideAdmissionApply',
     srv.includes('decideAdmissionApply('));
-  check('(13) list follows nextPageToken (no 500-doc cap)',
-    srv.includes('data.nextPageToken') && srv.includes('&pageToken='));
+  // 13 Dec 2026 read reduction: targeted runQuery replaces list-all
+  // (the old nextPageToken list read every application per submit).
+  check('(13) targeted query, no list-all (read reduction)',
+    srv.includes(':runQuery') && srv.includes('relevantAdmissionApplications') &&
+    !srv.includes('pageSize=500'));
   check('(13) duplicate returns the existing application number',
     srv.includes('DUPLICATE_APPLICATION') && srv.includes('applicationNo'));
   check('(13) writes via the Firestore REST API',
