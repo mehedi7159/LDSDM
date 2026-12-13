@@ -1753,7 +1753,26 @@ export async function writeTrashRecordsToCollection(entries: TrashItem[]): Promi
   const col = trashCollectionRef();
   for (const e of entries || []) {
     if (!e || !e.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(e.id)), stripUndefinedRecord(e), { merge: true });
+    // removedAt: null clears a previous removal mark when the same
+    // entry id is re-trashed (merge would otherwise keep the mark
+    // and the entry would stay hidden).
+    await setDoc(doc(col, String(e.id)), { ...stripUndefinedRecord(e), removedAt: null }, { merge: true });
+  }
+}
+
+/**
+ * 13 Dec 2026 (subject restore did not persist): mark removed trash
+ * docs instead of relying on deleteDoc, which only the super admin
+ * may do. Update is allowed for authenticated users, so the
+ * principal's restore/permanent-delete now leaves a marked doc that
+ * every reader ignores — no orphan re-seeding the bin on reload.
+ */
+export async function markTrashRecordsRemovedInCollection(ids: string[]): Promise<void> {
+  const col = trashCollectionRef();
+  const removedAt = new Date().toISOString();
+  for (const id of ids || []) {
+    if (!id) continue;
+    await setDoc(doc(col, String(id)), { removedAt }, { merge: true });
   }
 }
 
@@ -2190,14 +2209,21 @@ export async function writeTrashOpToCloud(
       );
     }
     // Job 13 (trash split): the removed trash entries also leave the
-    // new trash collection. Best-effort (plan point 3): the super
-    // admin's deleteDoc removes them; anyone else gets
-    // permission-denied and the docs stay as orphans — the trash
-    // feed's exact-match gate then keeps main_store as the source, so
-    // a principal's restore still shows. Permanent delete from trash
-    // stays super-admin-only by the rules, never by this code.
+    // new trash collection. 13 Dec 2026: mark them removedAt first
+    // (update is allowed for the principal; deleteDoc is super-admin
+    // only and stays best-effort) so no orphan doc re-seeds the bin
+    // on reload. Mark EVERY removed entry, stacked twins included —
+    // computeTrashOpRemoval drops twins from the bin too, and an
+    // unmarked twin doc would resurrect the entry (review finding).
     if (ids.length > 0) {
-      await deleteSplitDocsBestEffort(() => deleteTrashRecordsFromCollection(ids));
+      const removedIds = [...new Set([
+        ...ids,
+        ...existingTrash
+          .filter((t: any) => !remainingTrash.includes(t))
+          .map((t: any) => String(t.id)),
+      ])];
+      await markTrashRecordsRemovedInCollection(removedIds);
+      await deleteSplitDocsBestEffort(() => deleteTrashRecordsFromCollection(removedIds));
     }
     await setDoc(ref, payload, { merge: true });
   };

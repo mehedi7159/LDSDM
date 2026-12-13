@@ -294,8 +294,11 @@ export function trashCollectionTakeoverList(
   activeIdsByType: Record<string, Set<string>>
 ): any[] | null {
   const idOf = (r: any) => (r && r.id ? String(r.id) : '');
-  const confirmed = (confirmedTrash || []).filter((r) => idOf(r));
-  const docs = (collectionDocs || []).filter((r) => idOf(r));
+  // 13 Dec 2026: marked docs (removedAt) are entries already removed
+  // by a restore/permanent delete whose deleteDoc was denied — never
+  // seed or show them again.
+  const confirmed = (confirmedTrash || []).filter((r) => idOf(r) && !r.removedAt);
+  const docs = (collectionDocs || []).filter((r) => idOf(r) && !r.removedAt);
   // 5 Dec 2026 (audit fix, Problem 1b): a fresh profile has NO
   // confirmed baseline (main_store is never read since Job 16, and
   // boot hydration seeds only the bin state, not lastConfirmedRef)

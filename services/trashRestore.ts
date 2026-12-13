@@ -87,6 +87,7 @@ export function collectTrashedIds(...bins: (TrashItem[] | undefined)[]): Set<str
   for (const bin of bins || []) {
     if (!Array.isArray(bin)) continue;
     for (const t of bin) {
+      if ((t as any)?.removedAt) continue; // removed entry, doc marked
       if (t?.id) ids.add(String(t.id));
       if ((t as any)?.data?.id) ids.add(String((t as any).data.id));
     }

@@ -7519,6 +7519,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       }
       clearPendingPayloadsForField('trashBin');
       refreshPendingPayloads();
+      // 13 Dec 2026: heal in-session like the delete path — a trash
+      // snapshot that landed mid-restore re-filtered lists through
+      // the old bin; re-run takeover with the updated baseline.
+      applyTrashTakeover(lastCollectionTrashRef.current);
       void rebuildPublicPortalFromCloud();
       setCloudStatus('connected');
       setCloudLastSynced(new Date().toLocaleTimeString());
