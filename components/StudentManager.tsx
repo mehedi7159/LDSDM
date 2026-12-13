@@ -113,7 +113,6 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     bulkUpdateStudents,
     deleteStudent, 
     confirmStudentsCloudSync,
-    removePendingPayloadRecords,
     refreshPendingPayloads,
     isRecordUnconfirmed,
     classes, 
@@ -509,10 +508,12 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       // The old code awaited the confirm (a full-list write that takes
       // 60-120s) before closing, so the modal sat open with Save
       // disabled and the user had to press × (28 Nov audit). On confirm
-      // failure the local edit is reverted (old value stays visible),
-      // its queued upsert is dropped so the revert sticks, and the list
-      // banner offers Retry — never a false cloud-success; the amber
-      // badge shows the real cloud state until the retry lands.
+      // failure the local edit is reverted (old value stays visible)
+      // and the list banner offers Retry — never a false cloud-success.
+      // 13 Dec 2026: the durable queue entry is KEPT (it used to be
+      // dropped here, so a reload after a fast confirm failure lost
+      // the edit permanently). The amber badge shows the real cloud
+      // state, auto-retry replays it, and a reload preserves it.
       setIsSaving(true);
       setSuccess(true);
       setTimeout(() => setSuccess(false), 2000);
@@ -528,7 +529,6 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       void confirmStudentsCloudSync(nextStudents).then((confirmResult) => {
         if (!confirmResult.success) {
           bulkUpdateStudents(prevStudents);
-          removePendingPayloadRecords('students', [savedStudentId]);
           refreshPendingPayloads();
           setPendingStudentSave(nextStudents);
           setPendingStudentId(savedStudentId);
@@ -537,7 +537,6 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       }).catch((err) => {
         console.error('Background student edit cloud confirm failed:', err);
         bulkUpdateStudents(prevStudents);
-        removePendingPayloadRecords('students', [savedStudentId]);
         refreshPendingPayloads();
         setPendingStudentSave(nextStudents);
         setPendingStudentId(savedStudentId);
