@@ -99,6 +99,9 @@ import {
 interface StaffMobileAppProps {
   onLogout?: () => void;
   renderModuleContent?: (moduleKey: string) => React.ReactNode;
+  // Desktop backup shortcut parity: opens Settings > Backup sub-tab
+  // (the standalone backup_recovery tab denies a pure principal).
+  onOpenSettingsSubTab?: (subTab: string) => void;
 }
 
 const cardCls = 'bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/5 rounded-2xl';
@@ -348,7 +351,7 @@ const bnMonthLabel = (yyyyMm: string): string => {
 const localMonthStr = (d = new Date()): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
-export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, renderModuleContent }) => {
+export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, renderModuleContent, onOpenSettingsSubTab }) => {
   const {
     authUser,
     currentMember,
@@ -394,6 +397,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     pinGuardianStudentId,
     logoutAdmin,
     setActiveTab,
+    isAdmin,
+    isSuperAdmin,
   } = useApp();
 
   const { accentTheme, setAccentTheme, darkMode, setDarkMode } = useTheme();
@@ -427,8 +432,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (key === 'teacher') return 'teacher';
     if (key === 'guardian') return 'parent';
     if (key === 'staff') return 'staff';
-    // Phase 1b: principal / super_admin get their own mobile home.
+    // Principal / super_admin / plain admin share the admin-tier home.
     if (key === 'principal' || key === 'super_admin') return 'principal';
+    if (String(raw || '').trim().toLowerCase().replace(/^role_/, '') === 'admin') return 'principal';
     return null;
   };
 
@@ -437,6 +443,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     // home is the only home that makes sense (the PIN student is the
     // guardian's only child).
     if (pinGuardianStudentId) return 'parent';
+    // Plain admin (isAdmin flag, no principal role): same admin-tier
+    // home as principal — desktop parity, no new access (tab gates
+    // in App.tsx still decide what opens).
+    if (isAdmin) return 'principal';
     // (a) account role, then (b) member roleId — non-teacher wins.
     const accountHome = homeForRoleKey(currentUser?.role);
     if (accountHome && accountHome !== 'teacher') return accountHome;
@@ -478,7 +488,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       }
     } catch { /* keep default below */ }
     return 'teacher'; // (f) Default role for standard instructors
-  }, [currentMember, currentUser, currentRole, hasPermission, teachers, authUser, pinGuardianStudentId]);
+  }, [currentMember, currentUser, currentRole, hasPermission, teachers, authUser, pinGuardianStudentId, isAdmin]);
 
   // Multi-role: every effective role that has a mobile home is offered
   // in the switcher; the primary role's home comes first and is the
@@ -538,6 +548,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // the More sheet; lists every admin module grouped like the desktop
   // rail. Each tile opens the module through the existing passthrough.
   const [showAllModules, setShowAllModules] = useState(false);
+  const [moduleSearch, setModuleSearch] = useState('');
 
   // Step 4 (25 Oct 2026): staff leave request screen (NOT self-attendance —
   // staff attendance stays admin-only). Staff-submitted requests are
@@ -1588,7 +1599,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       ];
     }
     if (userRole === 'principal') {
-      // Tutor owner-view nav: Dashboard | Fees | Attendance | Students | More.
+      // Admin-tier nav: হোম | ছাত্র | ফি | হাজিরা | সব মডিউল (directory
+      // opens directly — one tap, no More sheet in between).
       // Fees → cashier_collect (the only native mobile fees module: fee
       // search + collect + receipt). The principal passes canCollectFees
       // (hasPermission always passes for owner/admin/principal), so the
@@ -1602,7 +1614,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         { id: 'action1', label: 'ছাত্র', icon: Users, targetModule: 'mobile_students' as string | null },
         { id: 'action2', label: 'ফি', icon: Wallet, targetModule: 'cashier_collect' as string | null },
         { id: 'action3', label: 'হাজিরা', icon: CheckSquare, targetModule: 'attendance' as string | null },
-        more
+        { id: 'all_modules', label: 'সব মডিউল', icon: LayoutGrid, targetModule: null as string | null }
       ];
     }
     return [
@@ -1708,6 +1720,16 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     // card renders half-hidden under the sticky header.
     window.scrollTo(0, 0);
     setShowAllModules(false);
+    // Backup opens Settings > Backup like the desktop shortcut: the
+    // standalone backup_recovery tab denies a pure principal and
+    // would bounce home. Same screen, no new access.
+    if (moduleKey === 'backup_recovery' && onOpenSettingsSubTab) {
+      onOpenSettingsSubTab('backup');
+      setShowProfile(false);
+      setShowLeave(false);
+      setActiveSubModule('settings');
+      return;
+    }
     // For shared desktop modules, switch the app tab first so the
     // passthrough renders the right module (the old view missed this).
     if (!NATIVE_MODULES.includes(moduleKey) && setActiveTab) {
@@ -1722,6 +1744,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setActiveBottomNav(nav.id);
     if (nav.id === 'more') {
       setMoreOpen(true);
+      return;
+    }
+    if (nav.id === 'all_modules') {
+      window.scrollTo(0, 0);
+      setActiveSubModule(null);
+      setShowProfile(false);
+      setShowLeave(false);
+      setShowAllModules(true);
       return;
     }
     if (nav.id === 'profile') {
@@ -2711,7 +2741,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {bottomNavItems.map(item => {
           const Icon = item.icon;
           const isActive =
-            (item.id === 'home' && !activeSubModule && !showProfile) ||
+            (item.id === 'home' && !activeSubModule && !showProfile && !showAllModules) ||
+            (item.id === 'all_modules' && showAllModules) ||
             (item.id === 'more' && moreActive) ||
             (item.targetModule !== null && item.targetModule === activeSubModule);
           return (
@@ -2871,16 +2902,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     </div>
   );
 
-  // Job 4: "সব মডিউল" directory (principal-only). Every admin module
-  // grouped like the desktop rail (Layout.tsx mainMenuItems). Labels
-  // are the Bangla module names from App.tsx. Tapping a tile calls
-  // handleOpenModule(tab) — the existing passthrough renders the
-  // module. Excluded: dashboard (home IS the dashboard), user_settings
-  // (already in More), superadmin_audit (the principal's gate blocks
-  // it), staff_roles (same destination as the staff directory).
+  // "সব মডিউল" directory (admin-tier: principal/super_admin/admin).
+  // Every desktop module grouped like the desktop rail. Tapping a
+  // tile calls handleOpenModule(tab) — passthrough renders it in
+  // place, no redirect. staff_roles shares the staff directory tile.
   const ALL_MODULE_GROUPS: { title: string; icon: any; items: { tab: string; label: string; icon: any }[] }[] = [
+    { title: 'ড্যাশবোর্ড', icon: Home, items: [
+      { tab: 'dashboard', label: 'ড্যাশবোর্ড', icon: Home },
+    ] },
     { title: 'শিক্ষার্থী ব্যবস্থাপনা', icon: Users, items: [
       { tab: 'students', label: 'ছাত্র তালিকা', icon: Users },
+      { tab: 'student_profile', label: 'ছাত্র প্রোফাইল খুঁজুন', icon: Search },
       { tab: 'student_admission', label: 'নতুন ভর্তি', icon: GraduationCap },
       { tab: 'admission_applications', label: 'ভর্তি আবেদন', icon: FileText },
       { tab: 'class_wise_students', label: 'শ্রেণি ও শাখা', icon: LayoutGrid },
@@ -2938,8 +2970,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     { title: 'সেটিংস ও সিস্টেম', icon: Settings, items: [
       { tab: 'settings', label: 'প্রতিষ্ঠান সেটিংস', icon: Settings },
       { tab: 'branding_settings', label: 'ব্র্যান্ডিং', icon: Palette },
-      { tab: 'recycle_bin', label: 'রিসাইকেল বিন', icon: X },
+      // Recycle bin / superadmin audit: App.tsx gate denies a pure
+      // principal — hide instead of a trap tile that bounces home.
+      ...(isAdmin || isSuperAdmin ? [{ tab: 'recycle_bin', label: 'রিসাইকেল বিন', icon: X }] : []),
+      ...(isSuperAdmin ? [{ tab: 'superadmin_audit', label: 'সুপার অ্যাডমিন অডিট', icon: ShieldCheck }] : []),
       { tab: 'system_diagnostics', label: 'সিস্টেম ডায়াগনস্টিকস', icon: Search },
+      { tab: 'user_settings', label: 'আমার সেটিংস', icon: SlidersHorizontal },
     ] },
     { title: 'ডাটা সুরক্ষা ও ব্যাকআপ', icon: ShieldCheck, items: [
       { tab: 'backup_recovery', label: 'ব্যাকআপ কেন্দ্র', icon: ShieldCheck },
@@ -2953,6 +2989,22 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       { tab: 'islamic_welfare', label: 'ইসলামিক কল্যাণ', icon: Sparkles },
     ] },
   ];
+
+  // Header title for the open module: its own Bangla name (directory
+  // label, else native-screen name), never the role title.
+  const NATIVE_MODULE_LABELS: Record<string, string> = {
+    mobile_students: 'ছাত্র তালিকা', cashier_collect: 'ফি আদায়',
+    teacher_attendance: 'হাজিরা', staff_attendance: 'স্টাফ হাজিরা',
+    teacher_students_dues: 'বকেয়া', teacher_marks: 'নম্বর এন্ট্রি',
+    teacher_notices: 'নোটিশ', teacher_report_attendance: 'হাজিরা রিপোর্ট',
+    teacher_report_result: 'ফলাফল রিপোর্ট', teacher_routine: 'রুটিন',
+  };
+  const activeModuleLabel = activeSubModule
+    ? (ALL_MODULE_GROUPS.flatMap(g => g.items).find(i => i.tab === activeSubModule)?.label
+      || NATIVE_MODULE_LABELS[activeSubModule]
+      || moreItems.find(m => m.moduleKey === activeSubModule)?.label
+      || roleTitleBengali[userRole])
+    : roleTitleBengali[userRole];
 
   // -------------------------------------------------------------
   // SUB-MODULE SCREENS
@@ -2970,8 +3022,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <span>হোম</span>
           </button>
           <div className="flex flex-col items-center">
-            <span className="text-xs font-bold text-[#1e2433] dark:text-white truncate max-w-[180px]">
-              {userRole === 'teacher' ? selectedClass : roleTitleBengali[userRole]}
+            <span className="text-sm font-black text-[#1e2433] dark:text-white truncate max-w-[200px]">
+              {activeModuleLabel}
             </span>
             <span className="text-[10px] text-[#8a93a8]">{schoolProfile.nameBn || schoolProfile.name}</span>
           </div>
@@ -4903,21 +4955,30 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           </button>
         </header>
 
-        <main className="flex-1 p-4 space-y-4 anim-stagger">
+        <main className="flex-1 px-4 py-5 space-y-7 anim-stagger">
+          <div className="relative">
+            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8a93a8]" />
+            <input
+              type="search"
+              value={moduleSearch}
+              onChange={e => setModuleSearch(e.target.value)}
+              placeholder="মডিউল খুঁজুন…"
+              aria-label="মডিউল খুঁজুন"
+              className="w-full min-h-[52px] rounded-2xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 pl-11 pr-4 text-sm font-semibold outline-none focus:border-[#0d9488]"
+            />
+          </div>
           <ServerDataGate dataNameBn="মডিউল তথ্য" dataNameEn="Module data">
           {ALL_MODULE_GROUPS.map(group => {
-            const GroupIcon = group.icon;
-            const oddCount = group.items.length % 2 === 1;
+            const q = moduleSearch.trim().toLowerCase();
+            const items = group.items.filter(item =>
+              !q || item.label.toLowerCase().includes(q) || item.tab.replace(/_/g, ' ').includes(q) || group.title.toLowerCase().includes(q));
+            if (items.length === 0) return null;
+            const oddCount = items.length % 2 === 1;
             return (
-              <section key={group.title} className={`${cardCls} p-4 space-y-3`}>
-                <div className="flex items-center gap-2">
-                  <span className="w-9 h-9 rounded-xl brand-soft brand-text flex items-center justify-center shrink-0">
-                    <GroupIcon size={17} />
-                  </span>
-                  <h2 className="text-sm font-black">{group.title}</h2>
-                </div>
+              <section key={group.title} className="space-y-3">
+                <h2 className="text-[13px] font-black text-[#5b6478] dark:text-slate-400 px-1">{group.title}</h2>
                 <div className="grid grid-cols-2 gap-2.5">
-                  {group.items.map((item, idx) => {
+                  {items.map((item, idx) => {
                     const ItemIcon = item.icon;
                     const isLastOdd = oddCount && idx === group.items.length - 1;
                     return (
@@ -4925,9 +4986,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         key={item.tab}
                         type="button"
                         onClick={() => handleOpenModule(item.tab)}
-                        className={`relative flex items-center gap-3 p-3.5 rounded-2xl min-h-[60px] text-left cursor-pointer active:scale-[0.98] transition-all bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 ${isLastOdd ? 'col-span-2' : ''}`}
+                        className={`relative flex items-center gap-3 p-3.5 rounded-2xl min-h-[64px] text-left cursor-pointer active:scale-[0.98] transition-all bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 ${isLastOdd ? 'col-span-2' : ''}`}
                       >
-                        <span className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-white dark:bg-[#161c2e] brand-text border border-[#e8ecf4] dark:border-white/10">
+                        <span className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 brand-soft brand-text">
                           <ItemIcon size={19} />
                         </span>
                         <span className="text-[13.5px] font-semibold flex-1">{item.label}</span>
@@ -4938,6 +4999,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </section>
             );
           })}
+          {moduleSearch.trim() && ALL_MODULE_GROUPS.every(g => g.items.filter(item =>
+            item.label.toLowerCase().includes(moduleSearch.trim().toLowerCase()) ||
+            item.tab.replace(/_/g, ' ').includes(moduleSearch.trim().toLowerCase())).length === 0) && (
+            <p className="text-center text-sm text-[#8a93a8] py-8">কিছু পাওয়া যায়নি</p>
+          )}
           </ServerDataGate>
         </main>
 
