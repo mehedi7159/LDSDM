@@ -428,7 +428,19 @@ export function getLastMembersSyncStatus(): { cloudOk: boolean } {
   return { cloudOk: lastMembersCloudOk };
 }
 
-export async function getAllInstitutionMembers(institutionId: string): Promise<InstitutionMember[]> {
+// Read-reduce batch 2 (13 Dec 2026): concurrent callers (boot login
+// verdict + pending-applicant refresh) share one members read.
+let membersInFlight: Promise<InstitutionMember[]> | null = null;
+
+export function getAllInstitutionMembers(institutionId: string): Promise<InstitutionMember[]> {
+  if (!membersInFlight) {
+    membersInFlight = fetchAllInstitutionMembers(institutionId)
+      .finally(() => { membersInFlight = null; });
+  }
+  return membersInFlight;
+}
+
+async function fetchAllInstitutionMembers(institutionId: string): Promise<InstitutionMember[]> {
   const membersMap = new Map<string, InstitutionMember>();
 
   // 1. Read from local storage (instant)
