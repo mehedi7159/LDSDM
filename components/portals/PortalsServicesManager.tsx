@@ -697,7 +697,10 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
       {/* ========================================================================= */}
       {activeSubTab === 'guardian_portal' && (
         <div className="space-y-6 animate-in fade-in duration-300">
-          
+          <p className="text-xs font-bold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 rounded-xl px-3 py-2">
+            {isBn ? 'অফিস প্রিভিউ — অভিভাবক এটা দেখে না' : 'Office preview — guardians do not see this'}
+          </p>
+
           {/* Controls Bar */}
  <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">

@@ -221,6 +221,19 @@ const AppContent = () => {
     return () => clearTimeout(timer);
   }, []);
 
+  // Guardian session classification, shared by the tab gate and the
+  // render guards (13 Dec 2026 security fix). Guardian-ONLY = PIN
+  // session, or guardian as the sole role. Guardian SELF view also
+  // covers guardian held alongside a non-admin role: they get their
+  // own child's portal, never the office preview or the Dashboard.
+  const isGuardianOnlySession = !!pinGuardianStudentId || ((effectiveRoles || []).includes('guardian')
+    && (effectiveRoles || []).every(r => r === 'guardian'));
+  const isGuardianSelfView = (!!pinGuardianStudentId || (effectiveRoles || []).includes('guardian'))
+    && !isAdmin && !isSuperAdmin
+    && (authUser?.email || '').toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()
+    && !(effectiveRoles || []).includes('principal')
+    && currentUser?.role !== 'principal';
+
   // Helper function to resolve tab authorization
   const isTabAllowedForUser = (tab: string): boolean => {
     const isOwnerAdmin = isSuperAdmin || isAdmin || currentUser?.role === 'super_admin' || (authUser?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
@@ -243,15 +256,16 @@ const AppContent = () => {
     // permissions still drive the portal's own child-scoped views;
     // this block changes nothing for any other role (a user holding
     // guardian alongside another role keeps the union behaviour).
-    // 'dashboard' stays allowed so the debounced home redirect moves
-    // them to guardian_portal exactly as before.
+    // 'dashboard' is NOT allowed (13 Dec 2026): with it allowed, a
+    // guardian session landing on activeTab='dashboard' rendered the
+    // full principal Dashboard in the mobile shell. The bounce below
+    // now targets homeTab (guardian_portal) at every width.
     // A guardian PIN session (L7) is guardian-only too: it has no
     // roles at all, so the role check alone would let it through the
-    // default-allow switch — it must be pinned to the same four tabs.
-    const isGuardianOnlySession = !!pinGuardianStudentId || ((effectiveRoles || []).includes('guardian')
-      && (effectiveRoles || []).every(r => r === 'guardian'));
+    // default-allow switch — it must be pinned to the same tabs (student_profile renders
+    // only their own child for guardian sessions — see render case).
     if (isGuardianOnlySession) {
-      return tab === 'guardian_portal' || tab === 'notice_board' || tab === 'dashboard' || tab === 'user_settings';
+      return tab === 'guardian_portal' || tab === 'notice_board' || tab === 'user_settings' || tab === 'student_profile';
     }
 
     // Public / universal tabs.
@@ -379,8 +393,9 @@ const AppContent = () => {
   // totals, report doors and operational to-dos that are not their home.
   // Each non-admin role gets its primary work module instead
   // (roleHomeTab). Admin-tier users keep 'dashboard' exactly.
-  // MOBILE IS UNTOUCHED: the redirect below only fires at desktop width;
-  // StaffMobileApp owns the mobile experience.
+  // The redirect below fires at every width: StaffMobileApp owns the
+  // mobile screens, but activeTab must never sit on 'dashboard' for a
+  // non-admin role (the mobile passthrough renders activeTab).
   const primaryRoleKey = normalizeRoleKey(currentUser?.role)
     || normalizeRoleKey(currentMember?.roleId)
     || normalizeRoleKey(authRole)
@@ -394,7 +409,6 @@ const AppContent = () => {
     : (isNonAdminRole && !(effectiveRoles || []).includes('principal'))
     ? roleHomeTab(primaryRoleKey)
     : 'dashboard';
-  const isDesktopWidth = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
 
   // Debounced verification hook to avoid transient screen flashing and redirection loops
   useEffect(() => {
@@ -425,10 +439,10 @@ const AppContent = () => {
     }
 
     // 4. Fast-path check: If immediately allowed, do nothing — EXCEPT a
-    // non-admin role sitting on the principal's Dashboard at desktop
-    // width, which belongs on its role home (see homeTab above).
+    // non-admin role sitting on the principal's Dashboard, which
+    // belongs on its role home at every width (see homeTab above).
     const isAllowed = isTabAllowedForUser(activeTab);
-    const needsHomeRedirect = isNonAdminRole && activeTab === 'dashboard' && homeTab !== 'dashboard' && isDesktopWidth();
+    const needsHomeRedirect = isNonAdminRole && activeTab === 'dashboard' && homeTab !== 'dashboard';
     if (isAllowed && !needsHomeRedirect) {
       return;
     }
@@ -437,13 +451,14 @@ const AppContent = () => {
     // Prevents false-negative redirects while claims, roles, or member records are settling asynchronously
     debounceRedirectRef.current = setTimeout(() => {
       const stillAllowed = isTabAllowedForUser(activeTab);
-      const stillNeedsHome = isNonAdminRole && activeTab === 'dashboard' && homeTab !== 'dashboard' && isDesktopWidth();
+      const stillNeedsHome = isNonAdminRole && activeTab === 'dashboard' && homeTab !== 'dashboard';
       if (!stillAllowed || stillNeedsHome) {
-        // Non-admin desktop users go to their role home (when the home
-        // itself passes the gate); everyone else keeps the historical
-        // 'dashboard' fallback. On mobile the target stays 'dashboard'
-        // so mobile behaviour is unchanged.
-        const target = (isNonAdminRole && isDesktopWidth() && homeTab !== 'dashboard' && isTabAllowedForUser(homeTab))
+        // Non-admin users go to their role home at every width (when
+        // the home itself passes the gate); admin-tier keeps the
+        // 'dashboard' fallback. Mobile used to stay on 'dashboard',
+        // which let a guardian session render the full Dashboard in
+        // the mobile shell (13 Dec 2026 security fix).
+        const target = (isNonAdminRole && homeTab !== 'dashboard' && isTabAllowedForUser(homeTab))
           ? homeTab
           : 'dashboard';
         if (activeTab !== target) {
@@ -517,8 +532,8 @@ const AppContent = () => {
     const isOwnerAdmin = isSuperAdmin || (authUser?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
 
     switch (activeTab) {
-      case 'dashboard': 
-        return <Dashboard />;
+      case 'dashboard':
+        return isGuardianSelfView ? <GuardianPortal /> : <Dashboard />;
       case 'finance':
         return (isOwnerAdmin || isAdmin || isSuperAdmin || hasPermission('finance.view') || hasPermission('fees.view') || hasPermission('payments.view')) 
           ? <FinanceManager initialTab="overview" onNavigateTab={(tab) => setActiveTab(tab)} /> 
@@ -626,8 +641,6 @@ const AppContent = () => {
         // is unchanged, and a non-guardian session never gets a forced
         // id. Inside the view, guardians see the portal variant:
         // DOB / address / guardian email stay hidden (isStaffView).
-        const isGuardianOnlySession = !!pinGuardianStudentId || ((effectiveRoles || []).includes('guardian')
-          && (effectiveRoles || []).every(r => r === 'guardian'));
         const guardianChildId = isGuardianOnlySession
           ? (pinGuardianStudentId || resolveGuardianChildren(currentUser, students, {
               phones: [currentMember?.phone],
@@ -746,9 +759,6 @@ const AppContent = () => {
         // manager (the all-student guardian directory preview is an
         // office tool; it was previously what guardians landed on,
         // which let them browse every student).
-        const isGuardianSelfView = !!pinGuardianStudentId || ((effectiveRoles || []).includes('guardian')
-          && !isAdmin && !isSuperAdmin && !isOwnerAdmin
-          && !(effectiveRoles || []).includes('principal'));
         return isGuardianSelfView
           ? <GuardianPortal />
           : <PortalsServicesManager initialSubTab="guardian_portal" onNavigateTab={(tab) => setActiveTab(tab)} onAdmitApplication={handleTrackerAdmitApplication} />;
@@ -765,7 +775,8 @@ const AppContent = () => {
         return <PortalsServicesManager initialSubTab="islamic_welfare" onNavigateTab={(tab) => setActiveTab(tab)} onAdmitApplication={handleTrackerAdmitApplication} />;
       case 'user_settings':
         return <SettingsPage />;
-      default: return <Dashboard />;
+      default:
+        return <AccessRestrictedView moduleName={language === 'bn' ? 'এই পেজ' : 'This page'} onGoToResults={() => setActiveTab(homeTab)} />;
     }
   };
 
