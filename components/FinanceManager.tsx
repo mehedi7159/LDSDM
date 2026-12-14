@@ -387,6 +387,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           <FinanceOverview
             transactions={transactions}
             students={students}
+            classes={classes}
             feeStructures={feeStructures}
             feeTypes={feeTypes}
             academicYears={academicYears}
