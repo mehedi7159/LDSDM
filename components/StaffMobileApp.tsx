@@ -108,6 +108,15 @@ interface StaffMobileAppProps {
 }
 
 const cardCls = 'bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/5 rounded-2xl';
+// Premium principal/admin palette (14 Dec 2026, Sagor): warm off-white
+// page, deep ink, flat teal accent used sparingly, hairline borders,
+// unified icon chips. Module batches inherit these tokens.
+const premiumPageCls = 'bg-[#f7f5f0] dark:bg-[#0d1210] text-[#14201d] dark:text-[#e8ece9]';
+const premiumCardCls = 'bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] rounded-[20px] shadow-[0_1px_2px_rgba(20,32,29,0.04)]';
+const premiumIconChipCls = 'bg-[#e6f4f1] dark:bg-teal-500/10 text-[#0d9488] dark:text-teal-300';
+const premiumSectionLabelCls = 'text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400';
+const premiumNumberCls = 'tabular-nums tracking-tight text-[#14201d] dark:text-white';
+const premiumHeaderCls = 'bg-[#f7f5f0]/90 dark:bg-[#0d1210]/90 backdrop-blur-xl border-b border-[#e7e2d9] dark:border-white/[0.07]';
 const softBg = 'bg-[#f4f6fb] dark:bg-white/5';
 // Attendance card helpers now live in ./attendance/RosterCard (shared with every roll-call view).
 const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1562,8 +1571,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       // Batch 2 quick actions: the four daily doors.
       return [
         { id: 'admission', title: 'নতুন ভর্তি', icon: UserPlus, moduleKey: 'student_admission', chip: 'brand-soft' },
-        { id: 'finance_collect', title: 'ফি আদায় ও রসিদ', icon: Wallet, moduleKey: 'cashier_collect', chip: 'bg-[#d1fae5] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-300' },
-        { id: 'attendance', title: 'হাজিরা শিট ও রেজিস্টার', icon: CheckSquare, moduleKey: 'attendance', chip: 'bg-[#d1fae5] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-300' },
+        { id: 'finance_collect', title: 'ফি আদায় ও রসিদ', icon: Wallet, moduleKey: 'cashier_collect', chip: 'brand-soft' },
+        { id: 'attendance', title: 'হাজিরা শিট ও রেজিস্টার', icon: CheckSquare, moduleKey: 'attendance', chip: 'brand-soft' },
         { id: 'notices', title: 'নোটিশ', icon: Bell, moduleKey: 'notice_board', chip: 'brand-soft' }
       ];
     }
@@ -2780,7 +2789,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // safe-area padding. The 5th tab is "More" (bottom sheet), not profile.
   const BottomNav = (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-50 bg-white/95 dark:bg-[#161c2e]/95 backdrop-blur-xl border-t border-[#e8ecf4] dark:border-white/5 shadow-[0_-8px_24px_-12px_rgba(30,36,51,0.18)]"
+      className="fixed bottom-0 left-0 right-0 z-50 bg-[#fdfcfa]/95 dark:bg-[#111714]/95 backdrop-blur-xl border-t border-[#e7e2d9] dark:border-white/[0.07]"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       {brandCss}
@@ -2799,15 +2808,16 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               aria-label={item.label}
               className="relative flex flex-col items-center justify-center gap-1 min-h-[56px] cursor-pointer"
             >
+              {isActive && <span className="premium-nav-pill absolute top-1.5 h-8 w-14 rounded-full bg-[#e6f4f1] dark:bg-teal-500/15" />}
               <Icon
                 size={22}
                 strokeWidth={isActive ? 2.4 : 2}
-                className={isActive ? 'brand-text' : 'text-[#8a93a8] dark:text-slate-500'}
+                className={`relative ${isActive ? 'brand-text' : 'text-[#8a948e] dark:text-slate-500'}`}
               />
-              <span className={`text-[11px] font-semibold leading-none ${isActive ? 'brand-text' : 'text-[#8a93a8] dark:text-slate-500'}`}>
+              <span className={`relative text-[11px] font-semibold leading-none ${isActive ? 'brand-text' : 'text-[#8a948e] dark:text-slate-500'}`}>
                 {item.label}
               </span>
-              <span className={`absolute bottom-1.5 w-1.5 h-1.5 rounded-full brand-bg transition-opacity ${isActive ? 'opacity-100' : 'opacity-0'}`} />
+              
               {/* Teacher dues tab: real count of students with dues in
                   the teacher's class (Tutor's Fees badge equivalent). */}
               {item.id === 'action2' && userRole === 'teacher' && classDuesSummary.dueStudentsCount > 0 && (
@@ -3058,12 +3068,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // -------------------------------------------------------------
   if (activeSubModule) {
     return (
-      <div className="min-h-screen bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100 flex flex-col pb-24">
+      <div className={`min-h-screen ${userRole === 'principal' ? premiumPageCls : 'bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100'} flex flex-col pb-24`}>
         {/* Sticky header */}
-        <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#161c2e]/95 backdrop-blur-xl border-b border-[#e8ecf4] dark:border-white/5 px-4 py-3 flex items-center justify-between">
+        <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3 flex items-center justify-between`}>
           <button
             onClick={goHome}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 text-[#1e2433] dark:text-slate-200 text-xs font-bold cursor-pointer active:scale-95 transition-all"
+            className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#14201d] dark:text-slate-200 text-xs font-bold cursor-pointer active:scale-95 transition-all"
           >
             <ArrowLeft size={15} />
             <span>হোম</span>
@@ -3081,7 +3091,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             onClick={() => { setActiveSubModule(null); setShowAllModules(false); window.scrollTo(0, 0); setShowProfile(true); }}
             aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
             title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-            className="w-9 h-9 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm cursor-pointer active:scale-95 transition-all shrink-0"
+            className="w-11 h-11 rounded-2xl brand-flat text-white font-bold flex items-center justify-center text-sm cursor-pointer active:scale-95 transition-all shrink-0"
           >
             {initialLetter}
           </button>
@@ -4978,17 +4988,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // -------------------------------------------------------------
   if (showAllModules) {
     return (
-      <div className="min-h-screen bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100 flex flex-col pb-24">
-        <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#161c2e]/95 backdrop-blur-xl border-b border-[#e8ecf4] dark:border-white/5 px-4 py-3 flex items-center justify-between">
+      <div className={`min-h-screen ${premiumPageCls} flex flex-col pb-24`}>
+        <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3 flex items-center justify-between`}>
           <button
             onClick={goHome}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 text-[#1e2433] dark:text-slate-200 text-xs font-bold cursor-pointer active:scale-95 transition-all"
+            className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#14201d] dark:text-slate-200 text-xs font-bold cursor-pointer active:scale-95 transition-all"
           >
             <ArrowLeft size={15} />
             <span>হোম</span>
           </button>
           <div className="flex flex-col items-center">
-            <span className="text-xs font-bold text-[#1e2433] dark:text-white truncate max-w-[180px]">সব মডিউল</span>
+            <span className="text-sm font-black text-[#14201d] dark:text-white truncate max-w-[180px]">সব মডিউল</span>
             <span className="text-[10px] text-[#8a93a8]">{schoolProfile.nameBn || schoolProfile.name}</span>
           </div>
           <button
@@ -4996,13 +5006,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             onClick={() => { setShowAllModules(false); window.scrollTo(0, 0); setShowProfile(true); }}
             aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
             title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-            className="w-9 h-9 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm cursor-pointer active:scale-95 transition-all shrink-0"
+            className="w-11 h-11 rounded-2xl brand-flat text-white font-bold flex items-center justify-center text-sm cursor-pointer active:scale-95 transition-all shrink-0"
           >
             {initialLetter}
           </button>
         </header>
 
-        <main className="flex-1 px-4 py-5 space-y-7 anim-stagger">
+        <main className="flex-1 px-5 py-6 space-y-8 anim-stagger">
           <div className="relative">
             <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8a93a8]" />
             <input
@@ -5011,7 +5021,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               onChange={e => setModuleSearch(e.target.value)}
               placeholder="মডিউল খুঁজুন…"
               aria-label="মডিউল খুঁজুন"
-              className="w-full min-h-[52px] rounded-2xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 pl-11 pr-4 text-sm font-semibold outline-none focus:border-[#0d9488]"
+              className="w-full min-h-[52px] rounded-[20px] bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 pl-11 pr-4 text-sm font-semibold outline-none focus:border-[#0d9488] focus:ring-2 focus:ring-[#0d9488]/20 placeholder:text-[#9aa39d]"
             />
           </div>
           <ServerDataGate dataNameBn="মডিউল তথ্য" dataNameEn="Module data">
@@ -5023,7 +5033,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             const oddCount = items.length % 2 === 1;
             return (
               <section key={group.title} className="space-y-3">
-                <h2 className="text-[13px] font-black text-[#5b6478] dark:text-slate-400 px-1">{group.title}</h2>
+                <h2 className={`${premiumSectionLabelCls} px-1`}>{group.title}</h2>
                 <div className="grid grid-cols-2 gap-2.5">
                   {items.map((item, idx) => {
                     const ItemIcon = item.icon;
@@ -5033,9 +5043,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         key={item.tab}
                         type="button"
                         onClick={() => handleOpenModule(item.tab)}
-                        className={`relative flex items-center gap-3 p-3.5 rounded-2xl min-h-[64px] text-left cursor-pointer active:scale-[0.98] transition-all bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 ${isLastOdd ? 'col-span-2' : ''}`}
+                        className={`relative flex items-center gap-3 p-4 ${premiumCardCls} min-h-[68px] text-left cursor-pointer active:scale-[0.98] transition-all ${isLastOdd ? 'col-span-2' : ''}`}
                       >
-                        <span className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 brand-soft brand-text">
+                        <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${premiumIconChipCls}`}>
                           <ItemIcon size={19} />
                         </span>
                         <span className="text-[13.5px] font-semibold flex-1">{item.label}</span>
@@ -5470,9 +5480,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const cashierBarMax = Math.max(cashierFigures.todayIncome, todayExpense, 1);
 
   return (
-    <div className="min-h-screen bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100 flex flex-col pb-24">
+    <div className={`min-h-screen ${userRole === 'principal' ? premiumPageCls : 'bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100'} flex flex-col pb-24`}>
       {/* Top bar — sticky with soft blur */}
-      <header className="sticky top-0 z-40 bg-[#f4f6fb]/85 dark:bg-[#0e1220]/85 backdrop-blur-xl px-4 pt-4 pb-3 flex items-center gap-3">
+      <header className={`sticky top-0 z-40 ${userRole === 'principal' ? 'bg-[#f7f5f0]/90 dark:bg-[#0d1210]/90' : 'bg-[#f4f6fb]/85 dark:bg-[#0e1220]/85'} backdrop-blur-xl px-5 pt-5 pb-3 flex items-center gap-3`}>
         {/* Profile avatar — a real button: opens the profile screen
             (name, email, role + logout live there already). */}
         <button
@@ -5485,8 +5495,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           {initialLetter}
         </button>
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-medium text-[#5b6478] dark:text-slate-400">{todayGreeting.greeting} 👋</p>
-          <h1 className="text-lg font-black leading-snug break-words">{displayName}</h1>
+          <p className="text-xs font-medium text-[#7a847e] dark:text-slate-400">{todayGreeting.greeting}</p>
+          <h1 className="text-xl font-black leading-snug break-words tracking-tight">{displayName}</h1>
         </div>
         {/* Tutor-style accent + mode picker — one tap applies app-wide
             via ThemeContext (accent + dark mode persist to localStorage). */}
@@ -5592,16 +5602,16 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       {successToast}
       {attendanceCloudFailureToast}
 
-      <main className="flex-1 p-4 space-y-4 anim-stagger">
+      <main className="flex-1 px-5 py-4 space-y-5 anim-stagger">
         <ServerDataGate dataNameBn="ড্যাশবোর্ড তথ্য" dataNameEn="Dashboard data">
         {mobileVisibleSections.includes('hero') && (
         <div data-dashboard-section="hero" style={{ order: mobileVisibleSections.indexOf('hero') }}>
         {/* HERO — light greeting + quick actions inside (Tutor App pattern:
             greeting, badges, QUICK ACTIONS row) */}
-        <section className="bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5">
+        <section className={userRole === 'principal' ? `${premiumCardCls} p-6` : 'bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5'}>
           <div>
             <p className="text-[13px] font-medium text-slate-500 dark:text-slate-400">{todayGreeting.fullDateText}</p>
-            <h2 className="text-[22px] font-black mt-0.5 leading-snug text-slate-900 dark:text-white">{roleTitleBengali[userRole]}</h2>
+            <h2 className="text-[26px] font-black mt-1 leading-snug tracking-tight text-[#14201d] dark:text-white">{roleTitleBengali[userRole]}</h2>
             <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{schoolProfile.nameBn || schoolProfile.name}</p>
 
             <div className="flex flex-wrap gap-1.5 mt-3">
@@ -5664,9 +5674,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       }
                       handleOpenModule(a.moduleKey);
                     }}
-                    className="flex flex-col items-center justify-center gap-1.5 rounded-[20px] py-3 px-1 min-h-[72px] bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 active:bg-slate-100 dark:active:bg-slate-700 active:scale-95 transition-all cursor-pointer"
+                    className={userRole === 'principal' ? `flex flex-col items-center justify-center gap-2 py-3.5 px-1 min-h-[76px] ${premiumCardCls} active:scale-95 transition-all cursor-pointer` : 'flex flex-col items-center justify-center gap-1.5 rounded-[20px] py-3 px-1 min-h-[72px] bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 active:bg-slate-100 dark:active:bg-slate-700 active:scale-95 transition-all cursor-pointer'}
                   >
-                    <TileIcon size={22} className="text-teal-600 dark:text-teal-400" />
+                    <span className={userRole === 'principal' ? `w-11 h-11 rounded-2xl flex items-center justify-center ${premiumIconChipCls}` : ''}><TileIcon size={22} className="text-teal-600 dark:text-teal-400" /></span>
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 leading-tight text-center">
                       {tileLabels[a.id] || a.title}
                     </span>
@@ -5698,7 +5708,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       )}
       {userRole === 'principal' && mobileVisibleSections.includes('notices') && principalDashboard.urgentNotices.length > 0 && (
         <div data-dashboard-section="notices">
-          <section className={`${cardCls} p-4 space-y-1`}>
+          <section className={`${premiumCardCls} p-4 space-y-1`}>
             <h3 className="text-sm font-black px-1 pb-1">{isEn ? 'Urgent notices' : 'জরুরি নোটিশ'}</h3>
             {principalDashboard.urgentNotices.map(n => (
               <button
@@ -5722,11 +5732,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {/* STAT CARDS — icon chip on top, big value, soft label (Tutor App pattern) */}
         <section className="grid grid-cols-2 gap-3">
           {statsRow.map((s, i) => (
-            <div key={i} className={`${cardCls} p-4${statsRow.length % 2 === 1 && i === statsRow.length - 1 ? ' col-span-2' : ''}`}>
+            <div key={i} className={`${userRole === 'principal' ? premiumCardCls : cardCls} p-5${statsRow.length % 2 === 1 && i === statsRow.length - 1 ? ' col-span-2' : ''}`}>
               {/* Last card spans both columns when the count is odd —
                   a 3-card grid never leaves an empty 4th cell. */}
-              <p className="text-xl font-black leading-tight break-words">{s.value}</p>
-              <p className="text-[11px] font-medium text-[#5b6478] dark:text-slate-400 mt-0.5 leading-snug">{s.label}</p>
+              <p className={`text-[26px] font-black leading-tight break-words ${userRole === 'principal' ? premiumNumberCls : ''}`}>{s.value}</p>
+              <p className={`${userRole === 'principal' ? premiumSectionLabelCls : 'text-[11px] font-medium text-[#5b6478] dark:text-slate-400'} mt-1.5 leading-snug`}>{s.label}</p>
             </div>
           ))}
         </section>
@@ -5737,7 +5747,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {/* PRINCIPAL today's tasks — pending work only; empty = all clear. */}
         {userRole === 'principal' && mobileVisibleSections.includes('tasks') && (
           <div data-dashboard-section="tasks">
-            <section className={`${cardCls} p-4 space-y-1`}>
+            <section className={`${premiumCardCls} p-4 space-y-1`}>
               <h3 className="text-sm font-black px-1 pb-1 flex items-center gap-2">
                 <ListChecks size={16} className="text-teal-600 dark:text-teal-400" />
                 {isEn ? "Today's tasks" : 'আজকের করণীয়'}
@@ -6395,10 +6405,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             pattern), real ledger money only. */}
         {userRole === 'principal' && mobileVisibleSections.includes('attendance') && (
           <div data-dashboard-section="attendance">
-          <section className={`${cardCls} p-5 space-y-3`}>
+          <section className={`${premiumCardCls} p-5 space-y-3`}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl bg-[#dbeafe] dark:bg-blue-500/15 text-[#2563eb] dark:text-blue-300 flex items-center justify-center">
+                <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
                   <Sun size={15} />
                 </span>
                 {isEn ? "Today's report" : 'আজকের প্রতিবেদন'}
@@ -6411,17 +6421,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
-                <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'Collected' : 'আদায়'}</p>
-                <p className="text-[14px] font-black text-[#059669] dark:text-emerald-300 mt-1">৳{toBn(cashierFigures.todayIncome.toLocaleString())}</p>
+              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Collected' : 'আদায়'}</p>
+                <p className="text-[15px] font-black tabular-nums text-[#059669] dark:text-emerald-300 mt-1">৳{toBn(cashierFigures.todayIncome.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
-                <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'Expense' : 'খরচ'}</p>
-                <p className="text-[14px] font-black text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(todayExpense.toLocaleString())}</p>
+              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Expense' : 'খরচ'}</p>
+                <p className="text-[15px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(todayExpense.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
-                <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'Net' : 'নিট'}</p>
-                <p className="text-[14px] font-black mt-1">৳{toBn(cashierNet.toLocaleString())}</p>
+              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Net' : 'নিট'}</p>
+                <p className="text-[15px] font-black tabular-nums mt-1">৳{toBn(cashierNet.toLocaleString())}</p>
               </div>
             </div>
             {principalTodayAttendance.total === 0 ? (
@@ -6431,7 +6441,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             ) : (
               <div className="flex items-center justify-between pt-1">
                 <span className="text-xs font-bold">{isEn ? 'Student attendance today' : 'আজ শিক্ষার্থী হাজিরা'}</span>
-                <span className="text-xs font-black">
+                <span className={`text-sm font-black ${premiumNumberCls}`}>
                   {toBn(principalTodayAttendance.rate)}% · {toBn(principalTodayAttendance.present)}/{toBn(principalTodayAttendance.total)}
                 </span>
               </div>
@@ -6445,10 +6455,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             report, same Collect/WhatsApp/call handlers. */}
         {userRole === 'principal' && mobileVisibleSections.includes('finance') && (
           <div data-dashboard-section="finance">
-          <section className={`${cardCls} p-5 space-y-3`}>
+          <section className={`${premiumCardCls} p-5 space-y-3`}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300 flex items-center justify-center">
+                <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
                   <Wallet size={15} />
                 </span>
                 {isEn ? 'Due report' : 'বকেয়া রিপোর্ট'}
@@ -6461,17 +6471,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
-                <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'This month' : 'চলতি মাস'}</p>
-                <p className="text-[14px] font-black text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
+              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
+                <p className={premiumSectionLabelCls}>{isEn ? 'This month' : 'চলতি মাস'}</p>
+                <p className="text-[15px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
-                <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? '1 month old' : '১ মাস আগের'}</p>
-                <p className="text-[14px] font-black text-[#d97706] dark:text-amber-300 mt-1">৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
+              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
+                <p className={premiumSectionLabelCls}>{isEn ? '1 month old' : '১ মাস আগের'}</p>
+                <p className="text-[15px] font-black tabular-nums text-[#d97706] dark:text-amber-300 mt-1">৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
-                <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
-                <p className="text-[14px] font-black text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
+              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
+                <p className={premiumSectionLabelCls}>{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
+                <p className="text-[15px] font-black tabular-nums text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
               </div>
             </div>
             {cashierAging.agedRows.length === 0 ? (
@@ -6498,7 +6508,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       {canCollectFees && r.profile && (
                         <button
                           onClick={() => { handleSelectFeeStudent(r.profile!); handleOpenModule('cashier_collect'); }}
-                          className="px-3 h-9 rounded-full bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300 text-[11px] font-black flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer"
+                          className={`px-3.5 min-h-[44px] rounded-full text-[11px] font-black flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer ${premiumIconChipCls}`}
                         >
                           <Wallet size={13} />
                           {isEn ? 'Collect' : 'আদায়'}
@@ -6510,7 +6520,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           target="_blank"
                           rel="noreferrer"
                           aria-label="WhatsApp reminder"
-                          className="w-9 h-9 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-all"
+                          className="w-11 h-11 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-all"
                         >
                           <MessageCircle size={15} />
                         </a>
@@ -6519,7 +6529,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         <a
                           href={`tel:${r.student.guardianPhone}`}
                           aria-label="Call guardian"
-                          className="w-9 h-9 rounded-full bg-[#dbeafe] dark:bg-blue-500/15 text-[#2563eb] dark:text-blue-300 flex items-center justify-center shrink-0 active:scale-95 transition-all"
+                          className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}
                         >
                           <Phone size={15} />
                         </a>
@@ -6537,10 +6547,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             monthly attendance from recorded days only. */}
         {userRole === 'principal' && (
           <div data-dashboard-section="incomeExpense">
-          <section className={`${cardCls} p-5 space-y-3`}>
+          <section className={`${premiumCardCls} p-5 space-y-3`}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl brand-soft flex items-center justify-center">
+                <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
                   <BarChart3 size={15} />
                 </span>
                 {isEn ? "This month's report" : 'এই মাসের প্রতিবেদন'}
@@ -6562,7 +6572,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             </div>
             <div className="flex items-center justify-between text-[12px] font-black pt-2 border-t border-dashed border-[#e8ecf4] dark:border-white/10">
               <span>{isEn ? 'Net' : 'নিট'}</span>
-              <span>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
+              <span className={premiumNumberCls}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
             </div>
             {principalMonthSummary.attTotal === 0 ? (
               <p className="text-xs font-semibold text-[#8a93a8] py-1">
@@ -6584,10 +6594,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             paid from the shared dues summary + today's collection. */}
         {userRole === 'principal' && mobileVisibleSections.includes('feeCollection') && (
           <div data-dashboard-section="feeCollection">
-            <section className={`${cardCls} p-5 space-y-3`}>
+            <section className={`${premiumCardCls} p-5 space-y-3`}>
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-black flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-xl brand-soft flex items-center justify-center">
+                  <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
                     <Wallet size={15} />
                   </span>
                   {isEn ? 'Fee collection' : 'ফি আদায়'}
@@ -6616,10 +6626,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             merit/at-risk detail lives behind the reports door. */}
         {userRole === 'principal' && mobileVisibleSections.includes('academic') && (
           <div data-dashboard-section="academic">
-            <section className={`${cardCls} p-5 space-y-3`}>
+            <section className={`${premiumCardCls} p-5 space-y-3`}>
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-black flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-xl brand-soft flex items-center justify-center">
+                  <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
                     <GraduationCap size={15} />
                   </span>
                   {isEn ? 'Academic overview' : 'একাডেমিক চিত্র'}
@@ -6633,7 +6643,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   {principalDashboard.classCounts.map(c => (
-                    <div key={c.name} className="flex items-center justify-between rounded-xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 px-3 py-2.5">
+                    <div key={c.name} className="flex items-center justify-between rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-2.5">
                       <span className="text-[12px] font-bold truncate">{c.name}</span>
                       <span className="text-[12px] font-black shrink-0">{toBn(c.count)} {isEn ? '' : 'জন'}</span>
                     </div>
@@ -6656,7 +6666,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {/* PRINCIPAL reports + report doors (desktop counterparts). */}
         {userRole === 'principal' && mobileVisibleSections.includes('reports') && (
           <div data-dashboard-section="reports">
-            <button type="button" onClick={() => handleOpenModule('admin_reports')} className={`w-full text-left ${cardCls} p-4 min-h-[56px] flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-all`}>
+            <button type="button" onClick={() => handleOpenModule('admin_reports')} className={`w-full text-left ${premiumCardCls} p-4 min-h-[56px] flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-all`}>
               <span className="w-10 h-10 rounded-xl brand-soft flex items-center justify-center shrink-0"><BarChart3 size={17} /></span>
               <span className="flex-1 text-sm font-black">{isEn ? 'Madrasa reports' : 'মাদ্রাসা রিপোর্ট'}</span>
               <ChevronRight size={16} className="text-[#c3c9d9] shrink-0" />
@@ -6665,7 +6675,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         )}
         {userRole === 'principal' && mobileVisibleSections.includes('doors') && (
           <div data-dashboard-section="doors">
-            <section className={`${cardCls} p-4 space-y-3`}>
+            <section className={`${premiumCardCls} p-4 space-y-3`}>
               <h3 className="text-sm font-black px-1">{isEn ? 'Reports' : 'প্রতিবেদন'}</h3>
               <div className="grid grid-cols-2 gap-2">
                 {[
@@ -6677,7 +6687,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 ].map(r => {
                   const RIcon = r.icon;
                   return (
-                    <button key={r.tab} type="button" onClick={() => handleOpenModule(r.tab)} className="flex items-center gap-2 rounded-xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-all">
+                    <button key={r.tab} type="button" onClick={() => handleOpenModule(r.tab)} className="flex items-center gap-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-all">
                       <RIcon size={17} className="text-teal-600 dark:text-teal-400 shrink-0" />
                       <span className="text-[12px] font-bold leading-tight">{r.label}</span>
                     </button>
@@ -6702,7 +6712,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
         {/* Next-task nudge (all roles) */}
         <section className={`${cardCls} p-4 flex items-center gap-3`}>
-          <span className="w-10 h-10 rounded-xl bg-[#fef3c7] dark:bg-amber-500/15 text-[#d97706] dark:text-amber-300 flex items-center justify-center shrink-0">
+          <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${premiumIconChipCls}`}>
             <FileText size={17} />
           </span>
           <div className="min-w-0">
