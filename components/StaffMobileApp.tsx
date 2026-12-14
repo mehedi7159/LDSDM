@@ -13,7 +13,8 @@ import {
   type DashboardLayout
 } from '../services/dashboardLayout';
 import { resolveGuardianChildren } from '../services/guardianScope';
-import { getAdmissionApplications } from '../services/admissionApplicationsService';
+import { getAdmissionApplications, updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
+import { scheduledExamSubjectIds } from '../services/examService';
 import { PWAInstallButton } from './ui/PWAInstallButton';
 import { ServerDataGate } from './ui/ServerDataGate';
 import { OfflineIndicator } from './ui/OfflineIndicator';
@@ -1207,6 +1208,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
   // 4. Marks Entry state (teacher)
   const [selectedExamId, setSelectedExamId] = useState<string>(() => exams[0]?.id || '');
+  // Batch 3 native pages state.
+  const [mobileExamId, setMobileExamId] = useState<string>('');
+  const [mobileSubjectsClass, setMobileSubjectsClass] = useState<string>('');
+  const [mobileRoutineClass, setMobileRoutineClass] = useState<string>('');
+  const [admissionsVersion, setAdmissionsVersion] = useState(0);
   const classSubjects = useMemo(() => {
     return subjects.filter(sub => sub.classLevel === selectedClass || sub.classId === selectedClass);
   }, [subjects, selectedClass]);
@@ -1757,10 +1763,25 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     staff: 'mobile_staff',
     user_roles: 'mobile_staff',
   };
-  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_notices', 'mobile_staff'];
+  // Batch 3: principal/admin-only native routes. Guardian sessions
+  // keep guardian_portal as their own portal — never remapped.
+  const PRINCIPAL_NATIVE_ROUTES: Record<string, string> = {
+    exam_settings: 'mobile_exams',
+    marks: 'teacher_marks',
+    subjects: 'mobile_subjects',
+    class_routine: 'mobile_routine',
+    admin_reports: 'mobile_reports',
+    academic_reports: 'mobile_reports',
+    settings: 'mobile_settings',
+    guardian_portal: 'mobile_portals',
+    admission_applications: 'mobile_admissions',
+    online_admissions: 'mobile_admissions',
+  };
+  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions'];
 
   const handleOpenModule = (rawModuleKey: string) => {
-    const moduleKey = DIRECTORY_NATIVE_ROUTES[rawModuleKey] || rawModuleKey;
+    const routes = userRole === 'principal' ? PRINCIPAL_NATIVE_ROUTES : {};
+    const moduleKey = routes[rawModuleKey] || DIRECTORY_NATIVE_ROUTES[rawModuleKey] || rawModuleKey;
     // Every screen opens at its top: without this, the browser keeps
     // the previous screen's scroll position and the new screen's first
     // card renders half-hidden under the sticky header.
@@ -1781,6 +1802,22 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (!NATIVE_MODULES.includes(moduleKey) && setActiveTab) {
       setActiveTab(moduleKey as any);
     }
+    setShowProfile(false);
+    setShowLeave(false);
+    setActiveSubModule(moduleKey);
+  };
+
+  // Deep editing stays on the shared desktop module, clearly labelled
+  // 'ডেস্কটপে সম্পাদনা' at the door — bypasses native remapping.
+  const openDesktopModule = (moduleKey: string) => {
+    window.scrollTo(0, 0);
+    setShowAllModules(false);
+    if (moduleKey === 'backup_recovery' && onOpenSettingsSubTab) {
+      onOpenSettingsSubTab('backup');
+      setActiveSubModule('settings');
+      return;
+    }
+    if (setActiveTab) setActiveTab(moduleKey as any);
     setShowProfile(false);
     setShowLeave(false);
     setActiveSubModule(moduleKey);
@@ -3263,6 +3300,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     teacher_attendance: 'হাজিরা', staff_attendance: 'স্টাফ হাজিরা',
     teacher_students_dues: 'বকেয়া', teacher_marks: 'নম্বর এন্ট্রি',
     teacher_notices: 'নোটিশ', teacher_report_attendance: 'হাজিরা রিপোর্ট',
+    mobile_exams: 'পরীক্ষা ব্যবস্থাপনা', mobile_subjects: 'বিষয়সমূহ', mobile_routine: 'ক্লাস রুটিন',
+    mobile_reports: 'রিপোর্ট', mobile_settings: 'প্রতিষ্ঠান সেটিংস', mobile_portals: 'পোর্টাল ও সেবা',
+    mobile_admissions: 'ভর্তি আবেদন',
     teacher_report_result: 'ফলাফল রিপোর্ট', teacher_routine: 'রুটিন',
   };
   const activeModuleLabel = activeSubModule
@@ -5562,6 +5602,356 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </article>
                   ))}
                 </section>
+              </div>
+            );
+          })()}
+
+
+          {/* ============ BATCH 3: EXAMS ============ */}
+          {activeSubModule === 'mobile_exams' && (() => {
+            const selected = exams.find(e => e.id === mobileExamId) || null;
+            if (selected) {
+              const ids = scheduledExamSubjectIds(selected.id, examSubjectAssignments, subjects);
+              const byClass = classes.filter(c => c.status !== 'INACTIVE').map(c => ({
+                name: c.name,
+                list: subjects.filter(sub => ids.has(sub.id) && (sub.classLevel === c.name || (sub as any).classId === c.name)),
+              })).filter(g => g.list.length > 0);
+              const open = isMarkEntryAllowedForExam(selected, markEntryEnabled);
+              return (
+                <div className="space-y-4">
+                  <button type="button" onClick={() => setMobileExamId('')} className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-xs font-bold cursor-pointer active:scale-95 transition-all">
+                    <ArrowLeft size={15} /> সব পরীক্ষা
+                  </button>
+                  <section className={`${premiumCardCls} p-5 space-y-2`}>
+                    <h3 className="text-[17px] font-black">{selected.nameBn || selected.name}</h3>
+                    <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">
+                      {selected.startDate || '—'} — {selected.endDate || '—'} · {toBn(ids.size)}টি বিষয় নির্ধারিত
+                    </p>
+                    <span className={`inline-block px-3 py-1.5 rounded-full text-[11px] font-black ${open ? 'bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300' : 'bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300'}`}>
+                      নম্বর এন্ট্রি {open ? 'খোলা' : 'বন্ধ'}
+                    </span>
+                    <div className="grid grid-cols-2 gap-2 pt-2">
+                      <button type="button" onClick={() => { setSelectedExamId(selected.id); handleOpenModule('teacher_marks'); }} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">নম্বর এন্ট্রি</button>
+                      <button type="button" onClick={() => openDesktopModule('results')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">ফলাফল ও মার্কশিট</button>
+                      <button type="button" onClick={() => openDesktopModule('exam_settings')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">আসন পরিকল্পনা ও বিষয় সাজানো · ডেস্কটপে সম্পাদনা</button>
+                      <button type="button" onClick={() => openDesktopModule('tabulation_sheet')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">ট্যাবুলেশন শিট · ডেস্কটপে</button>
+                    </div>
+                  </section>
+                  {byClass.map(g => (
+                    <section key={g.name} className={`${premiumCardCls} p-5 space-y-2`}>
+                      <h3 className={premiumSectionLabelCls}>{g.name} · {toBn(g.list.length)}টি</h3>
+                      {g.list.map(sub => (
+                        <div key={sub.id} className="flex items-center justify-between gap-3 text-[13px]">
+                          <span className="font-bold truncate">{sub.nameBn || sub.name}</span>
+                          <span className={`font-black shrink-0 ${premiumNumberCls}`}>{toBn(sub.fullMarks)}</span>
+                        </div>
+                      ))}
+                    </section>
+                  ))}
+                  {byClass.length === 0 && <p className="text-xs font-semibold text-[#7a847e] dark:text-slate-400">কোনো বিষয় নির্ধারিত নেই।</p>}
+                </div>
+              );
+            }
+            return (
+              <div className="space-y-3">
+                {exams.length === 0 && <p className="text-xs font-semibold text-[#7a847e] dark:text-slate-400">কোনো পরীক্ষা নেই।</p>}
+                {exams.map(e => {
+                  const count = scheduledExamSubjectIds(e.id, examSubjectAssignments, subjects).size;
+                  const open = isMarkEntryAllowedForExam(e, markEntryEnabled);
+                  return (
+                    <button key={e.id} type="button" onClick={() => { setMobileExamId(e.id); window.scrollTo(0, 0); }}
+                      className={`${premiumCardCls} w-full p-5 text-left cursor-pointer active:scale-[0.99] transition-all`}>
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-[15px] font-black truncate">{e.nameBn || e.name}</p>
+                        <ChevronRight size={16} className="shrink-0 text-[#7a847e]" />
+                      </div>
+                      <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400 mt-1">
+                        {e.startDate || '—'} — {e.endDate || '—'} · {toBn(count)}টি বিষয় · নম্বর এন্ট্রি {open ? 'খোলা' : 'বন্ধ'}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
+          {/* ============ BATCH 3: SUBJECTS ============ */}
+          {activeSubModule === 'mobile_subjects' && (() => {
+            const classNames = classes.filter(c => c.status !== 'INACTIVE').map(c => c.name);
+            const active = mobileSubjectsClass && classNames.includes(mobileSubjectsClass) ? mobileSubjectsClass : (classNames[0] || '');
+            const list = subjects.filter(sub => sub.status !== 'INACTIVE' && (sub.classLevel === active || (sub as any).classId === active))
+              .sort((a, b) => (a.order || 0) - (b.order || 0));
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-1.5">
+                  {classNames.map(name => (
+                    <button key={name} type="button" onClick={() => setMobileSubjectsClass(name)}
+                      className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${active === name ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                <section className={`${premiumCardCls} p-5 space-y-2.5`}>
+                  <h3 className={premiumSectionLabelCls}>{active} · {toBn(list.length)}টি বিষয়</h3>
+                  {list.length === 0 && <p className="text-xs font-semibold text-[#7a847e] dark:text-slate-400">এই শ্রেণিতে বিষয় নেই।</p>}
+                  {list.map(sub => (
+                    <div key={sub.id} className="flex items-center gap-3">
+                      <span className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${premiumIconChipCls}`}><BookOpen size={16} /></span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[13px] font-bold truncate">{sub.nameBn || sub.name}</p>
+                        <p className="text-[11px] text-[#7a847e] dark:text-slate-400">{sub.hasCQ ? 'CQ ' : ''}{sub.hasMCQ ? 'MCQ ' : ''}{sub.hasPractical ? 'ব্যবহারিক' : ''}</p>
+                      </div>
+                      <span className={`text-[13px] font-black shrink-0 ${premiumNumberCls}`}>{toBn(sub.fullMarks)} নম্বর</span>
+                    </div>
+                  ))}
+                </section>
+                <button type="button" onClick={() => openDesktopModule('subjects')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                  বিষয় যোগ/সম্পাদনা · ডেস্কটপে সম্পাদনা
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* ============ BATCH 3: ROUTINE ============ */}
+          {activeSubModule === 'mobile_routine' && (() => {
+            const classNames = classes.filter(c => c.status !== 'INACTIVE').map(c => c.name);
+            const active = mobileRoutineClass && classNames.includes(mobileRoutineClass) ? mobileRoutineClass : (classNames[0] || '');
+            const items = (classRoutines || [])
+              .filter(r => (!r.status || r.status === 'ACTIVE') && r.classLevel === active && r.dayOfWeek === routineDay)
+              .sort((a, b) => (a.periodNumber || 0) - (b.periodNumber || 0));
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-1.5">
+                  {classNames.map(name => (
+                    <button key={name} type="button" onClick={() => setMobileRoutineClass(name)}
+                      className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${active === name ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {DAYS_OF_WEEK.map(d => (
+                    <button key={d.en} type="button" onClick={() => setRoutineDay(d.en)}
+                      className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${routineDay === d.en ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                      {d.shortBn}
+                    </button>
+                  ))}
+                </div>
+                <section className={`${premiumCardCls} p-5 space-y-3`}>
+                  <h3 className={premiumSectionLabelCls}>{active} · {DAYS_OF_WEEK.find(d => d.en === routineDay)?.bn}</h3>
+                  {items.length === 0 && <p className="text-xs font-semibold text-[#7a847e] dark:text-slate-400">এই দিনে রুটিন নেই।</p>}
+                  {items.map(r => (
+                    <div key={r.id} className="flex items-center gap-3">
+                      <span className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 text-[13px] font-black ${premiumIconChipCls}`}>{toBn(r.periodNumber)}</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[13px] font-bold truncate">{r.subjectName || subjects.find(su => su.id === r.subjectId)?.nameBn || subjects.find(su => su.id === r.subjectId)?.name || '—'}</p>
+                        <p className="text-[11px] text-[#7a847e] dark:text-slate-400">{r.startTime} — {r.endTime}{r.teacherName ? ` · ${r.teacherName}` : ''}{r.roomNumber ? ` · কক্ষ ${r.roomNumber}` : ''}</p>
+                      </div>
+                    </div>
+                  ))}
+                </section>
+                <button type="button" onClick={() => openDesktopModule('class_routine')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                  রুটিন সম্পাদনা · ডেস্কটপে সম্পাদনা
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* ============ BATCH 3: REPORTS HUB ============ */}
+          {activeSubModule === 'mobile_reports' && (
+            <div className="space-y-4">
+              <section className={`${premiumCardCls} p-5 space-y-3`}>
+                <h3 className={premiumSectionLabelCls}>প্রধান সংখ্যা</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">মোট শিক্ষার্থী</p>
+                    <p className={`text-[22px] font-black ${premiumNumberCls}`}>{toBn(students.filter(st => st.status === 'Active' && !st.isFormer).length)}</p></div>
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">আজকের হাজিরা</p>
+                    <p className={`text-[22px] font-black ${premiumNumberCls}`}>{principalTodayAttendance.total > 0 ? `${toBn(principalTodayAttendance.rate)}%` : '—'}</p></div>
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">মোট বকেয়া</p>
+                    <p className="text-[22px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(allDuesSummary.totalDue.toLocaleString())}</p></div>
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">এই মাসের আয়</p>
+                    <p className="text-[22px] font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(principalMonthSummary.income.toLocaleString())}</p></div>
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">এই মাসের হাজিরা</p>
+                    <p className={`text-[22px] font-black ${premiumNumberCls}`}>{principalMonthSummary.attTotal > 0 ? `${toBn(principalMonthSummary.attRate)}%` : '—'}</p></div>
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">পরীক্ষা</p>
+                    <p className={`text-[22px] font-black ${premiumNumberCls}`}>{toBn(exams.length)}টি</p></div>
+                </div>
+              </section>
+              <section className={`${premiumCardCls} p-5 space-y-2`}>
+                <h3 className={premiumSectionLabelCls}>বিস্তারিত রিপোর্ট · ডেস্কটপে</h3>
+                {([
+                  ['academic_reports', 'একাডেমিক রিপোর্ট'],
+                  ['admin_reports', 'প্রশাসনিক রিপোর্ট'],
+                  ['student_reports', 'শিক্ষার্থী রিপোর্ট'],
+                  ['attendance_reports', 'হাজিরা রিপোর্ট'],
+                  ['finance_reports', 'আর্থিক রিপোর্ট'],
+                  ['exam_analytics', 'ফলাফল অ্যানালিটিক্স'],
+                ] as const).map(([tab, label]) => (
+                  <button key={tab} type="button" onClick={() => openDesktopModule(tab)}
+                    className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+                    <span className="text-[13px] font-bold">{label}</span>
+                    <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
+                  </button>
+                ))}
+              </section>
+            </div>
+          )}
+
+          {/* ============ BATCH 3: SETTINGS HUB ============ */}
+          {activeSubModule === 'mobile_settings' && (
+            <div className="space-y-4">
+              <section className={`${premiumCardCls} p-5 space-y-1.5`}>
+                <h3 className={premiumSectionLabelCls}>প্রতিষ্ঠান</h3>
+                <p className="text-[15px] font-black">{schoolProfile.nameBn || schoolProfile.name}</p>
+                {!!schoolProfile.address && <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">{schoolProfile.address}</p>}
+                {!!schoolProfile.phone && <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">{schoolProfile.phone}</p>}
+                {!!schoolProfile.email && <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">{schoolProfile.email}</p>}
+              </section>
+              <section className={`${premiumCardCls} p-5 space-y-3`}>
+                <h3 className={premiumSectionLabelCls}>আমার সেটিংস</h3>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[13px] font-bold">Dark mode</span>
+                  <button type="button" onClick={() => setDarkMode(!darkMode)} className={`min-h-[44px] px-4 rounded-full text-[12px] font-black cursor-pointer ${darkMode ? 'brand-flat text-white' : 'bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10'}`}>
+                    {darkMode ? 'চালু' : 'বন্ধ'}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[13px] font-bold">ভাষা</span>
+                  <div className="flex gap-1.5">
+                    {(['bn', 'en'] as const).map(l => (
+                      <button key={l} type="button" onClick={() => setLanguage(l)}
+                        className={`min-h-[44px] px-4 rounded-full text-[12px] font-black cursor-pointer border ${language === l ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                        {l === 'bn' ? 'বাংলা' : 'English'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-[13px] font-bold mb-2">রঙ (accent)</p>
+                  <div className="flex flex-wrap gap-2">
+                    {ACCENT_THEMES.filter(t => CURATED_ACCENTS.includes(t.id)).map(t => (
+                      <button key={t.id} type="button" aria-label={t.id} onClick={() => setAccentTheme(t.id)}
+                        className={`w-11 h-11 rounded-full cursor-pointer border-2 ${accentTheme === t.id ? 'border-[#14201d] dark:border-white' : 'border-transparent'}`}
+                        style={{ background: (t as any).primary || (t as any).color || '#0d9488' }} />
+                    ))}
+                  </div>
+                </div>
+                <button type="button" onClick={() => handleOpenModule('user_settings')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                  আরও সেটিংস
+                </button>
+              </section>
+              <section className={`${premiumCardCls} p-5 space-y-2`}>
+                <h3 className={premiumSectionLabelCls}>সিস্টেম · ডেস্কটপে সম্পাদনা</h3>
+                {([
+                  ['settings', 'প্রতিষ্ঠান সেটিংস সম্পাদনা'],
+                  ['branding_settings', 'ব্র্যান্ডিং'],
+                  ['system_diagnostics', 'সিস্টেম ডায়াগনস্টিকস'],
+                ] as const).map(([tab, label]) => (
+                  <button key={tab} type="button" onClick={() => openDesktopModule(tab)}
+                    className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+                    <span className="text-[13px] font-bold">{label}</span>
+                    <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
+                  </button>
+                ))}
+                <button type="button" onClick={() => openDesktopModule('backup_recovery')}
+                  className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+                  <span className="text-[13px] font-bold">ব্যাকআপ কেন্দ্র</span>
+                  <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
+                </button>
+                {(isAdmin || isSuperAdmin) && (
+                  <button type="button" onClick={() => openDesktopModule('recycle_bin')}
+                    className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+                    <span className="text-[13px] font-bold">রিসাইকেল বিন</span>
+                    <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
+                  </button>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* ============ BATCH 3: PORTALS HUB ============ */}
+          {activeSubModule === 'mobile_portals' && (() => {
+            const pendingApps = getAdmissionApplications().filter(a => a.status === 'pending' || a.status === 'interview_called').length;
+            return (
+              <div className="space-y-4">
+                <section className={`${premiumCardCls} p-5 space-y-3`}>
+                  <h3 className={premiumSectionLabelCls}>অভিভাবক পোর্টাল</h3>
+                  <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">অভিভাবক ছাত্রের আইডি ও PIN দিয়ে ঢুকে ফলাফল, হাজিরা ও ফি দেখেন।</p>
+                  <button type="button" onClick={() => openDesktopModule('guardian_portal')} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                    অফিস প্রিভিউ — অভিভাবক এটা দেখে না
+                  </button>
+                </section>
+                <section className={`${premiumCardCls} p-5 space-y-3`}>
+                  <h3 className={premiumSectionLabelCls}>অনলাইন ভর্তি</h3>
+                  <p className="text-[13px] font-bold">অপেক্ষমাণ আবেদন: <span className={premiumNumberCls}>{toBn(pendingApps)}টি</span></p>
+                  <button type="button" onClick={() => handleOpenModule('mobile_admissions')} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                    ভর্তি আবেদন দেখুন
+                  </button>
+                </section>
+                <section className={`${premiumCardCls} p-5 space-y-2`}>
+                  <h3 className={premiumSectionLabelCls}>আরও সেবা · ডেস্কটপে</h3>
+                  {([
+                    ['public_web_results', 'পাবলিক ফলাফল'],
+                    ['sms_gateway', 'SMS গেটওয়ে'],
+                    ['boarding_mess', 'হোস্টেল/মেস'],
+                    ['islamic_welfare', 'ইসলামিক কল্যাণ'],
+                  ] as const).map(([tab, label]) => (
+                    <button key={tab} type="button" onClick={() => openDesktopModule(tab)}
+                      className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+                      <span className="text-[13px] font-bold">{label}</span>
+                      <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
+                    </button>
+                  ))}
+                </section>
+              </div>
+            );
+          })()}
+
+          {/* ============ BATCH 3: ADMISSION APPLICATIONS ============ */}
+          {activeSubModule === 'mobile_admissions' && (() => {
+            void admissionsVersion;
+            const rank = (st: string) => st === 'pending' ? 0 : st === 'interview_called' ? 1 : st === 'approved' ? 2 : 3;
+            const apps = getAdmissionApplications()
+              .filter(a => a.status !== 'deleted')
+              .sort((a, b) => rank(a.status) - rank(b.status) || String(b.appliedDate).localeCompare(String(a.appliedDate)));
+            const statusLabel: Record<string, string> = {
+              pending: 'অপেক্ষমাণ', interview_called: 'সাক্ষাৎকারে ডাকা হয়েছে',
+              approved: 'অনুমোদিত', rejected: 'বাতিল', admitted: 'ভর্তি হয়েছে',
+            };
+            const decide = (id: string, status: 'approved' | 'rejected') => {
+              updateAdmissionApplicationStatus(id, status);
+              setAdmissionsVersion(v => v + 1);
+            };
+            return (
+              <div className="space-y-3">
+                {apps.length === 0 && <p className="text-xs font-semibold text-[#7a847e] dark:text-slate-400">কোনো আবেদন নেই।</p>}
+                {apps.map(a => (
+                  <section key={a.id} className={`${premiumCardCls} p-5 space-y-2`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-black truncate">{a.applicantNameBn || a.applicantName}</p>
+                        <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">
+                          {a.applicationNo || ''} · {a.desiredClass} · {a.appliedDate}
+                        </p>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${premiumIconChipCls}`}>{statusLabel[a.status] || a.status}</span>
+                    </div>
+                    <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">
+                      অভিভাবক: {a.fatherNameBn || a.fatherName} · {a.guardianPhone}
+                    </p>
+                    {(a.status === 'pending' || a.status === 'interview_called') && (
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <button type="button" onClick={() => decide(a.id, 'approved')} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">অনুমোদন</button>
+                        <button type="button" onClick={() => decide(a.id, 'rejected')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">বাতিল</button>
+                      </div>
+                    )}
+                    {a.status === 'approved' && (
+                      <button type="button" onClick={() => openDesktopModule('admission_applications')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                        ভর্তি সম্পন্ন করুন · ডেস্কটপে সম্পাদনা
+                      </button>
+                    )}
+                  </section>
+                ))}
               </div>
             );
           })()}
