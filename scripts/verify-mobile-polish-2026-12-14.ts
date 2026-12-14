@@ -16,11 +16,9 @@ const topbarEnd = src.indexOf('{showNotifications && (', topbarStart);
 const topbar = src.slice(topbarStart, topbarEnd);
 check('topbar block found', topbar.length > 0);
 check('principal topbar shows madrasa name', topbar.includes('schoolProfile.nameBn || schoolProfile.name'));
-check('principal topbar has no role chip / greeting / display name',
-  topbar.includes("userRole === 'principal' ? (")
-  && !topbar.slice(topbar.indexOf("userRole === 'principal' ? ("), topbar.indexOf(') : (', topbar.indexOf("userRole === 'principal' ? (")))
-    .match(/roleTitleBengali|todayGreeting|displayName/));
-check('profile door kept (small avatar button)', topbar.includes('setShowProfile(true)') && topbar.includes('initialLetter'));
+check('topbar has no role chip / greeting / display name (all roles)',
+  !/roleTitleBengali|todayGreeting|displayName|initialLetter/.test(topbar));
+check('profile door kept (madrasa name button)', topbar.includes('setShowProfile(true)'));
 check('palette + bell kept', topbar.includes('<Palette') && topbar.includes('<Bell'));
 
 // Hero block.
@@ -28,17 +26,14 @@ const heroStart = src.indexOf('data-dashboard-section="hero"');
 const heroEnd = src.indexOf('{/* Quick-action tiles', heroStart);
 const hero = src.slice(heroStart, heroEnd);
 check('hero block found', hero.length > 0);
-const principalHero = hero.slice(
-  hero.indexOf("userRole === 'principal' ? ("),
-  hero.indexOf('\n        ) : (', hero.indexOf("userRole === 'principal' ? (")));
-check('principal hero: greeting headline, no repeated madrasa name / portal title',
-  principalHero.includes('todayGreeting.greeting')
-  && !principalHero.includes('schoolProfile.nameBn')
-  && !principalHero.includes('roleTitleBengali'));
-check('principal hero: no repeating roleBadges chips',
-  !principalHero.includes('roleBadges.map'));
-check('principal hero: meaningful summary line (students + attendance state)',
-  hero.includes('জন শিক্ষার্থী') && hero.includes('principalTodayAttendance'));
+check('hero: greeting headline, no repeated madrasa name / portal title (all roles)',
+  hero.includes('todayGreeting.greeting')
+  && !hero.includes('schoolProfile.nameBn')
+  && !hero.includes('roleTitleBengali'));
+check('hero: no repeating roleBadges chips',
+  !hero.includes('roleBadges.map'));
+check('hero: meaningful role summary line',
+  hero.includes('heroSummaryLine') && src.includes('principalTodayAttendance'));
 check('hero keeps accent banner colour', hero.includes('brand-flat'));
 check('hero decorative flat shapes, no gradient', hero.includes('rounded-full bg-white/10') && !/gradient/.test(hero));
 check('role switcher integrated on banner (white/15 track)', hero.includes('bg-white/15'));
@@ -46,8 +41,8 @@ check('role switcher integrated on banner (white/15 track)', hero.includes('bg-w
 // Quick-action icons follow accent for principal, not fixed teal.
 const qaStart = src.indexOf('{/* Quick-action tiles');
 const qa = src.slice(qaStart, qaStart + 2600);
-check('principal quick-action icon uses accent colour',
-  qa.includes("userRole === 'principal' ? 'text-[var(--color-brand)]'"));
+check('quick-action icon uses accent colour (all roles)',
+  qa.includes('text-[var(--color-brand)]') && !qa.includes('text-teal-600'));
 
 // Stat cards: spanning dues card centred for principal.
 const statsStart = src.indexOf('data-dashboard-section="mobileStats"');

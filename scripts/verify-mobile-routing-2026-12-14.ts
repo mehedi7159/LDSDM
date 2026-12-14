@@ -49,7 +49,7 @@ check('principal attendance all classes',
 const homeHeader = src.slice(src.indexOf('Top bar — sticky'), src.indexOf('showNotifications &&'));
 check('home topbar found', homeHeader.length > 500);
 check('topbar madrasa name', homeHeader.includes('schoolProfile.nameBn'));
-check('topbar role chip', homeHeader.includes('roleTitleBengali[userRole]'));
+check('topbar name only, no role chip (all roles)', !homeHeader.includes('roleTitleBengali') && !homeHeader.includes('displayName'));
 check('topbar premium header token', homeHeader.includes('premiumHeaderCls'));
 check('topbar no old palette', !homeHeader.includes('#161c2e') && !homeHeader.includes('#e8ecf4'));
 check('topbar 44px targets', homeHeader.includes('w-11 h-11'));

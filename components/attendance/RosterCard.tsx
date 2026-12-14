@@ -9,7 +9,7 @@ import { toBengali } from '../../services/utils';
 import type { AttendanceStatus } from '../../services/dailyAttendanceService';
 
 // Card shell (was attCardCls in StaffMobileApp).
-export const attCardCls = 'bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/5 rounded-2xl';
+export const attCardCls = 'bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] rounded-[20px] shadow-[0_1px_2px_rgba(20,32,29,0.04)]';
 
 // Avatar tints (pastel bg + dark text, hashed by id) — moved from StaffMobileApp.
 export const ATT_AVATAR_TINTS = [
@@ -60,7 +60,7 @@ export const ROSTER_STATUS_META: Record<AttendanceStatus, {
     badgeCls: 'bg-[#dbeafe] dark:bg-blue-500/15 text-[#3b82f6] dark:text-blue-300',
   },
 };
-export const ROSTER_UNMARKED_BADGE_CLS = 'bg-[#f4f6fb] dark:bg-white/5 text-[#8a93a8] dark:text-slate-400';
+export const ROSTER_UNMARKED_BADGE_CLS = 'bg-[#faf8f4] dark:bg-white/5 text-[#8a93a8] dark:text-slate-400';
 
 const ROSTER_STATUSES: AttendanceStatus[] = ['PRESENT', 'ABSENT', 'LATE', 'LEAVE'];
 
@@ -164,7 +164,7 @@ export function RosterQuickActions(props: RosterQuickActionsProps) {
         type="button"
         onClick={onReset}
         disabled={resetDisabled}
-        className="h-10 px-4 rounded-xl text-[13px] font-bold disabled:opacity-50 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 cursor-pointer"
+        className="h-10 px-4 rounded-xl text-[13px] font-bold disabled:opacity-50 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 cursor-pointer"
       >
         {isEn ? 'Reset' : 'রিসেট'}
       </button>
@@ -191,7 +191,7 @@ export function RosterSummaryChips(props: { stats: RosterSummaryStats; isEn: boo
         { label: isEn ? 'Leave' : 'ছুটি', value: stats.leave, cls: 'text-[#3b82f6] dark:text-blue-300' },
         { label: isEn ? 'Unmarked' : 'চিহ্নিত নয়', value: stats.unmarked, cls: 'text-[#5b6478] dark:text-slate-400' },
       ] as const).map(c => (
-        <div key={c.label} className="flex-1 min-w-[70px] rounded-xl px-2 py-2 text-center bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10">
+        <div key={c.label} className="flex-1 min-w-[70px] rounded-xl px-2 py-2 text-center bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10">
           <p className={`text-[15px] font-bold ${c.cls}`}>{isEn ? String(c.value) : toBengali(c.value)}</p>
           <p className="text-[11px] text-[#5b6478] dark:text-slate-400">{c.label}</p>
         </div>
