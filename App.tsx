@@ -976,6 +976,7 @@ const AppContent = () => {
               <StaffMobileApp
                 onLogout={() => logoutAdmin()}
                 onOpenSettingsSubTab={openSettingsSubTab}
+                onOpenStudentProfile={viewFullProfile}
                 renderModuleContent={() => (
                   <Suspense fallback={<TabLoadingFallback />}>
                     {renderContent()}
