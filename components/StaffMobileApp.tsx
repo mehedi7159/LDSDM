@@ -6473,26 +6473,42 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   return (
     <div className={`min-h-screen ${userRole === 'principal' ? premiumPageCls : 'bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100'} flex flex-col pb-24`}>
       {/* Top bar — sticky with soft blur */}
-      <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-5 pt-4 pb-3 flex items-center gap-3`}>
-        {/* Profile avatar — a real button: opens the profile screen
-            (name, email, role + logout live there already). */}
-        <button
-          type="button"
-          onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
-          aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-          title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-          className="w-11 h-11 rounded-full brand-flat text-white font-black flex items-center justify-center text-base shrink-0 cursor-pointer active:scale-95 transition-all ring-2 ring-[var(--color-brand-light)] dark:ring-white/10"
-        >
-          {initialLetter}
-        </button>
-        <div className="flex-1 min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400 truncate">{schoolProfile.nameBn || schoolProfile.name}</p>
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-[17px] font-black leading-snug truncate tracking-tight">{displayName}</h1>
-            <span className="shrink-0 text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--color-brand-light)] dark:bg-white/5 text-[var(--color-brand)]">{roleTitleBengali[userRole]}</span>
-          </div>
-          <p className="text-[11px] font-medium text-[#7a847e] dark:text-slate-400 truncate">{todayGreeting.greeting}</p>
-        </div>
+      <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-5 py-3 flex items-center gap-2.5`}>
+        {userRole === 'principal' ? (
+          /* Principal topbar: madrasa name only (Sagor, 14 Dec). The
+             name itself is the profile door; palette + bell stay right. */
+          <button
+            type="button"
+            onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
+            aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
+            title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
+            className="flex-1 min-w-0 min-h-[44px] text-left cursor-pointer active:opacity-70 transition-opacity"
+          >
+            <h1 className="text-[16px] font-black leading-snug tracking-tight truncate">{schoolProfile.nameBn || schoolProfile.name}</h1>
+          </button>
+        ) : (
+          <>
+            {/* Profile avatar — a real button: opens the profile screen
+                (name, email, role + logout live there already). */}
+            <button
+              type="button"
+              onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
+              aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
+              title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
+              className="w-11 h-11 rounded-full brand-flat text-white font-black flex items-center justify-center text-base shrink-0 cursor-pointer active:scale-95 transition-all ring-2 ring-[var(--color-brand-light)] dark:ring-white/10"
+            >
+              {initialLetter}
+            </button>
+            <div className="flex-1 min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400 truncate">{schoolProfile.nameBn || schoolProfile.name}</p>
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-[17px] font-black leading-snug truncate tracking-tight">{displayName}</h1>
+                <span className="shrink-0 text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--color-brand-light)] dark:bg-white/5 text-[var(--color-brand)]">{roleTitleBengali[userRole]}</span>
+              </div>
+              <p className="text-[11px] font-medium text-[#7a847e] dark:text-slate-400 truncate">{todayGreeting.greeting}</p>
+            </div>
+          </>
+        )}
         {/* Tutor-style accent + mode picker — one tap applies app-wide
             via ThemeContext (accent + dark mode persist to localStorage). */}
         <div className="relative shrink-0" ref={themePickerRef}>
@@ -6603,15 +6619,58 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         <div data-dashboard-section="hero" style={{ order: mobileVisibleSections.indexOf('hero') }}>
         {/* HERO — light greeting + quick actions inside (Tutor App pattern:
             greeting, badges, QUICK ACTIONS row) */}
-        <section className={userRole === 'principal' ? 'brand-flat text-white rounded-[24px] p-6 shadow-[0_8px_24px_rgba(20,32,29,0.12)]' : 'bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5'}>
+        {userRole === 'principal' ? (
+          /* Principal hero: accent banner, greeting headline, one
+             summary line — madrasa name lives in the topbar only. */
+          <section className="relative overflow-hidden brand-flat text-white rounded-[24px] px-6 py-6 shadow-[0_8px_24px_rgba(20,32,29,0.12)]">
+            <span aria-hidden className="absolute -right-12 -top-16 w-48 h-48 rounded-full bg-white/10" />
+            <span aria-hidden className="absolute -right-2 top-20 w-24 h-24 rounded-full border border-white/15" />
+            <div className="relative">
+              <p className="text-[12px] font-semibold tracking-wide text-white/75">{todayGreeting.fullDateText}</p>
+              <h2 className="text-[28px] font-black mt-1.5 leading-tight tracking-tight">{todayGreeting.greeting}</h2>
+              <p className="text-[13px] font-medium mt-1 text-white/85">
+                {toBn(students.filter(s => s.status === 'Active' && !s.isFormer).length)} জন শিক্ষার্থী
+                {' · '}
+                {principalTodayAttendance.total > 0
+                  ? `আজকের হাজিরা ${toBn(principalTodayAttendance.rate)}%`
+                  : 'আজ হাজিরা নেওয়া হয়নি'}
+              </p>
+              {availableHomes.length > 1 && (
+                <div className="flex gap-1 mt-5 p-1 rounded-full bg-white/15">
+                  {availableHomes.map(h => {
+                    const label =
+                      h === 'teacher' ? (isEn ? 'Teacher' : 'শিক্ষক') :
+                      h === 'cashier' ? (isEn ? 'Cashier' : 'হিসাবরক্ষক') :
+                      h === 'parent' ? (isEn ? 'Guardian' : 'অভিভাবক') :
+                      h === 'principal' ? (isEn ? 'Principal' : 'অধ্যক্ষ') :
+                      (isEn ? 'Office' : 'অফিস');
+                    const isActive = userRole === h;
+                    return (
+                      <button
+                        key={h}
+                        onClick={() => { setHomeOverride(h); goHome(); }}
+                        className={`flex-1 px-3 py-2 min-h-[40px] rounded-full text-xs font-bold transition-all cursor-pointer ${
+                          isActive ? 'bg-white text-[var(--color-brand)]' : 'text-white/85 active:bg-white/10'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        ) : (
+        <section className="bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5">
           <div>
-            <p className={`text-[13px] font-medium ${userRole === 'principal' ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'}`}>{todayGreeting.fullDateText}</p>
-            <h2 className={`text-[26px] font-black mt-1 leading-snug tracking-tight ${userRole === 'principal' ? 'text-white' : 'text-[#14201d] dark:text-white'}`}>{roleTitleBengali[userRole]}</h2>
-            <p className={`text-[13px] mt-0.5 ${userRole === 'principal' ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'}`}>{schoolProfile.nameBn || schoolProfile.name}</p>
+            <p className="text-[13px] font-medium text-slate-500 dark:text-slate-400">{todayGreeting.fullDateText}</p>
+            <h2 className="text-[26px] font-black mt-1 leading-snug tracking-tight text-[#14201d] dark:text-white">{roleTitleBengali[userRole]}</h2>
+            <p className="text-[13px] mt-0.5 text-slate-500 dark:text-slate-400">{schoolProfile.nameBn || schoolProfile.name}</p>
 
             <div className="flex flex-wrap gap-1.5 mt-3">
               {roleBadges.map((b, i) => (
-                <span key={i} className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${userRole === 'principal' ? 'bg-white/15 text-white border-white/25' : 'bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-200/60 dark:border-teal-500/20'}`}>
+                <span key={i} className="text-[11px] font-semibold px-2.5 py-1 rounded-full border bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-200/60 dark:border-teal-500/20">
                   {b}
                 </span>
               ))}
@@ -6647,6 +6706,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             )}
           </div>
         </section>
+        )}
 
         {/* Quick-action tiles — their OWN container below the hero,
             fully separate from the role switcher above (clear gap,
@@ -6671,7 +6731,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     }}
                     className={userRole === 'principal' ? `flex flex-col items-center justify-center gap-2 py-3.5 px-1 min-h-[76px] ${premiumCardCls} active:scale-95 transition-all cursor-pointer` : 'flex flex-col items-center justify-center gap-1.5 rounded-[20px] py-3 px-1 min-h-[72px] bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 active:bg-slate-100 dark:active:bg-slate-700 active:scale-95 transition-all cursor-pointer'}
                   >
-                    <span className={userRole === 'principal' ? `w-11 h-11 rounded-2xl flex items-center justify-center ${premiumIconChipCls}` : ''}><TileIcon size={22} className="text-teal-600 dark:text-teal-400" /></span>
+                    <span className={userRole === 'principal' ? `w-11 h-11 rounded-2xl flex items-center justify-center ${premiumIconChipCls}` : ''}><TileIcon size={22} className={userRole === 'principal' ? 'text-[var(--color-brand)]' : 'text-teal-600 dark:text-teal-400'} /></span>
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 leading-tight text-center">
                       {tileLabels[a.id] || a.title}
                     </span>
@@ -6727,7 +6787,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {/* STAT CARDS — icon chip on top, big value, soft label (Tutor App pattern) */}
         <section className="grid grid-cols-2 gap-3">
           {statsRow.map((s, i) => (
-            <div key={i} className={`${userRole === 'principal' ? premiumCardCls : cardCls} p-5${statsRow.length % 2 === 1 && i === statsRow.length - 1 ? ' col-span-2' : ''}`}>
+            <div key={i} className={`${userRole === 'principal' ? premiumCardCls : cardCls} p-5${statsRow.length % 2 === 1 && i === statsRow.length - 1 ? ' col-span-2 text-center' : ''}`}>
               {/* Last card spans both columns when the count is odd —
                   a 3-card grid never leaves an empty 4th cell. */}
               <p className={`text-[26px] font-black leading-tight break-words ${userRole === 'principal' ? premiumNumberCls : ''}`}>{s.value}</p>
