@@ -26,7 +26,7 @@ import { toAsciiDigits } from '../services/studentService';
 import { ATTENDANCE_CLOUD_FAILURE_MESSAGE, MARKS_CLOUD_FAILURE_MESSAGE, LEAVE_CLOUD_FAILURE_MESSAGE, STAFF_CLOUD_FAILURE_MESSAGE, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE, feeCloudFailureMessage, RECEIPT_LOCAL_ONLY_NOTE, RETRY_LABEL } from '../services/cloudConfirm';
 import { paidExamFeeKeys, examFeePaidKey } from '../services/examFeeService';
 import { isMarkEntryAllowedForExam } from '../services/markEntryGate';
-import { STAFF_LEAVE_TYPE_OPTIONS, computeLeaveDays, buildStaffLeaveRequest, sanitizeProfileEdit } from '../services/staffSelfService';
+import { STAFF_LEAVE_TYPE_OPTIONS, computeLeaveDays, buildStaffLeaveRequest, decideStaffLeave, sanitizeProfileEdit } from '../services/staffSelfService';
 import { DAYS_OF_WEEK } from '../services/academicScheduleService';
 import { DayOfWeek } from '../types/academic';
 import { calculateClassDuesSummary, calculateTotalDues, topDueEntries, calculateSingleStudentDue, getDueReminderMessage, calculateFeeAging, academicYearFallbackStartMonth, StudentDueProfile, FeeAging } from '../services/studentDuesService';
@@ -105,6 +105,7 @@ interface StaffMobileAppProps {
   // Desktop backup shortcut parity: opens Settings > Backup sub-tab
   // (the standalone backup_recovery tab denies a pure principal).
   onOpenSettingsSubTab?: (subTab: string) => void;
+  onOpenStudentProfile?: (studentId: string) => void;
 }
 
 const cardCls = 'bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/5 rounded-2xl';
@@ -363,7 +364,7 @@ const bnMonthLabel = (yyyyMm: string): string => {
 const localMonthStr = (d = new Date()): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
-export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, renderModuleContent, onOpenSettingsSubTab }) => {
+export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, renderModuleContent, onOpenSettingsSubTab, onOpenStudentProfile }) => {
   const {
     authUser,
     currentMember,
@@ -655,9 +656,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // honest empty state in the attendance module (see below), never a
   // wrong class's roster.
   const teacherClasses = useMemo(() => {
+    // Principal/admin take attendance for every class on the native
+    // screen; teachers stay scoped to their assigned classes.
+    if (userRole === 'principal') {
+      return classes.filter(c => c.status !== 'INACTIVE').map(c => c.name);
+    }
     const assigned = currentMember?.assignedClasses || currentUser?.assignedClasses || [];
     return assigned.length > 0 ? assigned : [];
-  }, [currentMember, currentUser]);
+  }, [currentMember, currentUser, userRole, classes]);
 
   const [selectedClass, setSelectedClass] = useState<string>(() => {
     return teacherClasses[0] || '';
@@ -1736,8 +1742,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // read-only, so principal keeps desktop for those — no hidden options.
   const DIRECTORY_NATIVE_ROUTES: Record<string, string> = {
     students: 'mobile_students',
+    staff_leaves: 'mobile_leaves',
+    attendance: 'teacher_attendance',
   };
-  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students'];
+  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves'];
 
   const handleOpenModule = (rawModuleKey: string) => {
     const moduleKey = DIRECTORY_NATIVE_ROUTES[rawModuleKey] || rawModuleKey;
@@ -2513,6 +2521,30 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     }
   };
 
+  // Native leave page (principal/admin): decide pending requests here,
+  // same decideStaffLeave + confirmLeavesCloudSync as desktop HR.
+  const [decidingLeaveMobileId, setDecidingLeaveMobileId] = useState<string | null>(null);
+  const [leaveDecisionFailure, setLeaveDecisionFailure] = useState<string | null>(null);
+  const handleLeaveDecisionMobile = (id: string, decision: 'APPROVED' | 'REJECTED') => {
+    const target = (staffLeaves || []).find(l => l.id === id);
+    if (!target || target.status !== 'PENDING' || decidingLeaveMobileId === id) return;
+    const next = decideStaffLeave(staffLeaves, id, decision, isEn ? 'Principal / Admin' : 'অধ্যক্ষ / প্রশাসন');
+    setDecidingLeaveMobileId(id);
+    setLeaveDecisionFailure(null);
+    setStaffLeaves(next);
+    void confirmLeavesCloudSync(next).then((result) => {
+      setDecidingLeaveMobileId(cur => (cur === id ? null : cur));
+      if (!result.success) {
+        // Row stays decided locally with its amber badge; retry
+        // re-confirms the same list, never a silent revert.
+        setLeaveDecisionFailure(confirmErrorMessage(result, LEAVE_CLOUD_FAILURE_MESSAGE));
+      }
+    }).catch(() => {
+      setDecidingLeaveMobileId(cur => (cur === id ? null : cur));
+      setLeaveDecisionFailure(LEAVE_CLOUD_FAILURE_MESSAGE);
+    });
+  };
+
   const startProfileEdit = () => {
     if (!myTeacherRecord) return;
     setEditName(myTeacherRecord.name || '');
@@ -3059,7 +3091,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // Header title for the open module: its own Bangla name (directory
   // label, else native-screen name), never the role title.
   const NATIVE_MODULE_LABELS: Record<string, string> = {
-    mobile_students: 'ছাত্র তালিকা', cashier_collect: 'ফি আদায়',
+    mobile_students: 'ছাত্র তালিকা', cashier_collect: 'ফি আদায়', mobile_leaves: 'ছুটির আবেদন',
     teacher_attendance: 'হাজিরা', staff_attendance: 'স্টাফ হাজিরা',
     teacher_students_dues: 'বকেয়া', teacher_marks: 'নম্বর এন্ট্রি',
     teacher_notices: 'নোটিশ', teacher_report_attendance: 'হাজিরা রিপোর্ট',
@@ -4982,8 +5014,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <div className="grid grid-cols-2 gap-2">
                         {phone && <a href={`tel:${phone}`} className="min-h-[44px] rounded-2xl brand-flat text-white text-sm font-bold flex items-center justify-center gap-2"><Phone size={15} /> {isEn ? 'Call' : 'কল করুন'}</a>}
                         {phone && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="min-h-[44px] rounded-2xl bg-[#25d366] text-white text-sm font-bold flex items-center justify-center gap-2"><MessageCircle size={15} /> WhatsApp</a>}
-                        <button type="button" onClick={() => { setSelectedMobileStudent(null); handleOpenModule('student_profile'); }} className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-bold cursor-pointer">{isEn ? 'Full profile' : 'পূর্ণ প্রোফাইল'}</button>
-                        <button type="button" onClick={() => { setSelectedMobileStudent(null); handleOpenModule('cashier_collect'); }} className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-bold cursor-pointer">{isEn ? 'Collect fee' : 'ফি আদায়'}</button>
+                        <button type="button" onClick={() => { const id = st.studentId || st.id; setSelectedMobileStudent(null); if (onOpenStudentProfile && id) { onOpenStudentProfile(String(id)); setActiveSubModule('student_profile'); } else handleOpenModule('student_profile'); }} className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-bold cursor-pointer">{isEn ? 'Full profile' : 'পূর্ণ প্রোফাইল'}</button>
+                        <button type="button" onClick={() => { const prof = allDuesSummary.profiles.find(x => x.student.id === st.id); if (prof) handleSelectFeeStudent(prof); setSelectedMobileStudent(null); handleOpenModule('cashier_collect'); }} className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-bold cursor-pointer">{isEn ? 'Collect fee' : 'ফি আদায়'}</button>
                       </div>
                     </div>
                   </div>
@@ -5006,6 +5038,86 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               />
             </div>
           )}
+
+
+          {/* ============ PRINCIPAL: LEAVE APPLICATIONS (native) ============ */}
+          {activeSubModule === 'mobile_leaves' && (() => {
+            const sorted = [...(staffLeaves || [])].sort((a, b) =>
+              String(b.appliedAt || b.startDate).localeCompare(String(a.appliedAt || a.startDate)));
+            const pending = sorted.filter(l => l.status === 'PENDING');
+            const decided = sorted.filter(l => l.status !== 'PENDING');
+            const typeLabel = (t: string) =>
+              STAFF_LEAVE_TYPE_OPTIONS.find(o => o.value === t)?.[isEn ? 'labelEn' : 'labelBn'] || t;
+            const leaveCard = (l: typeof sorted[number]) => (
+              <article key={l.id} className={`${premiumCardCls} p-4 space-y-2`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-black truncate">{l.teacherName}</p>
+                    <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">{l.designation} · {typeLabel(l.leaveType)}</p>
+                  </div>
+                  <span className={`shrink-0 text-[11px] font-black px-2.5 py-1 rounded-full ${l.status === 'PENDING'
+                    ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30'
+                    : l.status === 'APPROVED'
+                      ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30'
+                      : 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30'}`}>
+                    {l.status === 'PENDING' ? (isEn ? 'Pending' : 'অপেক্ষমাণ') : l.status === 'APPROVED' ? (isEn ? 'Approved' : 'অনুমোদিত') : (isEn ? 'Rejected' : 'বাতিল')}
+                  </span>
+                </div>
+                <p className="text-[12px] font-bold">
+                  {toBn(l.startDate)} — {toBn(l.endDate)} · {toBn(l.daysCount)} {isEn ? 'day(s)' : 'দিন'}
+                  {isRecordUnconfirmed('staffLeaves', l.id) && <UnconfirmedBadge isBn={!isEn} />}
+                </p>
+                {l.reason && <p className="text-[12px] text-[#5b6478] dark:text-slate-300 leading-relaxed">{l.reason}</p>}
+                {l.status !== 'PENDING' && l.approvedBy && (
+                  <p className="text-[11px] text-[#7a847e] dark:text-slate-400">{isEn ? 'Decided by' : 'সিদ্ধান্ত'}: {l.approvedBy}</p>
+                )}
+                {l.status === 'PENDING' && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={decidingLeaveMobileId === l.id}
+                      onClick={() => handleLeaveDecisionMobile(l.id, 'APPROVED')}
+                      className="min-h-[44px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50"
+                    >
+                      {decidingLeaveMobileId === l.id ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Approve' : 'অনুমোদন করুন')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={decidingLeaveMobileId === l.id}
+                      onClick={() => handleLeaveDecisionMobile(l.id, 'REJECTED')}
+                      className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50"
+                    >
+                      {isEn ? 'Reject' : 'বাতিল করুন'}
+                    </button>
+                  </div>
+                )}
+              </article>
+            );
+            return (
+              <div className="space-y-4">
+                {leaveDecisionFailure && (
+                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold flex flex-col gap-2">
+                    <span>{leaveDecisionFailure}</span>
+                    <button type="button" onClick={retryLeaveCloudSync} className="self-start min-h-[44px] px-4 rounded-xl bg-amber-600 text-white text-xs font-bold cursor-pointer">{RETRY_LABEL}</button>
+                  </div>
+                )}
+                <section className="space-y-2.5">
+                  <h3 className={premiumSectionLabelCls}>
+                    {isEn ? `Awaiting approval (${pending.length})` : `অনুমোদনের অপেক্ষায় (${toBn(pending.length)})`}
+                  </h3>
+                  {pending.length === 0
+                    ? <div className={`${premiumCardCls} p-4 text-xs font-bold text-[#7a847e] dark:text-slate-400`}>{isEn ? 'No pending leave applications.' : 'অপেক্ষমাণ কোনো ছুটির আবেদন নেই।'}</div>
+                    : pending.map(leaveCard)}
+                </section>
+                {decided.length > 0 && (
+                  <section className="space-y-2.5">
+                    <h3 className={premiumSectionLabelCls}>{isEn ? 'Previous decisions' : 'আগের সিদ্ধান্ত'}</h3>
+                    {decided.map(leaveCard)}
+                  </section>
+                )}
+              </div>
+            );
+          })()}
 
           {/* ============ PASSTHROUGH (shared desktop modules) ============ */}
           {!NATIVE_MODULES.includes(activeSubModule) && (
@@ -5084,7 +5196,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <button
                         key={item.tab}
                         type="button"
-                        onClick={() => handleOpenModule(item.tab)}
+                        onClick={() => item.tab === 'dashboard' ? goHome() : handleOpenModule(item.tab)}
                         className={`relative flex items-center gap-3 p-4 ${premiumCardCls} min-h-[68px] text-left cursor-pointer active:scale-[0.98] transition-all ${isLastOdd ? 'col-span-2' : ''}`}
                       >
                         <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${premiumIconChipCls}`}>
@@ -5524,7 +5636,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   return (
     <div className={`min-h-screen ${userRole === 'principal' ? premiumPageCls : 'bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100'} flex flex-col pb-24`}>
       {/* Top bar — sticky with soft blur */}
-      <header className={`sticky top-0 z-40 ${userRole === 'principal' ? 'bg-[#f7f5f0]/90 dark:bg-[#0d1210]/90' : 'bg-[#f4f6fb]/85 dark:bg-[#0e1220]/85'} backdrop-blur-xl px-5 pt-5 pb-3 flex items-center gap-3`}>
+      <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-5 pt-4 pb-3 flex items-center gap-3`}>
         {/* Profile avatar — a real button: opens the profile screen
             (name, email, role + logout live there already). */}
         <button
@@ -5532,13 +5644,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
           aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
           title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-          className="w-12 h-12 rounded-[16px] brand-flat text-white font-black flex items-center justify-center text-lg shrink-0 cursor-pointer active:scale-95 transition-all"
+          className="w-11 h-11 rounded-full brand-flat text-white font-black flex items-center justify-center text-base shrink-0 cursor-pointer active:scale-95 transition-all ring-2 ring-[var(--color-brand-light)] dark:ring-white/10"
         >
           {initialLetter}
         </button>
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-medium text-[#7a847e] dark:text-slate-400">{todayGreeting.greeting}</p>
-          <h1 className="text-xl font-black leading-snug break-words tracking-tight">{displayName}</h1>
+          <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400 truncate">{schoolProfile.nameBn || schoolProfile.name}</p>
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-[17px] font-black leading-snug truncate tracking-tight">{displayName}</h1>
+            <span className="shrink-0 text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--color-brand-light)] dark:bg-white/5 text-[var(--color-brand)]">{roleTitleBengali[userRole]}</span>
+          </div>
+          <p className="text-[11px] font-medium text-[#7a847e] dark:text-slate-400 truncate">{todayGreeting.greeting}</p>
         </div>
         {/* Tutor-style accent + mode picker — one tap applies app-wide
             via ThemeContext (accent + dark mode persist to localStorage). */}
@@ -5547,13 +5663,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             onClick={() => setShowThemePicker(o => !o)}
             aria-label={isEn ? 'Accent color and mode' : 'অ্যাকসেন্ট কালার ও মোড'}
             title={isEn ? 'Accent color and mode' : 'অ্যাকসেন্ট কালার ও মোড'}
-            className="w-10 h-10 rounded-xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 flex items-center justify-center text-[#5b6478] dark:text-slate-300 cursor-pointer active:scale-95 transition-all shrink-0"
+            className="w-11 h-11 rounded-full bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] flex items-center justify-center text-[#5b6478] dark:text-slate-300 cursor-pointer active:scale-95 transition-all shrink-0"
           >
             <Palette size={19} />
           </button>
 
           {showThemePicker && (
-            <div className="absolute right-0 mt-2 w-64 rounded-2xl p-4 shadow-xl z-50 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10">
+            <div className="absolute right-0 mt-2 w-64 rounded-[20px] p-4 shadow-xl z-50 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07]">
               <p className="text-[13px] font-semibold mb-2.5 text-[#1e2433] dark:text-slate-100">
                 {isEn ? 'Accent color' : 'অ্যাকসেন্ট কালার'}
               </p>
@@ -5592,14 +5708,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#f4f6fb] dark:bg-white/5">
                 <button
                   onClick={() => setDarkMode(false)}
-                  className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${!darkMode ? 'bg-white dark:bg-[#161c2e] text-[#1e2433] dark:text-slate-100' : 'text-[#5b6478] dark:text-slate-400'}`}
+                  className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${!darkMode ? 'bg-white dark:bg-[#161d1a] text-[#1e2433] dark:text-slate-100' : 'text-[#5b6478] dark:text-slate-400'}`}
                 >
                   <Sun size={16} />
                   {isEn ? 'Light' : 'লাইট'}
                 </button>
                 <button
                   onClick={() => setDarkMode(true)}
-                  className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${darkMode ? 'bg-white dark:bg-[#161c2e] text-[#1e2433] dark:text-slate-100' : 'text-[#5b6478] dark:text-slate-400'}`}
+                  className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${darkMode ? 'bg-white dark:bg-[#161d1a] text-[#1e2433] dark:text-slate-100' : 'text-[#5b6478] dark:text-slate-400'}`}
                 >
                   <Moon size={16} />
                   {isEn ? 'Dark' : 'ডার্ক'}
@@ -5611,7 +5727,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         <button
           onClick={() => setShowNotifications(!showNotifications)}
           aria-label="Notifications"
-          className="relative w-10 h-10 rounded-2xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 flex items-center justify-center text-[#5b6478] dark:text-slate-300 cursor-pointer active:scale-95 transition-all shrink-0"
+          className="relative w-11 h-11 rounded-full bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] flex items-center justify-center text-[#5b6478] dark:text-slate-300 cursor-pointer active:scale-95 transition-all shrink-0"
         >
           <Bell size={17} />
           {notices.length > 0 && (
@@ -5650,15 +5766,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         <div data-dashboard-section="hero" style={{ order: mobileVisibleSections.indexOf('hero') }}>
         {/* HERO — light greeting + quick actions inside (Tutor App pattern:
             greeting, badges, QUICK ACTIONS row) */}
-        <section className={userRole === 'principal' ? `${premiumCardCls} p-6` : 'bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5'}>
+        <section className={userRole === 'principal' ? 'brand-flat text-white rounded-[24px] p-6 shadow-[0_8px_24px_rgba(20,32,29,0.12)]' : 'bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5'}>
           <div>
-            <p className="text-[13px] font-medium text-slate-500 dark:text-slate-400">{todayGreeting.fullDateText}</p>
-            <h2 className="text-[26px] font-black mt-1 leading-snug tracking-tight text-[#14201d] dark:text-white">{roleTitleBengali[userRole]}</h2>
-            <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{schoolProfile.nameBn || schoolProfile.name}</p>
+            <p className={`text-[13px] font-medium ${userRole === 'principal' ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'}`}>{todayGreeting.fullDateText}</p>
+            <h2 className={`text-[26px] font-black mt-1 leading-snug tracking-tight ${userRole === 'principal' ? 'text-white' : 'text-[#14201d] dark:text-white'}`}>{roleTitleBengali[userRole]}</h2>
+            <p className={`text-[13px] mt-0.5 ${userRole === 'principal' ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'}`}>{schoolProfile.nameBn || schoolProfile.name}</p>
 
             <div className="flex flex-wrap gap-1.5 mt-3">
               {roleBadges.map((b, i) => (
-                <span key={i} className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-200/60 dark:border-teal-500/20">
+                <span key={i} className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${userRole === 'principal' ? 'bg-white/15 text-white border-white/25' : 'bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-200/60 dark:border-teal-500/20'}`}>
                   {b}
                 </span>
               ))}
