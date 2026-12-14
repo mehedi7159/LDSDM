@@ -16,7 +16,8 @@ import {
   ShieldCheck,
   CreditCard
 } from 'lucide-react';
-import { FinanceTransaction, FundType, Student, ClassFeeStructure } from '../../types';
+import { FinanceTransaction, FundType, Student, ClassFeeStructure, SchoolClass } from '../../types';
+import { AverageTuitionFeeCard } from './AverageTuitionFeeCard';
 import { formatBanglaNumber } from '../../services/utils';
 import { FUND_METAS, FinanceTab } from './types';
 import { Button } from '../ui/Button';
@@ -28,6 +29,7 @@ import type { AcademicYear } from '../../types/academic';
 interface FinanceOverviewProps {
   transactions: FinanceTransaction[];
   students?: Student[];
+  classes?: SchoolClass[];
   feeStructures?: ClassFeeStructure[];
   feeTypes?: FeeTypeDef[];
   academicYears?: AcademicYear[];
@@ -39,6 +41,7 @@ interface FinanceOverviewProps {
 export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
   transactions,
   students = [],
+  classes = [],
   feeStructures = [],
   feeTypes = [],
   academicYears = [],
@@ -160,6 +163,17 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
         language={language}
         onQuickCollectFee={() => onNavigateTab('student-fee')}
       />
+
+      {/* গড় মাসিক বেতন — live average tuition, class-wise mini bars */}
+      <div className="max-w-[560px]">
+        <AverageTuitionFeeCard
+          students={students}
+          feeStructures={feeStructures}
+          feeTypes={feeTypes}
+          classes={classes}
+          language={language}
+        />
+      </div>
 
       {/* Dynamic Donut Charts (Recharts) */}
       <FinanceBudgetDonutCharts 

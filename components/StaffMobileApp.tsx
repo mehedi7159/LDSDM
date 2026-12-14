@@ -23,6 +23,7 @@ import { UnconfirmedBadge } from './ui/UnconfirmedBadge';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { dailyAttendanceService, filterStudentRecordsByDateAndClass, calculateStudentAttendanceForExamFromRecords, getStudentMonthlySummaryFromRecords, isFridayDate, DailyStudentAttendanceRecord, DailyStaffAttendanceRecord, AttendanceStatus } from '../services/dailyAttendanceService';
 import { attCardCls, attAvatarTint, attInitials, RosterCard, RosterQuickActions, RosterSummaryChips } from './attendance/RosterCard';
+import { AverageTuitionFeeCard } from './finance/AverageTuitionFeeCard';
 import { toAsciiDigits } from '../services/studentService';
 import { ATTENDANCE_CLOUD_FAILURE_MESSAGE, MARKS_CLOUD_FAILURE_MESSAGE, LEAVE_CLOUD_FAILURE_MESSAGE, STAFF_CLOUD_FAILURE_MESSAGE, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE, feeCloudFailureMessage, RECEIPT_LOCAL_ONLY_NOTE, RETRY_LABEL } from '../services/cloudConfirm';
 import { paidExamFeeKeys, examFeePaidKey } from '../services/examFeeService';
@@ -5401,6 +5402,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <span className={premiumNumberCls}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
                   </div>
                 </section>
+
+                <AverageTuitionFeeCard
+                  students={students}
+                  feeStructures={feeStructures}
+                  feeTypes={feeTypes}
+                  classes={classes}
+                  language={isEn ? 'en' : 'bn'}
+                  shellClassName={premiumCardCls}
+                />
 
                 <section className={`${premiumCardCls} p-5 space-y-3`}>
                   <div className="flex items-end justify-between gap-3">
