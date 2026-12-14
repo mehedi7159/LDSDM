@@ -113,7 +113,7 @@ const cardCls = 'bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-
 // unified icon chips. Module batches inherit these tokens.
 const premiumPageCls = 'bg-[#f7f5f0] dark:bg-[#0d1210] text-[#14201d] dark:text-[#e8ece9]';
 const premiumCardCls = 'bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] rounded-[20px] shadow-[0_1px_2px_rgba(20,32,29,0.04)]';
-const premiumIconChipCls = 'bg-[#e6f4f1] dark:bg-teal-500/10 text-[#0d9488] dark:text-teal-300';
+const premiumIconChipCls = 'bg-[var(--color-brand-light)] dark:bg-white/5 text-[var(--color-brand)]';
 const premiumSectionLabelCls = 'text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400';
 const premiumNumberCls = 'tabular-nums tracking-tight text-[#14201d] dark:text-white';
 const premiumHeaderCls = 'bg-[#f7f5f0]/90 dark:bg-[#0d1210]/90 backdrop-blur-xl border-b border-[#e7e2d9] dark:border-white/[0.07]';
@@ -1730,9 +1730,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     return () => { document.body.style.overflow = prev; };
   }, [moreOpen]);
 
+  // Directory doors with a true native mobile equivalent route there
+  // instead of the resized desktop page (Sagor video, 14 Dec).
+  // Teacher screens (marks/notices/routine) are class-scoped or
+  // read-only, so principal keeps desktop for those — no hidden options.
+  const DIRECTORY_NATIVE_ROUTES: Record<string, string> = {
+    students: 'mobile_students',
+  };
   const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students'];
 
-  const handleOpenModule = (moduleKey: string) => {
+  const handleOpenModule = (rawModuleKey: string) => {
+    const moduleKey = DIRECTORY_NATIVE_ROUTES[rawModuleKey] || rawModuleKey;
     // Every screen opens at its top: without this, the browser keeps
     // the previous screen's scroll position and the new screen's first
     // card renders half-hidden under the sticky header.
@@ -1895,6 +1903,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const [studentsClass, setStudentsClass] = useState<string>('all');
   const [studentsStatus, setStudentsStatus] = useState<'all' | 'active' | 'inactive'>('all');
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
+  const [selectedMobileStudent, setSelectedMobileStudent] = useState<Student | null>(null);
   // Truthful-save Step 2-বাকি: student toggle/delete failure state.
   // The local change always stays; retry re-confirms only.
   const [studentCloudFailure, setStudentCloudFailure] = useState<string | null>(null);
@@ -2808,7 +2817,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               aria-label={item.label}
               className="relative flex flex-col items-center justify-center gap-1 min-h-[56px] cursor-pointer"
             >
-              {isActive && <span className="premium-nav-pill absolute top-1.5 h-8 w-14 rounded-full bg-[#e6f4f1] dark:bg-teal-500/15" />}
+              {isActive && <span className="premium-nav-pill absolute top-1.5 h-8 w-14 rounded-full bg-[var(--color-brand-light)] dark:bg-white/10" />}
               <Icon
                 size={22}
                 strokeWidth={isActive ? 2.4 : 2}
@@ -3100,7 +3109,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {successToast}
         {attendanceCloudFailureToast}
 
-        <main className="flex-1 p-4 space-y-4 anim-stagger">
+        <main key={activeSubModule} className="flex-1 p-4 space-y-4">
           <ServerDataGate dataNameBn="মডিউল তথ্য" dataNameEn="Module data">
 
           {/* ============ TEACHER: DAILY ATTENDANCE ============ */}
@@ -4797,10 +4806,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <button type="button" onClick={handleRetryStudentCloudSync} className="self-start px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold">{RETRY_LABEL}</button>
                 </div>
               )}
-              <div className={`${cardCls} p-4 space-y-3`}>
+              <div className={`${premiumCardCls} p-4 space-y-3`}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-9 h-9 rounded-2xl bg-[#dbeafe] dark:bg-blue-500/15 text-[#2563eb] dark:text-blue-300 flex items-center justify-center">
+                    <span className="w-11 h-11 rounded-2xl flex items-center justify-center ${premiumIconChipCls}">
                       <Users size={17} />
                     </span>
                     <h2 className="text-sm font-bold">{isEn ? 'Students' : 'শিক্ষার্থী'}</h2>
@@ -4814,18 +4823,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       type="button"
                       onClick={() => handleOpenModule('student_admission')}
-                      className="flex-1 py-3 rounded-2xl brand-flat text-white text-xs font-bold active:scale-[0.98] transition-all cursor-pointer"
+                      className="w-full min-h-[44px] py-3 rounded-2xl brand-flat text-white text-xs font-bold active:scale-[0.98] transition-all cursor-pointer"
                     >
                       + {isEn ? 'New student' : 'নতুন শিক্ষার্থী'}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => handleOpenModule('students')}
-                    className={`${canManageStudents ? 'flex-1' : 'w-full'} py-3 rounded-2xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 text-xs font-bold cursor-pointer active:scale-[0.98] transition-all`}
-                  >
-                    {isEn ? 'Full management' : 'পূর্ণ ব্যবস্থাপনা'}
-                  </button>
                 </div>
               </div>
 
@@ -4873,17 +4875,18 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
               <div className="space-y-2.5">
                 {filteredMobileStudents.length === 0 ? (
-                  <div className={`${cardCls} p-8 text-center space-y-2`}>
+                  <div className={`${premiumCardCls} p-8 text-center space-y-2`}>
                     <Users size={32} className="mx-auto text-[#c3c9d9]" />
                     <p className="text-xs text-[#5b6478] dark:text-slate-400 font-medium">{isEn ? 'No student found.' : 'কোনো শিক্ষার্থী পাওয়া যায়নি।'}</p>
                   </div>
                 ) : (
                   filteredMobileStudents.slice(0, 100).map(st => {
                     const active = isStudentActive(st);
-                    const fee = calculateSingleStudentDue(st, feeStructures, transactions, undefined, feeTypes).monthlyExpected;
+                    const dueProfile = calculateSingleStudentDue(st, feeStructures, transactions, undefined, feeTypes);
+                    const fee = dueProfile.monthlyExpected;
                     const phone = st.guardianPhone;
                     return (
-                      <div key={st.id} className={`${cardCls} p-4 flex flex-col gap-3`}>
+                      <div key={st.id} onClick={() => setSelectedMobileStudent(st)} className={`${premiumCardCls} p-4 flex flex-col gap-3 cursor-pointer active:scale-[0.99] transition-all`}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-3 min-w-0">
                             <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
@@ -4892,7 +4895,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             <div className="min-w-0">
                               <h3 className="text-[13px] font-bold leading-tight truncate">{st.nameBn || st.name}</h3>
                               <p className="text-[11px] text-[#8a93a8] truncate">
-                                {st.classLevel} • {isEn ? 'Roll' : 'রোল'}: {toBn(st.roll || st.rollNumber || '—')}
+                                {st.classLevel} • {isEn ? 'Roll' : 'রোল'}: {toBn(st.roll || st.rollNumber || '—')}{st.studentId ? ` • ID: ${toBn(st.studentId)}` : ''}
                               </p>
                               <p className="text-[11px] text-[#8a93a8] truncate">
                                 {phone ? `${isEn ? 'Phone' : 'ফোন'}: ${toBn(phone)}` : (isEn ? 'No phone' : 'ফোন নম্বর নেই')} • {isEn ? 'Fee/mo' : 'মাসিক ফি'}: ৳{toBn(fee.toLocaleString())}
@@ -4904,8 +4907,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           }`}>
                             {studentStatusLabel(st)}
                           </span>
+                          {dueProfile.dueThisMonth > 0 && (
+                            <span className="text-[10px] font-bold px-2 py-1 rounded-full shrink-0 bg-[#fef3c7] text-[#92400e] dark:bg-amber-500/15 dark:text-amber-300">
+                              {isEn ? 'Due' : 'বকেয়া'} ৳{toBn(dueProfile.dueThisMonth.toLocaleString())}
+                            </span>
+                          )}
                         </div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap" onClick={e => e.stopPropagation()}>
                           {phone && (
                             <a href={`tel:${phone}`} className="px-3 py-2 rounded-xl bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 text-[11px] font-bold flex items-center gap-1">
                               <Phone size={11} /> {isEn ? 'Call' : 'কল'}
@@ -4913,13 +4921,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           )}
                           {canManageStudents && (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenModule('students')}
-                                className="px-3 py-2 rounded-xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 text-[11px] font-bold cursor-pointer"
-                              >
-                                {isEn ? 'Edit' : 'এডিট'}
-                              </button>
                               <button
                                 type="button"
                                 onClick={() => handleToggleStudentStatus(st, active)}
@@ -4947,6 +4948,47 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </p>
                 )}
               </div>
+
+
+              {selectedMobileStudent && (() => {
+                const st = selectedMobileStudent;
+                const due = calculateSingleStudentDue(st, feeStructures, transactions, undefined, feeTypes);
+                const phone = st.guardianPhone ? String(st.guardianPhone).replace(/[^0-9+]/g, '') : '';
+                const wa = phone.replace(/^\+?880/, '880').replace(/^0/, '880');
+                return (
+                  <div className="fixed inset-0 z-50 bg-black/40 flex items-end" onClick={() => setSelectedMobileStudent(null)}>
+                    <div className={`${premiumCardCls} w-full rounded-b-none p-5 space-y-4 max-h-[85vh] overflow-y-auto`} onClick={e => e.stopPropagation()}>
+                      <div className="flex items-center gap-3">
+                        <span className="w-12 h-12 rounded-full brand-flat text-white font-bold flex items-center justify-center text-base shrink-0">{(st.nameBn || st.name || 'শ').charAt(0)}</span>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-base font-black truncate">{st.nameBn || st.name}</h3>
+                          <p className="text-xs text-[#7a847e]">{st.classLevel} • {isEn ? 'Roll' : 'রোল'} {toBn(st.roll || st.rollNumber || '—')}{st.studentId ? ` • ID ${toBn(st.studentId)}` : ''}</p>
+                        </div>
+                        <button type="button" onClick={() => setSelectedMobileStudent(null)} className="w-11 h-11 rounded-full bg-[#f7f5f0] dark:bg-white/5 font-bold cursor-pointer" aria-label="বন্ধ করুন">✕</button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-center">
+                        <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 p-3">
+                          <p className={premiumSectionLabelCls}>{isEn ? 'Monthly fee' : 'মাসিক ফি'}</p>
+                          <p className={`text-lg font-black ${premiumNumberCls}`}>৳{toBn(due.monthlyExpected.toLocaleString())}</p>
+                        </div>
+                        <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 p-3">
+                          <p className={premiumSectionLabelCls}>{isEn ? 'Due this month' : 'এই মাসের বকেয়া'}</p>
+                          <p className={`text-lg font-black ${premiumNumberCls}`}>৳{toBn(due.dueThisMonth.toLocaleString())}</p>
+                        </div>
+                      </div>
+                      {(st.guardianName || phone) && (
+                        <p className="text-sm"><span className="text-[#7a847e]">{isEn ? 'Guardian' : 'অভিভাবক'}: </span><b>{st.guardianName || '—'}</b>{phone ? ` • ${toBn(phone)}` : ''}</p>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
+                        {phone && <a href={`tel:${phone}`} className="min-h-[44px] rounded-2xl brand-flat text-white text-sm font-bold flex items-center justify-center gap-2"><Phone size={15} /> {isEn ? 'Call' : 'কল করুন'}</a>}
+                        {phone && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="min-h-[44px] rounded-2xl bg-[#25d366] text-white text-sm font-bold flex items-center justify-center gap-2"><MessageCircle size={15} /> WhatsApp</a>}
+                        <button type="button" onClick={() => { setSelectedMobileStudent(null); handleOpenModule('student_profile'); }} className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-bold cursor-pointer">{isEn ? 'Full profile' : 'পূর্ণ প্রোফাইল'}</button>
+                        <button type="button" onClick={() => { setSelectedMobileStudent(null); handleOpenModule('cashier_collect'); }} className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-bold cursor-pointer">{isEn ? 'Collect fee' : 'ফি আদায়'}</button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <ConfirmDialog
                 isOpen={!!studentToDelete}
@@ -5021,7 +5063,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               onChange={e => setModuleSearch(e.target.value)}
               placeholder="মডিউল খুঁজুন…"
               aria-label="মডিউল খুঁজুন"
-              className="w-full min-h-[52px] rounded-[20px] bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 pl-11 pr-4 text-sm font-semibold outline-none focus:border-[#0d9488] focus:ring-2 focus:ring-[#0d9488]/20 placeholder:text-[#9aa39d]"
+              className="w-full min-h-[52px] rounded-[20px] bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 pl-11 pr-4 text-sm font-semibold outline-none focus:border-[var(--color-brand)] focus:ring-2 focus:ring-[var(--color-brand-ring)]/30 placeholder:text-[#9aa39d]"
             />
           </div>
           <ServerDataGate dataNameBn="মডিউল তথ্য" dataNameEn="Module data">
