@@ -197,15 +197,25 @@ export function examSubjectComponentMarks(subject: Subject): {
  * পরীক্ষাগুলো নতুন তালিকায় ওঠেনি বলে কার্ডে ০ দেখাচ্ছিল, অথচ
  * রেজাল্ট ঠিক আছে। দুটো মিলিয়ে গুনলেই আসল সংখ্যা। কোনো ডাটা
  * লেখা হয় না — add-all চাপলে আগের মতোই নতুন তালিকায় ওঠে।
+ *
+ * মুছে-যাওয়া বিষয় গোনা হয় না (14 Dec 2026): বিষয় trash-এ গেলে
+ * তালিকা থেকে সরে যায়, কিন্তু assignment থেকে যায় — সেটা গুনলে
+ * বার্ষিক পরীক্ষায় ১০৬-এর জায়গায় ১০৯ দেখাত। assignment মোছা হয়
+ * না, তাই বিষয় restore করলেই সংখ্যা আবার ফিরে আসে।
  */
 export function scheduledExamSubjectIds(
   examId: string,
   assignments: ExamSubjectAssignment[],
   subjects: Subject[],
 ): Set<string> {
+  const liveIds = new Set(
+    subjects.filter(sub => sub.status !== 'INACTIVE').map(sub => sub.id),
+  );
   const ids = new Set<string>();
   for (const es of assignments) {
-    if (es.examId === examId && es.status === 'ACTIVE') ids.add(es.subjectId);
+    if (es.examId === examId && es.status === 'ACTIVE' && liveIds.has(es.subjectId)) {
+      ids.add(es.subjectId);
+    }
   }
   for (const sub of subjects) {
     if (sub.status !== 'INACTIVE' && sub.examIds?.includes(examId)) ids.add(sub.id);

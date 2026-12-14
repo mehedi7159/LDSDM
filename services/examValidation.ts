@@ -370,6 +370,18 @@ export function validateExamFinalization(
     return { isValid: false, errors };
   }
 
+  // মুছে-যাওয়া বিষয়ের assignment চূড়ান্তকরণ আটকাবে না (14 Dec
+  // 2026): বিষয় trash-এ গেলে তালিকা থেকে সরে যায়, assignment থেকে
+  // যায় — সেটার নম্বর চাইলে পরীক্ষা কখনো চূড়ান্ত হতো না। বিষয়
+  // restore করলে assignment আবার গোনায় আসে। subjects না দিলে
+  // আগের আচরণই থাকে।
+  if (subjects.length > 0) {
+    const liveIds = new Set(
+      subjects.filter(s => s.status !== 'INACTIVE').map(s => s.id),
+    );
+    examSubjects = examSubjects.filter(es => liveIds.has(es.subjectId));
+  }
+
   if (examSubjects.length === 0) {
     errors.noSubjects = 'পরীক্ষায় কোনো বিষয় নির্ধারিত নেই, চূড়ান্ত করা যাবে না (No subjects scheduled for this exam)';
   }
