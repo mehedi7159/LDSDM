@@ -413,6 +413,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     isAdmin,
     isSuperAdmin,
     pendingMembers = [],
+    addNotice,
+    confirmNoticesCloudSync,
+    approveMember,
+    rejectMember,
+    refreshPendingMembers,
+    users = [],
+    setTeachers,
+    setUsers,
   } = useApp();
 
   const { accentTheme, setAccentTheme, darkMode, setDarkMode } = useTheme();
@@ -1744,8 +1752,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     students: 'mobile_students',
     staff_leaves: 'mobile_leaves',
     attendance: 'teacher_attendance',
+    finance: 'mobile_finance',
+    notice_board: 'mobile_notices',
+    staff: 'mobile_staff',
+    user_roles: 'mobile_staff',
   };
-  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves'];
+  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_notices', 'mobile_staff'];
 
   const handleOpenModule = (rawModuleKey: string) => {
     const moduleKey = DIRECTORY_NATIVE_ROUTES[rawModuleKey] || rawModuleKey;
@@ -2258,7 +2270,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // This month: ledger income/expense/net + recorded-days-only
   // attendance (days with at least one record in any class).
   const principalMonthSummary = useMemo(() => {
-    if (userRole !== 'principal') {
+    // Batch 2: cashier finance page reads the same month figures.
+    if (userRole !== 'principal' && userRole !== 'cashier') {
       return { income: 0, expense: 0, net: 0, attTotal: 0, attRate: 0, recordedDays: 0 };
     }
     const now = new Date();
@@ -2543,6 +2556,160 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       setDecidingLeaveMobileId(cur => (cur === id ? null : cur));
       setLeaveDecisionFailure(LEAVE_CLOUD_FAILURE_MESSAGE);
     });
+  };
+
+
+  // ---- Batch 2 native pages: finance / notices / staff ----
+  const [selectedMobileNotice, setSelectedMobileNotice] = useState<any | null>(null);
+  const [noticeFormOpen, setNoticeFormOpen] = useState(false);
+  const [noticeTitle, setNoticeTitle] = useState('');
+  const [noticeContent, setNoticeContent] = useState('');
+  const [noticeUrgent, setNoticeUrgent] = useState(false);
+  const [noticeSaving, setNoticeSaving] = useState(false);
+  const [mobileNoticeFailure, setMobileNoticeFailure] = useState<string | null>(null);
+  const sortedMobileNotices = useMemo(() => {
+    const urgentRank = (n: any) => (n.priority === 'urgent' || n.category === 'urgent' || n.category === 'cancellation') ? 0 : n.isPinned ? 1 : 2;
+    return [...(notices || [])]
+      .filter(n => n && n.isActive !== false)
+      .sort((a, b) => urgentRank(a) - urgentRank(b)
+        || String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+  }, [notices]);
+  const handleMobileNoticeSubmit = async () => {
+    if (!noticeTitle.trim() || !noticeContent.trim() || noticeSaving) return;
+    setNoticeSaving(true);
+    setMobileNoticeFailure(null);
+    const created = addNotice({
+      title: noticeTitle.trim(),
+      content: noticeContent.trim(),
+      category: noticeUrgent ? 'urgent' : 'general',
+      priority: noticeUrgent ? 'urgent' : 'normal',
+      target: 'all',
+      date: new Date().toISOString().split('T')[0],
+      isPinned: noticeUrgent,
+      isActive: true,
+      showMarquee: true,
+      showAlertBanner: noticeUrgent,
+      authorName: authUser?.displayName || (isEn ? 'Principal Office' : 'অধ্যক্ষ কার্যালয়'),
+      authorRole: isEn ? 'Principal / Admin' : 'অধ্যক্ষ / প্রশাসন',
+    } as any);
+    const nextNotices = [created, ...notices];
+    const result = await confirmNoticesCloudSync(nextNotices);
+    setNoticeSaving(false);
+    if (result.success) {
+      setNoticeTitle(''); setNoticeContent(''); setNoticeUrgent(false); setNoticeFormOpen(false);
+      setSaveSuccessNotice(isEn ? 'Notice published.' : 'নোটিশ প্রকাশ হয়েছে।');
+      setTimeout(() => setSaveSuccessNotice(null), 3500);
+    } else {
+      // Saved on device, queued — never a false published claim.
+      setMobileNoticeFailure(confirmErrorMessage(result, isEn ? 'Notice saved on this device only — not yet in the cloud.' : 'নোটিশ এই ডিভাইসে সংরক্ষিত — cloud-এ যায়নি।'));
+    }
+  };
+  const retryMobileNoticeSync = async () => {
+    const result = await confirmNoticesCloudSync();
+    if (result.success) {
+      setMobileNoticeFailure(null);
+      setNoticeTitle(''); setNoticeContent(''); setNoticeFormOpen(false);
+    } else {
+      setMobileNoticeFailure(confirmErrorMessage(result, isEn ? 'Notice still not in the cloud.' : 'নোটিশ এখনো cloud-এ যায়নি।'));
+    }
+  };
+
+  const [expenseFormOpen, setExpenseFormOpen] = useState(false);
+  const [expensePayee, setExpensePayee] = useState('');
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseCategory, setExpenseCategory] = useState('MISC_EXPENSE');
+  const [expenseSaving, setExpenseSaving] = useState(false);
+  const [mobileExpenseFailure, setMobileExpenseFailure] = useState<string | null>(null);
+  const MOBILE_EXPENSE_CATEGORIES = [
+    { value: 'BOARDING_MESS', label: 'ছাত্রাবাস ও মেস খরচ' },
+    { value: 'UTILITY_BILL', label: 'বিদ্যুৎ, গ্যাস ও পানির বিল' },
+    { value: 'BOOKS_LIBRARY', label: 'কিতাব ও পাঠাগার' },
+    { value: 'EXAM_EXPENSE', label: 'পরীক্ষার খরচ' },
+    { value: 'OFFICE_STATIONERY', label: 'স্টেশনারি ও অফিস সরঞ্জাম' },
+    { value: 'CONVEYANCE', label: 'যাতায়াত' },
+    { value: 'INTERNET_COMM', label: 'ইন্টারনেট ও মোবাইল' },
+    { value: 'MISC_EXPENSE', label: 'বিবিধ খরচ' },
+    { value: 'OTHER_EXPENSE', label: 'অন্যান্য খরচ' },
+  ];
+  const handleMobileExpenseSubmit = async () => {
+    const amount = Number(expenseAmount);
+    if (!expensePayee.trim() || !amount || amount <= 0 || expenseSaving) return;
+    setExpenseSaving(true);
+    setMobileExpenseFailure(null);
+    const cat = MOBILE_EXPENSE_CATEGORIES.find(c => c.value === expenseCategory);
+    const newTx: Omit<FinanceTransaction, 'id' | 'createdAt'> = {
+      voucherNo: generateVoucherNo('EXPENSE', transactions),
+      type: 'EXPENSE',
+      category: expenseCategory,
+      categoryName: cat?.label || expenseCategory,
+      fundType: 'GENERAL',
+      amount,
+      date: new Date().toISOString().split('T')[0],
+      paymentMethod: 'CASH',
+      payerOrPayee: expensePayee.trim(),
+      description: `${cat?.label || expenseCategory} বাবদ লেনদেন`,
+      collectedBy: authUser?.displayName || currentMember?.displayName || currentUser?.name || '',
+      collectedByUid: authUser?.uid || currentUser?.id || '',
+    } as any;
+    const created = addTransaction(newTx);
+    const result = await confirmFeeCloudSync([created, ...transactions], feeCloudFailureMessage(created.voucherNo));
+    setExpenseSaving(false);
+    if (result.success) {
+      setExpensePayee(''); setExpenseAmount(''); setExpenseFormOpen(false);
+      setSaveSuccessNotice(isEn ? `Expense saved. Voucher ${created.voucherNo}` : `খরচ সংরক্ষিত হয়েছে। ভাউচার ${created.voucherNo}`);
+      setTimeout(() => setSaveSuccessNotice(null), 3500);
+    } else {
+      setMobileExpenseFailure(confirmErrorMessage(result, feeCloudFailureMessage(created.voucherNo)));
+    }
+  };
+  const retryMobileExpenseSync = async () => {
+    const result = await confirmFeeCloudSync();
+    if (result.success) {
+      setMobileExpenseFailure(null);
+      setExpensePayee(''); setExpenseAmount(''); setExpenseFormOpen(false);
+    } else {
+      setMobileExpenseFailure(confirmErrorMessage(result, isEn ? 'Expense still not in the cloud.' : 'খরচ এখনো cloud-এ যায়নি।'));
+    }
+  };
+
+  const [decidingMemberId, setDecidingMemberId] = useState<string | null>(null);
+  const [memberDecisionFailure, setMemberDecisionFailure] = useState<string | null>(null);
+  const handleMemberDecisionMobile = async (member: any, decision: 'APPROVED' | 'REJECTED') => {
+    if (!member?.uid || decidingMemberId === member.uid) return;
+    setDecidingMemberId(member.uid);
+    setMemberDecisionFailure(null);
+    try {
+      if (decision === 'REJECTED') {
+        const res = await rejectMember(member.uid);
+        if (!res.success) { setMemberDecisionFailure(res.message || (isEn ? 'Could not reject.' : 'বাতিল করা যায়নি।')); return; }
+        await refreshPendingMembers();
+        setSaveSuccessNotice(isEn ? 'Application rejected.' : 'আবেদনটি বাতিল করা হয়েছে।');
+        setTimeout(() => setSaveSuccessNotice(null), 3500);
+        return;
+      }
+      const res = await approveMember(member.uid, member.roleId || 'role_teacher');
+      if (!res.success) { setMemberDecisionFailure(res.message || (isEn ? 'Approval could not be saved.' : 'অনুমোদন সংরক্ষণ করা যায়নি।')); return; }
+      // Same confirmed lists as desktop approval: append approved
+      // records when absent, success only after cloud confirm.
+      const nextTeachers = res.approvedTeacher && !teachers.some(t => t.id === res.approvedTeacher!.id)
+        ? [...teachers, res.approvedTeacher] : teachers;
+      const nextUsers = res.approvedUser && !users.some(u => u.id === res.approvedUser!.id)
+        ? [...users, res.approvedUser] : users;
+      if (nextTeachers !== teachers) setTeachers(nextTeachers);
+      if (nextUsers !== users) setUsers(nextUsers);
+      await refreshPendingMembers();
+      const confirmResult = await confirmStaffCloudSync(nextTeachers, nextUsers);
+      if (!confirmResult.success) {
+        setMemberDecisionFailure(confirmErrorMessage(confirmResult, STAFF_CLOUD_FAILURE_MESSAGE));
+        return;
+      }
+      setSaveSuccessNotice(isEn ? 'Approved and activated.' : 'অনুমোদন ও সক্রিয় করা হয়েছে।');
+      setTimeout(() => setSaveSuccessNotice(null), 3500);
+    } catch {
+      setMemberDecisionFailure(isEn ? 'Approval failed — please retry.' : 'অনুমোদনে সমস্যা হয়েছে — আবার চেষ্টা করুন।');
+    } finally {
+      setDecidingMemberId(cur => (cur === member.uid ? null : cur));
+    }
   };
 
   const startProfileEdit = () => {
@@ -3092,6 +3259,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // label, else native-screen name), never the role title.
   const NATIVE_MODULE_LABELS: Record<string, string> = {
     mobile_students: 'ছাত্র তালিকা', cashier_collect: 'ফি আদায়', mobile_leaves: 'ছুটির আবেদন',
+    mobile_finance: 'হিসাব ও ফি', mobile_notices: 'নোটিশ বোর্ড', mobile_staff: 'শিক্ষক ও কর্মী',
     teacher_attendance: 'হাজিরা', staff_attendance: 'স্টাফ হাজিরা',
     teacher_students_dues: 'বকেয়া', teacher_marks: 'নম্বর এন্ট্রি',
     teacher_notices: 'নোটিশ', teacher_report_attendance: 'হাজিরা রিপোর্ট',
@@ -5119,6 +5287,285 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             );
           })()}
 
+          {/* ============ BATCH 2: FINANCE HOME (principal/admin/cashier) ============ */}
+          {activeSubModule === 'mobile_finance' && (() => {
+            const debtorCount = cashierAging.agedRows.length;
+            return (
+              <div className="space-y-4">
+                <section className={`${premiumCardCls} p-5 space-y-3`}>
+                  <h3 className={premiumSectionLabelCls}>{isEn ? 'Today' : 'আজ'}</h3>
+                  <div className="flex items-end justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{isEn ? "Today's collection" : 'আজকের আদায়'}</p>
+                      <p className={`text-[26px] font-black ${premiumNumberCls}`}>৳{toBn(cashierFigures.todayIncome.toLocaleString())}</p>
+                    </div>
+                    <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{toBn(cashierFigures.todayReceipts)} {isEn ? 'receipts' : 'টি রসিদ'}</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => handleOpenModule('cashier_collect')} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                      {isEn ? 'Collect fee' : 'ফি আদায় করুন'}
+                    </button>
+                    <button type="button" onClick={() => setExpenseFormOpen(v => !v)} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                      {isEn ? 'Add expense' : 'খরচ এন্ট্রি'}
+                    </button>
+                  </div>
+                  {mobileExpenseFailure && (
+                    <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold flex flex-col gap-2">
+                      <span>{mobileExpenseFailure}</span>
+                      <button type="button" onClick={retryMobileExpenseSync} className="self-start min-h-[44px] px-4 rounded-xl bg-amber-600 text-white text-xs font-bold cursor-pointer">{RETRY_LABEL}</button>
+                    </div>
+                  )}
+                  {expenseFormOpen && (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="flex flex-wrap gap-1.5">
+                        {MOBILE_EXPENSE_CATEGORIES.map(c => (
+                          <button key={c.value} type="button" onClick={() => setExpenseCategory(c.value)}
+                            className={`min-h-[40px] px-3 rounded-full text-[11px] font-black cursor-pointer border ${expenseCategory === c.value ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                      <input value={expensePayee} onChange={e => setExpensePayee(e.target.value)}
+                        placeholder={isEn ? 'Payee / shop name' : 'প্রাপক / দোকানের নাম'}
+                        className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 px-4 text-sm font-bold outline-none focus:border-[var(--color-brand)]" />
+                      <input value={expenseAmount} onChange={e => setExpenseAmount(e.target.value.replace(/[^0-9]/g, ''))}
+                        inputMode="numeric" placeholder={isEn ? 'Amount (৳)' : 'টাকার পরিমাণ (৳)'}
+                        className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 px-4 text-sm font-bold outline-none focus:border-[var(--color-brand)]" />
+                      <button type="button" disabled={expenseSaving || !expensePayee.trim() || !Number(expenseAmount)}
+                        onClick={handleMobileExpenseSubmit}
+                        className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                        {expenseSaving ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Save expense' : 'খরচ সংরক্ষণ করুন')}
+                      </button>
+                    </div>
+                  )}
+                </section>
+
+                <section className={`${premiumCardCls} p-5 space-y-2.5`}>
+                  <div className="flex items-center justify-between">
+                    <h3 className={premiumSectionLabelCls}>{isEn ? 'This month' : 'এই মাস'}</h3>
+                    <button type="button" onClick={() => handleOpenModule('finance_reports')} className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]">
+                      {isEn ? 'Reports' : 'আর্থিক রিপোর্ট'} <ChevronRight size={12} />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between text-[13px] font-semibold">
+                    <span>{isEn ? 'Income' : 'আয়'}</span>
+                    <span className="text-[#059669] dark:text-emerald-300 font-black tabular-nums">৳{toBn(principalMonthSummary.income.toLocaleString())}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[13px] font-semibold">
+                    <span>{isEn ? 'Expense' : 'ব্যয়'}</span>
+                    <span className="text-[#dc2626] dark:text-rose-300 font-black tabular-nums">৳{toBn(principalMonthSummary.expense.toLocaleString())}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[13px] font-black pt-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
+                    <span>{isEn ? 'Net' : 'নিট'}</span>
+                    <span className={premiumNumberCls}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
+                  </div>
+                </section>
+
+                <section className={`${premiumCardCls} p-5 space-y-3`}>
+                  <div className="flex items-end justify-between gap-3">
+                    <div>
+                      <p className={premiumSectionLabelCls}>{isEn ? 'Total dues' : 'মোট বকেয়া'}</p>
+                      <p className="text-[22px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(allDuesSummary.totalDue.toLocaleString())}</p>
+                    </div>
+                    <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{toBn(debtorCount)} {isEn ? 'debtors' : 'জন বকেয়াদার'}</p>
+                  </div>
+                  {cashierAging.agedRows.length === 0 ? (
+                    <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300">{isEn ? 'No dues from finished months ✓' : 'শেষ হওয়া মাসের কোনো বকেয়া নেই ✓'}</p>
+                  ) : cashierAging.agedRows.slice(0, 10).map(r => {
+                    const wa = r.student.guardianPhone ? agedWhatsappLink(r.student, r.aging.totalAged) : null;
+                    return (
+                      <div key={r.student.id} className="flex items-center gap-3">
+                        <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
+                          {(r.student.nameBn || r.student.name || 'শ').charAt(0)}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[13px] font-bold truncate">{r.student.nameBn || r.student.name}</p>
+                          <p className="text-[11px] text-[#7a847e] dark:text-slate-400">{r.student.classLevel}</p>
+                        </div>
+                        <span className="text-[13px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 shrink-0">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
+                        {canCollectFees && r.profile && (
+                          <button type="button" onClick={() => { handleSelectFeeStudent(r.profile!); handleOpenModule('cashier_collect'); }}
+                            className={`px-3.5 min-h-[44px] rounded-full text-[11px] font-black shrink-0 active:scale-95 transition-all cursor-pointer ${premiumIconChipCls}`}>
+                            {isEn ? 'Collect' : 'আদায়'}
+                          </button>
+                        )}
+                        {wa && (
+                          <a href={wa} target="_blank" rel="noreferrer" aria-label="WhatsApp reminder"
+                            className="w-11 h-11 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            <MessageCircle size={15} />
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })}
+                </section>
+              </div>
+            );
+          })()}
+
+          {/* ============ BATCH 2: NOTICES (list + detail + create) ============ */}
+          {activeSubModule === 'mobile_notices' && (
+            <div className="space-y-4">
+              {userRole === 'principal' && (
+                <section className={`${premiumCardCls} p-4 space-y-3`}>
+                  <button type="button" onClick={() => setNoticeFormOpen(v => !v)}
+                    className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                    {isEn ? 'New notice' : 'নতুন নোটিশ দিন'}
+                  </button>
+                  {mobileNoticeFailure && (
+                    <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold flex flex-col gap-2">
+                      <span>{mobileNoticeFailure}</span>
+                      <button type="button" onClick={retryMobileNoticeSync} className="self-start min-h-[44px] px-4 rounded-xl bg-amber-600 text-white text-xs font-bold cursor-pointer">{RETRY_LABEL}</button>
+                    </div>
+                  )}
+                  {noticeFormOpen && (
+                    <div className="space-y-2.5">
+                      <input value={noticeTitle} onChange={e => setNoticeTitle(e.target.value)}
+                        placeholder={isEn ? 'Notice title' : 'নোটিশের শিরোনাম'}
+                        className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 px-4 text-sm font-bold outline-none focus:border-[var(--color-brand)]" />
+                      <textarea value={noticeContent} onChange={e => setNoticeContent(e.target.value)} rows={4}
+                        placeholder={isEn ? 'Notice details' : 'নোটিশের বিবরণ'}
+                        className="w-full rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 px-4 py-3 text-sm font-semibold outline-none focus:border-[var(--color-brand)]" />
+                      <button type="button" onClick={() => setNoticeUrgent(v => !v)}
+                        className={`min-h-[44px] px-4 rounded-full text-[12px] font-black cursor-pointer border ${noticeUrgent ? 'bg-rose-600 text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                        {isEn ? 'Urgent notice' : 'জরুরি নোটিশ'}
+                      </button>
+                      <button type="button" disabled={noticeSaving || !noticeTitle.trim() || !noticeContent.trim()}
+                        onClick={handleMobileNoticeSubmit}
+                        className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                        {noticeSaving ? (isEn ? 'Publishing…' : 'প্রকাশ হচ্ছে…') : (isEn ? 'Publish notice' : 'নোটিশ প্রকাশ করুন')}
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
+              {selectedMobileNotice && (
+                <section className={`${premiumCardCls} p-5 space-y-2`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="text-[15px] font-black leading-snug">{selectedMobileNotice.title}</h3>
+                    <button type="button" onClick={() => setSelectedMobileNotice(null)} aria-label={isEn ? 'Close' : 'বন্ধ করুন'}
+                      className="w-11 h-11 rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 flex items-center justify-center shrink-0 cursor-pointer">
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">
+                    {toBn(selectedMobileNotice.date || String(selectedMobileNotice.createdAt || '').slice(0, 10))}
+                    {selectedMobileNotice.authorName ? ` · ${selectedMobileNotice.authorName}` : ''}
+                  </p>
+                  <p className="text-[13px] leading-relaxed whitespace-pre-wrap">{selectedMobileNotice.content}</p>
+                </section>
+              )}
+              <section className="space-y-2.5">
+                <h3 className={premiumSectionLabelCls}>{isEn ? `Notices (${sortedMobileNotices.length})` : `নোটিশ (${toBn(sortedMobileNotices.length)})`}</h3>
+                {sortedMobileNotices.length === 0 ? (
+                  <div className={`${premiumCardCls} p-6 text-center text-xs font-bold text-[#7a847e] dark:text-slate-400`}>
+                    {isEn ? 'No active notices.' : 'কোনো সক্রিয় নোটিশ নেই।'}
+                  </div>
+                ) : sortedMobileNotices.map(n => {
+                  const urgent = n.priority === 'urgent' || n.category === 'urgent' || n.category === 'cancellation';
+                  return (
+                    <button key={n.id} type="button" onClick={() => { setSelectedMobileNotice(n); window.scrollTo(0, 0); }}
+                      className={`${premiumCardCls} w-full p-4 text-left space-y-1.5 cursor-pointer active:scale-[0.99] transition-all`}>
+                      <span className="flex items-center gap-2">
+                        {urgent && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">{isEn ? 'Urgent' : 'জরুরি'}</span>}
+                        <span className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{toBn(n.date || String(n.createdAt || '').slice(0, 10))}</span>
+                        {isRecordUnconfirmed('notices', n.id) && <UnconfirmedBadge isBn={!isEn} />}
+                      </span>
+                      <span className="block text-[14px] font-black leading-snug">{n.title}</span>
+                      <span className="block text-[12px] text-[#5b6478] dark:text-slate-300 leading-relaxed line-clamp-2">{n.content}</span>
+                    </button>
+                  );
+                })}
+              </section>
+            </div>
+          )}
+
+          {/* ============ BATCH 2: STAFF LIST + APPROVALS ============ */}
+          {activeSubModule === 'mobile_staff' && (() => {
+            const activeTeachers = [...(teachers || [])]
+              .filter(t => t && String(t.status || 'ACTIVE').toUpperCase() !== 'INACTIVE')
+              .sort((a, b) => String(a.nameBn || a.name).localeCompare(String(b.nameBn || b.name), 'bn'));
+            return (
+              <div className="space-y-4">
+                {memberDecisionFailure && (
+                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold">
+                    {memberDecisionFailure}
+                  </div>
+                )}
+                {pendingMembers.length > 0 && (
+                  <section className="space-y-2.5">
+                    <h3 className={premiumSectionLabelCls}>
+                      {isEn ? `Awaiting approval (${pendingMembers.length})` : `অনুমোদনের অপেক্ষায় (${toBn(pendingMembers.length)})`}
+                    </h3>
+                    {pendingMembers.map(m => (
+                      <article key={m.uid} className={`${premiumCardCls} p-4 space-y-2.5`}>
+                        <div className="flex items-center gap-3">
+                          <span className="w-11 h-11 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
+                            {(m.displayName || m.email || '?').charAt(0)}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-black truncate">{m.displayName || m.email}</p>
+                            <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">
+                              {String(m.roleId || '').replace(/^role_/, '')}{m.phone ? ` · ${toBn(m.phone)}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button type="button" disabled={decidingMemberId === m.uid}
+                            onClick={() => handleMemberDecisionMobile(m, 'APPROVED')}
+                            className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                            {decidingMemberId === m.uid ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Approve' : 'অনুমোদন করুন')}
+                          </button>
+                          <button type="button" disabled={decidingMemberId === m.uid}
+                            onClick={() => handleMemberDecisionMobile(m, 'REJECTED')}
+                            className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                            {isEn ? 'Reject' : 'বাতিল করুন'}
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </section>
+                )}
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className={premiumSectionLabelCls}>
+                      {isEn ? `Teachers & staff (${activeTeachers.length})` : `শিক্ষক ও কর্মী (${toBn(activeTeachers.length)})`}
+                    </h3>
+                    <button type="button"
+                      onClick={() => { if (setActiveTab) setActiveTab('staff' as any); setShowAllModules(false); setActiveSubModule('staff_directory'); window.scrollTo(0, 0); }}
+                      className={`px-3.5 min-h-[44px] rounded-full text-[11px] font-black shrink-0 active:scale-95 transition-all cursor-pointer ${premiumIconChipCls}`}>
+                      {isEn ? 'Add teacher' : 'নতুন শিক্ষক যোগ করুন'}
+                    </button>
+                  </div>
+                  {activeTeachers.length === 0 ? (
+                    <div className={`${premiumCardCls} p-6 text-center text-xs font-bold text-[#7a847e] dark:text-slate-400`}>
+                      {isEn ? 'No staff records.' : 'কোনো শিক্ষক/কর্মীর রেকর্ড নেই।'}
+                    </div>
+                  ) : activeTeachers.map(t => (
+                    <article key={t.id} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
+                      <span className="w-11 h-11 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
+                        {(t.nameBn || t.name || '?').charAt(0)}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-black truncate">{t.nameBn || t.name}</p>
+                        <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">
+                          {[t.designation, (t.assignedClasses || []).join(', '), (t.assignedSubjects || []).join(', ')].filter(Boolean).join(' · ') || '—'}
+                        </p>
+                        {t.employeeCode && <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{t.employeeCode}</p>}
+                      </div>
+                      {t.phone && (
+                        <a href={`tel:${t.phone}`} aria-label={isEn ? 'Call' : 'কল করুন'}
+                          className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}>
+                          <Phone size={15} />
+                        </a>
+                      )}
+                    </article>
+                  ))}
+                </section>
+              </div>
+            );
+          })()}
+
           {/* ============ PASSTHROUGH (shared desktop modules) ============ */}
           {!NATIVE_MODULES.includes(activeSubModule) && (
             <div
@@ -5872,7 +6319,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <button
                 key={n.id}
                 type="button"
-                onClick={() => handleOpenModule('notice_board')}
+                onClick={() => { setSelectedMobileNotice(n); handleOpenModule('notice_board'); }}
                 className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2"
               >
                 <span className="flex-1 min-w-0">
