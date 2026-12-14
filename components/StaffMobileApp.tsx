@@ -90,10 +90,10 @@ import {
  * (teacher / accountant-cashier / office staff / guardian).
  *
  * Design tokens copied from the Tutor App:
- *  page #f4f6fb · card #ffffff · ink #1e2433 · line #e8ecf4
+ *  page #faf8f4 · card #ffffff · ink #14201d · line #e7e2d9
  *  accent teal #0d9488 (var(--color-brand)) · soft brand var(--color-brand-light)
  *  success #10b981 · warning #f59e0b · danger #ef4444 · info #3b82f6
- *  dark: page #0e1220 · card #161c2e
+ *  dark: page #0d1210 · card #161d1a
  *
  * Data logic (role detection, class-teacher scoping, dues, attendance,
  * marks) is ported from the previous MobileRoleAppView so behaviour and
@@ -109,17 +109,17 @@ interface StaffMobileAppProps {
   onOpenStudentProfile?: (studentId: string) => void;
 }
 
-const cardCls = 'bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/5 rounded-2xl';
-// Premium principal/admin palette (14 Dec 2026, Sagor): warm off-white
-// page, deep ink, flat teal accent used sparingly, hairline borders,
-// unified icon chips. Module batches inherit these tokens.
+// Premium palette for EVERY mobile role (14 Dec 2026, Sagor: design
+// is the same for everyone): warm off-white page, deep ink, accent
+// used sparingly, hairline borders, unified icon chips.
 const premiumPageCls = 'bg-[#f7f5f0] dark:bg-[#0d1210] text-[#14201d] dark:text-[#e8ece9]';
 const premiumCardCls = 'bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] rounded-[20px] shadow-[0_1px_2px_rgba(20,32,29,0.04)]';
 const premiumIconChipCls = 'bg-[var(--color-brand-light)] dark:bg-white/5 text-[var(--color-brand)]';
 const premiumSectionLabelCls = 'text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400';
 const premiumNumberCls = 'tabular-nums tracking-tight text-[#14201d] dark:text-white';
 const premiumHeaderCls = 'bg-[#f7f5f0]/90 dark:bg-[#0d1210]/90 backdrop-blur-xl border-b border-[#e7e2d9] dark:border-white/[0.07]';
-const softBg = 'bg-[#f4f6fb] dark:bg-white/5';
+const cardCls = premiumCardCls;
+const softBg = 'bg-[#faf8f4] dark:bg-white/5';
 // Attendance card helpers now live in ./attendance/RosterCard (shared with every roll-call view).
 const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // Tutor late-picker drum wheels: hours 0-3 x minutes 0-59 (total 0-239).
@@ -241,7 +241,7 @@ function LatePickerModal(props: {
       onClick={onCancel}
     >
       <div
-        className="w-full sm:max-w-[440px] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl shadow-xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10"
+        className="w-full sm:max-w-[440px] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl shadow-xl bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10"
         onClick={e => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -252,7 +252,7 @@ function LatePickerModal(props: {
             type="button"
             onClick={onCancel}
             aria-label={isEn ? 'Cancel' : 'বাতিল'}
-            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 bg-[#f4f6fb] dark:bg-white/5 text-[#5b6478] dark:text-slate-400 cursor-pointer"
+            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-400 cursor-pointer"
           >
             <X size={17} />
           </button>
@@ -271,7 +271,7 @@ function LatePickerModal(props: {
                 {personName} {isEn ? 'was late by how much?' : 'কতক্ষণ দেরি করেছে?'}
               </p>
             </div>
-            <div className="rounded-2xl py-3 px-4 text-center bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10">
+            <div className="rounded-2xl py-3 px-4 text-center bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10">
               <p className="text-[38px] leading-none font-extrabold tabular-nums text-[#d97706] dark:text-amber-300" aria-live="polite">
                 {toBengali(hours)}:{toBengali(mm)}
               </p>
@@ -291,7 +291,7 @@ function LatePickerModal(props: {
               <div className="relative">
                 <div
                   aria-hidden="true"
-                  className="absolute inset-x-0 top-1/2 -translate-y-1/2 pointer-events-none rounded-xl bg-[#fef3c7] dark:bg-amber-500/15 border-y border-[#e8ecf4] dark:border-white/10"
+                  className="absolute inset-x-0 top-1/2 -translate-y-1/2 pointer-events-none rounded-xl bg-[#fef3c7] dark:bg-amber-500/15 border-y border-[#e7e2d9] dark:border-white/10"
                   style={{ height: 46 }}
                 />
                 <div
@@ -323,14 +323,14 @@ function LatePickerModal(props: {
           </div>
         </div>
         <div
-          className="shrink-0 px-5 sm:px-6 pt-3 rounded-b-3xl bg-white dark:bg-[#161c2e] border-t border-[#e8ecf4] dark:border-white/10"
+          className="shrink-0 px-5 sm:px-6 pt-3 rounded-b-3xl bg-white dark:bg-[#161d1a] border-t border-[#e7e2d9] dark:border-white/10"
           style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 14px)' }}
         >
           <div className="flex gap-2">
             <button
               type="button"
               onClick={onCancel}
-              className="flex-1 h-12 rounded-xl text-[14px] font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 cursor-pointer"
+              className="flex-1 h-12 rounded-xl text-[14px] font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 cursor-pointer"
             >
               {isEn ? 'Cancel' : 'বাতিল'}
             </button>
@@ -1545,6 +1545,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (userRole === 'principal') return ['অধ্যক্ষ', schoolProfile?.nameBn || schoolProfile?.name || 'মাদরাসা', `${toBn(classStudents.length)} জন শিক্ষার্থী`];
     return ['অফিস স্টাফ', 'ভর্তি ও প্রশাসন', 'সার্টিফিকেট শাখা'];
   }, [userRole, selectedClass, classStudents, schoolProfile]);
+  const visibleRoleBadges = roleBadges.filter(b => b && b.trim());
 
   const roleTitleBengali: Record<string, string> = {
     teacher: 'শিক্ষক পোর্টাল',
@@ -3096,7 +3097,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       onClick={() => setMoreOpen(false)}
     >
       <div
-        className="w-full max-h-[78vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-[#161c2e] border-t border-[#e8ecf4] dark:border-white/10 p-5"
+        className="w-full max-h-[78vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-[#161d1a] border-t border-[#e7e2d9] dark:border-white/10 p-5"
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 20px)' }}
         onClick={e => e.stopPropagation()}
         role="dialog"
@@ -3107,7 +3108,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           <button
             onClick={() => setMoreOpen(false)}
             aria-label="বন্ধ করুন"
-            className="w-11 h-11 rounded-xl bg-[#f4f6fb] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+            className="w-11 h-11 rounded-xl bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
           >
             <X size={18} />
           </button>
@@ -3143,13 +3144,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 className={`relative flex items-center gap-3 p-3.5 rounded-2xl min-h-[60px] text-left cursor-pointer active:scale-[0.98] transition-all ${
                   isActive
                     ? 'brand-soft'
-                    : 'bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10'
+                    : 'bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10'
                 }`}
               >
                 <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                   isActive
                     ? 'brand-flat text-white'
-                    : 'bg-white dark:bg-[#161c2e] brand-text border border-[#e8ecf4] dark:border-white/10'
+                    : 'bg-white dark:bg-[#161d1a] brand-text border border-[#e7e2d9] dark:border-white/10'
                 }`}>
                   <ItemIcon size={19} />
                 </span>
@@ -3195,7 +3196,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
             selectedClass === clsName
               ? 'brand-flat text-white'
-              : 'bg-[#f4f6fb] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 border border-[#e8ecf4] dark:border-white/10'
+              : 'bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'
           }`}
         >
           {clsName}
@@ -3317,7 +3318,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // -------------------------------------------------------------
   if (activeSubModule) {
     return (
-      <div className={`min-h-screen ${userRole === 'principal' ? premiumPageCls : 'bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100'} flex flex-col pb-24`}>
+      <div className={`min-h-screen ${premiumPageCls} flex flex-col pb-24`}>
         {/* Sticky header */}
         <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3 flex items-center justify-between`}>
           <button
@@ -3328,7 +3329,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <span>হোম</span>
           </button>
           <div className="flex flex-col items-center">
-            <span className="text-sm font-black text-[#1e2433] dark:text-white truncate max-w-[200px]">
+            <span className="text-sm font-black text-[#14201d] dark:text-white truncate max-w-[200px]">
               {activeModuleLabel}
             </span>
             <span className="text-[10px] text-[#8a93a8]">{schoolProfile.nameBn || schoolProfile.name}</span>
@@ -3384,18 +3385,18 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </div>
 
               {/* Tabs — Tutor pattern: page-bg bar, active tab = card + shadow + accent text */}
-              <div className="flex gap-1 p-1 rounded-2xl bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10">
+              <div className="flex gap-1 p-1 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10">
                 <button
                   type="button"
                   onClick={() => setAttTab('rollcall')}
-                  className={`flex-1 h-10 rounded-xl text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer ${attTab === 'rollcall' ? 'bg-white dark:bg-[#161c2e] brand-text' : 'text-[#5b6478] dark:text-slate-400'}`}
+                  className={`flex-1 h-10 rounded-xl text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer ${attTab === 'rollcall' ? 'bg-white dark:bg-[#161d1a] brand-text' : 'text-[#5b6478] dark:text-slate-400'}`}
                 >
                   <Users size={15} /> {isEn ? 'Roll call' : 'রোল কল'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setAttTab('sheet')}
-                  className={`flex-1 h-10 rounded-xl text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer ${attTab === 'sheet' ? 'bg-white dark:bg-[#161c2e] brand-text' : 'text-[#5b6478] dark:text-slate-400'}`}
+                  className={`flex-1 h-10 rounded-xl text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer ${attTab === 'sheet' ? 'bg-white dark:bg-[#161d1a] brand-text' : 'text-[#5b6478] dark:text-slate-400'}`}
                 >
                   <CalendarDays size={15} /> {isEn ? 'Monthly sheet' : 'মাসিক শিট'}
                 </button>
@@ -3409,7 +3410,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <button
                         type="button"
                         onClick={() => { const d = new Date(attendanceDate + 'T12:00:00'); d.setDate(d.getDate() - 1); setAttendanceDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); }}
-                        className="h-10 w-10 shrink-0 rounded-xl text-[14px] font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 cursor-pointer"
+                        className="h-10 w-10 shrink-0 rounded-xl text-[14px] font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 cursor-pointer"
                       >
                         ‹
                       </button>
@@ -3417,12 +3418,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         type="date"
                         value={attendanceDate}
                         onChange={e => e.target.value && setAttendanceDate(e.target.value)}
-                        className="h-10 px-3 rounded-xl text-[14px] font-semibold outline-none flex-1 min-w-0 bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 dark:[color-scheme:dark]"
+                        className="h-10 px-3 rounded-xl text-[14px] font-semibold outline-none flex-1 min-w-0 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 dark:[color-scheme:dark]"
                       />
                       <button
                         type="button"
                         onClick={() => { const d = new Date(attendanceDate + 'T12:00:00'); d.setDate(d.getDate() + 1); setAttendanceDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); }}
-                        className="h-10 w-10 shrink-0 rounded-xl text-[14px] font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 cursor-pointer"
+                        className="h-10 w-10 shrink-0 rounded-xl text-[14px] font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 cursor-pointer"
                       >
                         ›
                       </button>
@@ -3439,7 +3440,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
 
                   {attendanceDayOff ? (
-                    <div className="rounded-2xl p-5 space-y-3 bg-[#dbeafe] dark:bg-blue-500/10 border border-[#e8ecf4] dark:border-white/5">
+                    <div className="rounded-2xl p-5 space-y-3 bg-[#dbeafe] dark:bg-blue-500/10 border border-[#e7e2d9] dark:border-white/5">
                       <div className="flex items-center gap-2.5">
                         <CalendarDays size={18} className="shrink-0 text-[#3b82f6] dark:text-blue-300" />
                         <p className="font-bold text-[15px]">
@@ -3456,7 +3457,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <>
                       {/* Roster header — Tutor pattern: count chip + tint buttons */}
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-3 h-10 rounded-xl text-[13px] font-bold flex items-center gap-1.5 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10">
+                        <span className="px-3 h-10 rounded-xl text-[13px] font-bold flex items-center gap-1.5 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10">
                           <Users size={15} className="brand-text" />
                           {toBn(classStudents.length)} {isEn ? 'students' : 'জন শিক্ষার্থী'}
                         </span>
@@ -3478,7 +3479,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           value={rosterSearch}
                           onChange={e => setRosterSearch(e.target.value)}
                           placeholder={isEn ? 'Search by name, roll or phone…' : 'নাম, রোল বা মোবাইল দিয়ে খুঁজুন...'}
-                          className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                          className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                         />
                       </div>
 
@@ -3547,7 +3548,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <button
                         type="button"
                         onClick={() => { const y = Number(sheetMonth.slice(0, 4)); const mi = Number(sheetMonth.slice(5, 7)) - 2; const d = new Date(y, mi, 1); setSheetMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }}
-                        className="h-11 w-11 shrink-0 rounded-xl text-[14px] font-bold bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 cursor-pointer"
+                        className="h-11 w-11 shrink-0 rounded-xl text-[14px] font-bold bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 cursor-pointer"
                       >
                         ‹
                       </button>
@@ -3555,12 +3556,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         type="month"
                         value={sheetMonth}
                         onChange={e => e.target.value && setSheetMonth(e.target.value)}
-                        className="h-11 px-3 rounded-xl text-[14px] font-semibold outline-none min-w-0 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 dark:[color-scheme:dark]"
+                        className="h-11 px-3 rounded-xl text-[14px] font-semibold outline-none min-w-0 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 dark:[color-scheme:dark]"
                       />
                       <button
                         type="button"
                         onClick={() => { const y = Number(sheetMonth.slice(0, 4)); const mi = Number(sheetMonth.slice(5, 7)); const d = new Date(y, mi, 1); setSheetMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }}
-                        className="h-11 w-11 shrink-0 rounded-xl text-[14px] font-bold bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 cursor-pointer"
+                        className="h-11 w-11 shrink-0 rounded-xl text-[14px] font-bold bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 cursor-pointer"
                       >
                         ›
                       </button>
@@ -3579,7 +3580,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           key={opt.key}
                           type="button"
                           onClick={() => setSheetView(opt.key)}
-                          className={`flex-1 text-[12px] px-2.5 py-1.5 rounded-full transition-colors cursor-pointer ${active ? 'bg-white dark:bg-[#161c2e] text-[#1e2433] dark:text-white font-semibold' : 'bg-transparent text-[#8a93a8] dark:text-slate-500 font-medium'}`}
+                          className={`flex-1 text-[12px] px-2.5 py-1.5 rounded-full transition-colors cursor-pointer ${active ? 'bg-white dark:bg-[#161d1a] text-[#14201d] dark:text-white font-semibold' : 'bg-transparent text-[#8a93a8] dark:text-slate-500 font-medium'}`}
                         >
                           {opt.label}
                         </button>
@@ -3588,8 +3589,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
 
                   {/* Sheet card — Tutor header + views */}
-                  <div className="rounded-2xl overflow-hidden bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/5">
-                    <div className="p-5 text-center border-b border-[#e8ecf4] dark:border-white/5">
+                  <div className="rounded-2xl overflow-hidden bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/5">
+                    <div className="p-5 text-center border-b border-[#e7e2d9] dark:border-white/5">
                       <p className="text-[12px] font-semibold uppercase tracking-wide brand-text">
                         {isEn ? 'Monthly attendance sheet' : 'মাসিক হাজিরা শিট'}
                       </p>
@@ -3621,11 +3622,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             <span>{isEn ? 'Print' : 'প্রিন্ট'}</span>
                           </button>
                         </div>
-                        <div className="overflow-auto border-t border-[#e8ecf4] dark:border-white/5" style={{ maxHeight: 'min(70vh, 560px)', WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain' }}>
+                        <div className="overflow-auto border-t border-[#e7e2d9] dark:border-white/5" style={{ maxHeight: 'min(70vh, 560px)', WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain' }}>
                           <table className="w-full text-[12px] border-collapse">
                           <thead>
                             <tr>
-                              <th className="px-3 py-2.5 text-left font-bold sticky left-0 top-0 z-30 min-w-[140px] bg-[#f4f6fb] dark:bg-[#161c2e]">
+                              <th className="px-3 py-2.5 text-left font-bold sticky left-0 top-0 z-30 min-w-[140px] bg-[#faf8f4] dark:bg-[#161d1a]">
                                 {isEn ? 'Name' : 'নাম'}
                               </th>
                               {sheetDays.map(d => {
@@ -3635,7 +3636,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                   <th
                                     key={d.dateStr}
                                     title={d.holiday || (d.isFriday ? (isEn ? 'Weekly holiday (Friday)' : 'সাপ্তাহিক ছুটি (শুক্রবার)') : d.dateStr)}
-                                    className={`px-1 py-2 text-center font-bold sticky top-0 z-20 min-w-[36px] ${isToday ? 'brand-soft' : 'bg-[#f4f6fb] dark:bg-[#161c2e] text-[#5b6478] dark:text-slate-400'}`}
+                                    className={`px-1 py-2 text-center font-bold sticky top-0 z-20 min-w-[36px] ${isToday ? 'brand-soft' : 'bg-[#faf8f4] dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-400'}`}
                                   >
                                     <span className="block text-[12px]">{toBn(d.day)}</span>
                                     <span className="block text-[10px] font-semibold opacity-70">
@@ -3644,7 +3645,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                   </th>
                                 );
                               })}
-                              <th className="px-2 py-2.5 text-center font-bold sticky right-0 top-0 z-30 min-w-[76px] bg-[#f4f6fb] dark:bg-[#161c2e] text-[#5b6478] dark:text-slate-400">
+                              <th className="px-2 py-2.5 text-center font-bold sticky right-0 top-0 z-30 min-w-[76px] bg-[#faf8f4] dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-400">
                                 {isEn ? 'Present/Total' : 'উপস্থিত/মোট'}
                               </th>
                             </tr>
@@ -3654,8 +3655,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                               const recs = sheetByStudent.get(st.id);
                               const s = getStudentMonthlySummaryFromRecords(dailyStudentAttendance, st.id, Number(sheetMonth.slice(0, 4)), Number(sheetMonth.slice(5, 7)));
                               return (
-                                <tr key={st.id} className="border-t border-[#e8ecf4] dark:border-white/5">
-                                  <td className="px-3 py-2 font-semibold sticky left-0 z-10 max-w-[140px] truncate bg-white dark:bg-[#161c2e]">
+                                <tr key={st.id} className="border-t border-[#e7e2d9] dark:border-white/5">
+                                  <td className="px-3 py-2 font-semibold sticky left-0 z-10 max-w-[140px] truncate bg-white dark:bg-[#161d1a]">
                                     {st.nameBn || st.name}
                                   </td>
                                   {sheetDays.map(d => {
@@ -3669,7 +3670,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                         : rec.status === 'ABSENT' ? 'bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300'
                                         : 'bg-[#dbeafe] dark:bg-blue-500/15 text-[#3b82f6] dark:text-blue-300')
                                       : (d.holiday ? 'bg-[#fef3c7] dark:bg-amber-500/15 text-[#d97706] dark:text-amber-300'
-                                        : d.isFriday ? 'bg-[#f4f6fb] dark:bg-white/5 text-[#8a93a8] dark:text-slate-500'
+                                        : d.isFriday ? 'bg-[#faf8f4] dark:bg-white/5 text-[#8a93a8] dark:text-slate-500'
                                         : 'text-[#c3c9d9] dark:text-slate-600');
                                     return (
                                       <td key={d.dateStr} className="px-1 py-2 text-center">
@@ -3682,7 +3683,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                       </td>
                                     );
                                   })}
-                                  <td className="px-2 py-2 text-center sticky right-0 z-10 bg-white dark:bg-[#161c2e]">
+                                  <td className="px-2 py-2 text-center sticky right-0 z-10 bg-white dark:bg-[#161d1a]">
                                     <span className="block text-[12px] font-bold">{toBn(s.presentDays)}/{toBn(s.workingDays)}</span>
                                     <span className="block text-[10px] text-[#5b6478] dark:text-slate-400">{toBn(s.percentage)}%</span>
                                     {s.leaveDays > 0 && (
@@ -3715,7 +3716,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           const displayName = st.nameBn || st.name || '';
                           const leadingBlanks = (new Date(Number(sheetMonth.slice(0, 4)), Number(sheetMonth.slice(5, 7)) - 1, 1).getDay() + 1) % 7;
                           return (
-                            <div key={st.id} className="rounded-2xl p-3.5 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/5 mx-3">
+                            <div key={st.id} className="rounded-2xl p-3.5 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/5 mx-3">
                               <div className="flex items-center gap-3">
                                 <span className="w-10 h-10 rounded-xl flex items-center justify-center text-[15px] font-bold shrink-0 brand-soft">
                                   {displayName.trim().charAt(0).toUpperCase()}
@@ -3809,7 +3810,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       {isEn ? 'Calendar holiday' : 'ক্যালেন্ডার ছুটি'}
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="w-5 h-5 rounded-md inline-flex items-center justify-center text-[11px] font-bold bg-[#f4f6fb] dark:bg-white/5 text-[#8a93a8] dark:text-slate-500">{isEn ? 'F' : 'শু'}</span>
+                      <span className="w-5 h-5 rounded-md inline-flex items-center justify-center text-[11px] font-bold bg-[#faf8f4] dark:bg-white/5 text-[#8a93a8] dark:text-slate-500">{isEn ? 'F' : 'শু'}</span>
                       {isEn ? 'Weekly holiday' : 'সাপ্তাহিক ছুটি'}
                     </span>
                   </div>
@@ -3863,7 +3864,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <button
                     type="button"
                     onClick={() => { const d = new Date(attendanceDate + 'T12:00:00'); d.setDate(d.getDate() - 1); setAttendanceDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); }}
-                    className="h-10 w-10 shrink-0 rounded-xl text-[14px] font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 cursor-pointer"
+                    className="h-10 w-10 shrink-0 rounded-xl text-[14px] font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 cursor-pointer"
                   >
                     ‹
                   </button>
@@ -3871,12 +3872,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     type="date"
                     value={attendanceDate}
                     onChange={e => e.target.value && setAttendanceDate(e.target.value)}
-                    className="h-10 px-3 rounded-xl text-[14px] font-semibold outline-none flex-1 min-w-0 bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 dark:[color-scheme:dark]"
+                    className="h-10 px-3 rounded-xl text-[14px] font-semibold outline-none flex-1 min-w-0 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 dark:[color-scheme:dark]"
                   />
                   <button
                     type="button"
                     onClick={() => { const d = new Date(attendanceDate + 'T12:00:00'); d.setDate(d.getDate() + 1); setAttendanceDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); }}
-                    className="h-10 w-10 shrink-0 rounded-xl text-[14px] font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 cursor-pointer"
+                    className="h-10 w-10 shrink-0 rounded-xl text-[14px] font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 cursor-pointer"
                   >
                     ›
                   </button>
@@ -3893,7 +3894,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </div>
 
               {staffDayOff ? (
-                <div className="rounded-2xl p-5 space-y-3 bg-[#dbeafe] dark:bg-blue-500/10 border border-[#e8ecf4] dark:border-white/5">
+                <div className="rounded-2xl p-5 space-y-3 bg-[#dbeafe] dark:bg-blue-500/10 border border-[#e7e2d9] dark:border-white/5">
                   <div className="flex items-center gap-2.5">
                     <CalendarDays size={18} className="shrink-0 text-[#3b82f6] dark:text-blue-300" />
                     <p className="font-bold text-[15px]">
@@ -3910,7 +3911,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <>
                   {/* Roster header — count chip + quick actions */}
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="px-3 h-10 rounded-xl text-[13px] font-bold flex items-center gap-1.5 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10">
+                    <span className="px-3 h-10 rounded-xl text-[13px] font-bold flex items-center gap-1.5 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10">
                       <Users size={15} className="brand-text" />
                       {toBn(teachers.length)} {isEn ? 'staff' : 'জন শিক্ষক ও কর্মী'}
                     </span>
@@ -3948,7 +3949,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                               onLatePress={() => handleStaffLatePress(t.id)}
                             />
                             {/* In/Out — hub staff mode-এর মতো, কার্ডের নিচে ছোট করে */}
-                            <div className="flex items-center gap-2 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/5 rounded-2xl px-3 py-2">
+                            <div className="flex items-center gap-2 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/5 rounded-2xl px-3 py-2">
                               <label className="flex-1 min-w-0">
                                 <span className="block text-[10px] font-bold text-[#8a93a8] dark:text-slate-500">{isEn ? 'In' : 'প্রবেশ'}</span>
                                 <input
@@ -4071,7 +4072,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <select
                     value={duesViewMonth}
                     onChange={e => setDuesViewMonth(e.target.value)}
-                    className="flex-1 py-3 px-3 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] cursor-pointer"
+                    className="flex-1 py-3 px-3 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] cursor-pointer"
                   >
                     {feeMonthOptions.map(m => (
                       <option key={m} value={m}>{bnMonthLabel(m)}{m === currentMonthStr ? ' (চলতি)' : ''}</option>
@@ -4080,7 +4081,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <button
                     type="button"
                     onClick={() => handleCopyAllNumbers(filteredDuesProfiles)}
-                    className="px-3.5 py-3 rounded-2xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 text-xs font-bold cursor-pointer active:scale-95 shrink-0"
+                    className="px-3.5 py-3 rounded-2xl bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 text-xs font-bold cursor-pointer active:scale-95 shrink-0"
                   >
                     {copiedAllNumbers ? 'কপি হয়েছে ✓' : 'সব নম্বর কপি'}
                   </button>
@@ -4097,7 +4098,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     value={duesSearchQuery}
                     onChange={e => setDuesSearchQuery(e.target.value)}
                     placeholder="রোল, নাম বা মোবাইল দিয়ে খুঁজুন..."
-                    className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                    className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                   />
                 </div>
                 <SegmentedControl
@@ -4176,7 +4177,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {phone && (
-                              <a href={`tel:${phone}`} className="px-2.5 py-1.5 rounded-xl bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 text-[11px] font-bold flex items-center gap-1">
+                              <a href={`tel:${phone}`} className="px-2.5 py-1.5 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[11px] font-bold flex items-center gap-1">
                                 <Phone size={11} /> কল
                               </a>
                             )}
@@ -4259,7 +4260,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <select
                       value={selectedExamId}
                       onChange={e => setSelectedExamId(e.target.value)}
-                      className={`w-full ${softBg} border border-[#e8ecf4] dark:border-white/10 rounded-2xl px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] dark:[color-scheme:dark]`}
+                      className={`w-full ${softBg} border border-[#e7e2d9] dark:border-white/10 rounded-2xl px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] dark:[color-scheme:dark]`}
                     >
                       {exams.map(e => (
                         <option key={e.id} value={e.id}>{e.name}</option>
@@ -4271,7 +4272,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <select
                       value={selectedSubjectId}
                       onChange={e => setSelectedSubjectId(e.target.value)}
-                      className={`w-full ${softBg} border border-[#e8ecf4] dark:border-white/10 rounded-2xl px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] dark:[color-scheme:dark]`}
+                      className={`w-full ${softBg} border border-[#e7e2d9] dark:border-white/10 rounded-2xl px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] dark:[color-scheme:dark]`}
                     >
                       {classSubjects.map(s => (
                         <option key={s.id} value={s.id}>{s.nameBn || s.name}</option>
@@ -4318,7 +4319,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         const paid = examFeePaidKeys.has(examFeePaidKey(selectedExamForFee.id, st.id));
                         const collecting = !!examFeeCollecting[st.id];
                         return (
-                          <div key={st.id} className="p-3 rounded-2xl bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 flex items-center justify-between gap-3">
+                          <div key={st.id} className="p-3 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 flex items-center justify-between gap-3">
                             <div className="flex items-center gap-3 overflow-hidden">
                               <span className="w-9 h-9 rounded-full brand-flat text-white font-bold flex items-center justify-center text-xs shrink-0">
                                 {(st.nameBn || st.name || 'শ').charAt(0)}
@@ -4390,10 +4391,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           value={currentVal}
                           onChange={e => setMarksInputMap(prev => ({ ...prev, [st.id]: e.target.value }))}
                           placeholder="০"
-                          className="w-20 h-11 px-2 bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-center text-sm font-black focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] shrink-0"
+                          className="w-20 h-11 px-2 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-center text-sm font-black focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] shrink-0"
                         />
                       ) : (
-                        <div className="w-20 h-11 px-2 bg-[#f4f6fb] dark:bg-white/5 border border-dashed border-[#e8ecf4] dark:border-white/10 rounded-2xl text-center text-sm font-black text-[#5b6478] dark:text-slate-300 shrink-0 flex items-center justify-center">
+                        <div className="w-20 h-11 px-2 bg-[#faf8f4] dark:bg-white/5 border border-dashed border-[#e7e2d9] dark:border-white/10 rounded-2xl text-center text-sm font-black text-[#5b6478] dark:text-slate-300 shrink-0 flex items-center justify-center">
                           {currentVal !== '' ? toBn(currentVal) : '—'}
                         </div>
                       )}
@@ -4546,7 +4547,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         <span className="text-[#5b6478] dark:text-slate-400">{isEn ? 'Pass rate' : 'পাসের হার'}</span>
                         <span>{toBn(classResultReport.passRate)}%</span>
                       </div>
-                      <div className="h-2.5 rounded-full bg-[#f4f6fb] dark:bg-white/5 overflow-hidden">
+                      <div className="h-2.5 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                         <div className="h-full rounded-full bg-teal-500" style={{ width: `${classResultReport.passRate}%` }} />
                       </div>
                     </div>
@@ -4652,7 +4653,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         className={`px-3 py-2 rounded-full text-xs font-bold transition-all w-full cursor-pointer ${
                           isSelected
                             ? 'brand-flat text-white'
-                            : 'bg-[#f4f6fb] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 border border-[#e8ecf4] dark:border-white/10'
+                            : 'bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'
                         }`}
                       >
                         {isEn ? d.en.slice(0, 3) : d.shortBn}
@@ -4699,7 +4700,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         </span>
                         <span className="text-[10px] text-[#8a93a8] text-center leading-tight">{toBn(item.endTime)}</span>
                       </div>
-                      <div className="w-px bg-[#e8ecf4] dark:bg-white/5 shrink-0" />
+                      <div className="w-px bg-[#e7e2d9] dark:bg-white/5 shrink-0" />
                       <div className="min-w-0 flex-1">
                         <h3 className="text-[13px] font-bold leading-snug">{routineSubjectName(item)}</h3>
                         <p className="text-[11px] text-[#5b6478] dark:text-slate-400 mt-0.5">
@@ -4707,12 +4708,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                           {item.roomNumber && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 text-[#5b6478] dark:text-slate-300 flex items-center gap-1">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#5b6478] dark:text-slate-300 flex items-center gap-1">
                               <MapPin size={9} /> {isEn ? 'Room' : 'কক্ষ'} {toBn(item.roomNumber)}
                             </span>
                           )}
                           {routineIsClassFallback && item.teacherName && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 text-[#5b6478] dark:text-slate-300">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#5b6478] dark:text-slate-300">
                               {item.teacherName}
                             </span>
                           )}
@@ -4766,7 +4767,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         <button type="button" onClick={retryFeeCloudSync} className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold">{isEn ? 'Retry' : RETRY_LABEL}</button>
                       </div>
                     )}
-                    <div className="h-px bg-[#e8ecf4] dark:bg-white/5" />
+                    <div className="h-px bg-[#e7e2d9] dark:bg-white/5" />
                     {([
                       [isEn ? 'Receipt No' : 'রসিদ নং', lastReceipt.tx.voucherNo],
                       [isEn ? 'Student' : 'শিক্ষার্থী', lastReceipt.tx.studentNameBn || lastReceipt.tx.studentName || ''],
@@ -4840,7 +4841,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <select
                         value={feeCollectMonth}
                         onChange={e => setFeeCollectMonth(e.target.value)}
-                        className="w-full py-3 px-3.5 bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] cursor-pointer"
+                        className="w-full py-3 px-3.5 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] cursor-pointer"
                       >
                         {feeMonthOptions.map(m => (
                           <option key={m} value={m}>{bnMonthLabel(m)}{m === localMonthStr() ? (isEn ? ' (current)' : ' (চলতি)') : ''}</option>
@@ -4857,7 +4858,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         value={feeAmount}
                         onChange={e => { setFeeAmount(e.target.value); setFeeFormError(null); }}
                         placeholder="০"
-                        className="w-full py-3 px-3.5 bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-base font-black focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                        className="w-full py-3 px-3.5 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-base font-black focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                       />
                       {selectedFeeProfile.dueThisMonth > 0 && (
                         <button
@@ -4881,7 +4882,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             className={`px-3.5 py-2.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
                               feeMethod === m.id
                                 ? 'brand-flat text-white'
-                                : 'bg-[#f4f6fb] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 border border-[#e8ecf4] dark:border-white/10'
+                                : 'bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'
                             }`}
                           >
                             {isEn ? m.en : m.bn}
@@ -4898,7 +4899,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           value={feeRefNo}
                           onChange={e => setFeeRefNo(e.target.value)}
                           placeholder={isEn ? 'e.g. TrxID' : 'যেমন: TrxID'}
-                          className="w-full py-2.5 px-3.5 bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                          className="w-full py-2.5 px-3.5 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                         />
                       </div>
                     )}
@@ -4909,7 +4910,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         type="text"
                         value={feeNote}
                         onChange={e => setFeeNote(e.target.value)}
-                        className="w-full py-2.5 px-3.5 bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                        className="w-full py-2.5 px-3.5 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                       />
                     </div>
                   </div>
@@ -4958,7 +4959,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <select
                       value={cashierViewMonth}
                       onChange={e => setCashierViewMonth(e.target.value)}
-                      className="flex-1 py-3 px-3 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] cursor-pointer"
+                      className="flex-1 py-3 px-3 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] cursor-pointer"
                     >
                       {feeMonthOptions.map(m => (
                         <option key={m} value={m}>{bnMonthLabel(m)}{m === currentMonthStr ? (isEn ? ' (current)' : ' (চলতি)') : ''}</option>
@@ -4967,7 +4968,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       type="button"
                       onClick={() => handleCopyAllNumbers(feeSearchProfiles)}
-                      className="px-3.5 py-3 rounded-2xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 text-xs font-bold cursor-pointer active:scale-95 shrink-0"
+                      className="px-3.5 py-3 rounded-2xl bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 text-xs font-bold cursor-pointer active:scale-95 shrink-0"
                     >
                       {copiedAllNumbers ? (isEn ? 'Copied ✓' : 'কপি হয়েছে ✓') : (isEn ? 'Copy All Numbers' : 'সব নম্বর কপি')}
                     </button>
@@ -4980,7 +4981,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       value={feeSearchQuery}
                       onChange={e => setFeeSearchQuery(e.target.value)}
                       placeholder={isEn ? 'Search by name, roll, class or phone…' : 'নাম, রোল, শ্রেণি বা মোবাইল দিয়ে খুঁজুন...'}
-                      className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                      className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                     />
                   </div>
 
@@ -5079,14 +5080,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     value={studentsSearch}
                     onChange={e => setStudentsSearch(e.target.value)}
                     placeholder={isEn ? 'Search by name, roll, class or phone…' : 'নাম, রোল, শ্রেণি বা মোবাইল দিয়ে খুঁজুন...'}
-                    className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                    className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setStudentsClass('all')}
-                    className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${studentsClass === 'all' ? 'brand-flat text-white' : 'bg-white dark:bg-[#161c2e] text-[#5b6478] dark:text-slate-300 border border-[#e8ecf4] dark:border-white/10'}`}
+                    className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${studentsClass === 'all' ? 'brand-flat text-white' : 'bg-white dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'}`}
                   >
                     {isEn ? 'All classes' : 'সব শ্রেণি'}
                   </button>
@@ -5095,7 +5096,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       key={cn}
                       type="button"
                       onClick={() => setStudentsClass(cn)}
-                      className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${studentsClass === cn ? 'brand-flat text-white' : 'bg-white dark:bg-[#161c2e] text-[#5b6478] dark:text-slate-300 border border-[#e8ecf4] dark:border-white/10'}`}
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${studentsClass === cn ? 'brand-flat text-white' : 'bg-white dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'}`}
                     >
                       {cn}
                     </button>
@@ -5143,7 +5144,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             </div>
                           </div>
                           <span className={`text-[10px] font-bold px-2 py-1 rounded-full shrink-0 ${
-                            active ? 'bg-[#d1fae5] text-[#065f46] dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-[#f4f6fb] dark:bg-white/5 text-[#8a93a8] dark:text-slate-400'
+                            active ? 'bg-[#d1fae5] text-[#065f46] dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-[#faf8f4] dark:bg-white/5 text-[#8a93a8] dark:text-slate-400'
                           }`}>
                             {studentStatusLabel(st)}
                           </span>
@@ -5155,7 +5156,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         </div>
                         <div className="flex items-center gap-1.5 flex-wrap" onClick={e => e.stopPropagation()}>
                           {phone && (
-                            <a href={`tel:${phone}`} className="px-3 py-2 rounded-xl bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 text-[11px] font-bold flex items-center gap-1">
+                            <a href={`tel:${phone}`} className="px-3 py-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[11px] font-bold flex items-center gap-1">
                               <Phone size={11} /> {isEn ? 'Call' : 'কল'}
                             </a>
                           )}
@@ -5164,7 +5165,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                               <button
                                 type="button"
                                 onClick={() => handleToggleStudentStatus(st, active)}
-                                className="px-3 py-2 rounded-xl bg-white dark:bg-[#161c2e] border border-[#e8ecf4] dark:border-white/10 text-[11px] font-bold cursor-pointer"
+                                className="px-3 py-2 rounded-xl bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 text-[11px] font-bold cursor-pointer"
                               >
                                 {active ? (isEn ? 'Deactivate' : 'নিষ্ক্রিয় করুন') : (isEn ? 'Activate' : 'সক্রিয় করুন')}
                               </button>
@@ -6066,8 +6067,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // -------------------------------------------------------------
   if (showProfile) {
     return (
-      <div className="min-h-screen bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100 flex flex-col pb-24">
-        <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#161c2e]/95 backdrop-blur-xl border-b border-[#e8ecf4] dark:border-white/5 px-4 py-3.5">
+      <div className={`min-h-screen ${premiumPageCls} flex flex-col pb-24`}>
+        <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3.5`}>
           <h1 className="text-base font-black">আমার প্রোফাইল</h1>
         </header>
 
@@ -6082,7 +6083,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <p className="text-xs text-[#8a93a8] mt-0.5">{authUser?.email || currentMember?.email || currentUser?.email || ''}</p>
             </div>
             <div className="flex flex-wrap justify-center gap-1.5">
-              {roleBadges.map((badge, idx) => (
+              {visibleRoleBadges.map((badge, idx) => (
                 <span key={idx} className="px-3 py-1 rounded-full brand-soft text-[11px] font-bold">
                   {badge}
                 </span>
@@ -6095,21 +6096,21 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <span className="text-[#8a93a8] font-semibold">প্রতিষ্ঠান</span>
               <span className="font-bold text-right">{schoolProfile.nameBn || schoolProfile.name}</span>
             </div>
-            <div className="h-px bg-[#e8ecf4] dark:bg-white/5" />
+            <div className="h-px bg-[#e7e2d9] dark:bg-white/5" />
             <div className="flex items-center justify-between text-xs">
               <span className="text-[#8a93a8] font-semibold">দায়িত্ব</span>
               <span className="font-bold">{roleTitleBengali[userRole]}</span>
             </div>
             {userRole === 'teacher' && (
               <>
-                <div className="h-px bg-[#e8ecf4] dark:bg-white/5" />
+                <div className="h-px bg-[#e7e2d9] dark:bg-white/5" />
                 <div className="flex items-start justify-between text-xs gap-3">
                   <span className="text-[#8a93a8] font-semibold shrink-0">আমার ক্লাস</span>
                   <span className="font-bold text-right">{teacherClasses.join(', ')}</span>
                 </div>
               </>
             )}
-            <div className="h-px bg-[#e8ecf4] dark:bg-white/5" />
+            <div className="h-px bg-[#e7e2d9] dark:bg-white/5" />
             <div className="flex items-center justify-between text-xs">
               <span className="text-[#8a93a8] font-semibold">শিক্ষাবর্ষ</span>
               <span className="font-bold">{toBn(schoolProfile.academicYear || String(new Date().getFullYear()))}</span>
@@ -6143,12 +6144,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <span className="text-[#8a93a8] font-semibold">{isEn ? 'Name' : 'নাম'}</span>
                   <span className="font-bold">{myTeacherRecord.name}</span>
                 </div>
-                <div className="h-px bg-[#e8ecf4] dark:bg-white/5" />
+                <div className="h-px bg-[#e7e2d9] dark:bg-white/5" />
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-[#8a93a8] font-semibold">{isEn ? 'Bangla name' : 'বাংলা নাম'}</span>
                   <span className="font-bold">{myTeacherRecord.nameBn || '—'}</span>
                 </div>
-                <div className="h-px bg-[#e8ecf4] dark:bg-white/5" />
+                <div className="h-px bg-[#e7e2d9] dark:bg-white/5" />
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-[#8a93a8] font-semibold">{isEn ? 'Employee code' : 'কর্মী কোড'}</span>
                   <span className="font-bold">{myTeacherRecord.employeeCode || '—'}</span>
@@ -6171,7 +6172,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <input
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10"
+                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10"
                   />
                 </div>
                 <div>
@@ -6179,7 +6180,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <input
                     value={editNameBn}
                     onChange={(e) => setEditNameBn(e.target.value)}
-                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10"
+                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10"
                   />
                 </div>
                 <div>
@@ -6187,7 +6188,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <input
                     value={editEmployeeCode}
                     onChange={(e) => setEditEmployeeCode(e.target.value)}
-                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10"
+                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -6201,7 +6202,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <button
                     type="button"
                     onClick={() => setEditingProfile(false)}
-                    className="py-3 rounded-2xl text-xs font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10 text-[#5b6478] dark:text-slate-300 active:scale-[0.98] transition-all cursor-pointer"
+                    className="py-3 rounded-2xl text-xs font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#5b6478] dark:text-slate-300 active:scale-[0.98] transition-all cursor-pointer"
                   >
                     {isEn ? 'Cancel' : 'বাতিল'}
                   </button>
@@ -6220,13 +6221,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => setDarkMode(false)}
-                  className={`py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] ${!darkMode ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e8ecf4] dark:border-white/10`}`}
+                  className={`py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] ${!darkMode ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
                 >
                   <Sun size={15} /> {isEn ? 'Light' : 'লাইট'}
                 </button>
                 <button
                   onClick={() => setDarkMode(true)}
-                  className={`py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] ${darkMode ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e8ecf4] dark:border-white/10`}`}
+                  className={`py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] ${darkMode ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
                 >
                   <Moon size={15} /> {isEn ? 'Dark' : 'ডার্ক'}
                 </button>
@@ -6244,7 +6245,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     aria-label={t.nameEn}
                   >
                     <span
-                      className={`w-10 h-10 rounded-full flex items-center justify-center text-white transition-all ${accentTheme === t.id ? 'ring-4 ring-offset-2 ring-offset-white dark:ring-offset-[#161c2e] scale-105' : ''}`}
+                      className={`w-10 h-10 rounded-full flex items-center justify-center text-white transition-all ${accentTheme === t.id ? 'ring-4 ring-offset-2 ring-offset-white dark:ring-offset-[#161d1a] scale-105' : ''}`}
                       style={{ backgroundColor: t.primary, ['--tw-ring-color' as any]: t.ring }}
                     >
                       {accentTheme === t.id && <Check size={16} />}
@@ -6272,13 +6273,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => setLanguage('bn')}
-                  className={`py-3 rounded-2xl text-xs font-bold cursor-pointer transition-all active:scale-[0.98] ${!isEn ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e8ecf4] dark:border-white/10`}`}
+                  className={`py-3 rounded-2xl text-xs font-bold cursor-pointer transition-all active:scale-[0.98] ${!isEn ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
                 >
                   বাংলা
                 </button>
                 <button
                   onClick={() => setLanguage('en')}
-                  className={`py-3 rounded-2xl text-xs font-bold cursor-pointer transition-all active:scale-[0.98] ${isEn ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e8ecf4] dark:border-white/10`}`}
+                  className={`py-3 rounded-2xl text-xs font-bold cursor-pointer transition-all active:scale-[0.98] ${isEn ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
                 >
                   English
                 </button>
@@ -6323,8 +6324,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   if (showLeave) {
     const leaveDaysPreview = computeLeaveDays(leaveStart, leaveEnd);
     return (
-      <div className="min-h-screen bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100 flex flex-col pb-24">
-        <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#161c2e]/95 backdrop-blur-xl border-b border-[#e8ecf4] dark:border-white/5 px-4 py-3.5">
+      <div className={`min-h-screen ${premiumPageCls} flex flex-col pb-24`}>
+        <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3.5`}>
           <h1 className="text-base font-black">{isEn ? 'Leave Request' : 'ছুটির আবেদন'}</h1>
         </header>
 
@@ -6353,7 +6354,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <select
                   value={leaveType}
                   onChange={(e) => setLeaveType(e.target.value as StaffLeaveRecord['leaveType'])}
-                  className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10"
+                  className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10"
                 >
                   {STAFF_LEAVE_TYPE_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>{isEn ? o.labelEn : o.labelBn}</option>
@@ -6367,7 +6368,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     type="date"
                     value={leaveStart}
                     onChange={(e) => setLeaveStart(e.target.value)}
-                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10"
+                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10"
                   />
                 </div>
                 <div>
@@ -6376,7 +6377,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     type="date"
                     value={leaveEnd}
                     onChange={(e) => setLeaveEnd(e.target.value)}
-                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10"
+                    className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10"
                   />
                 </div>
               </div>
@@ -6391,7 +6392,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   value={leaveReason}
                   onChange={(e) => setLeaveReason(e.target.value)}
                   rows={3}
-                  className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#f4f6fb] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/10"
+                  className="w-full py-3 px-3 rounded-2xl text-sm font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10"
                 />
               </div>
               <button
@@ -6413,7 +6414,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <p className="text-xs font-semibold text-[#8a93a8]">{isEn ? 'No leave requests yet.' : 'এখনো কোনো ছুটির আবেদন নেই।'}</p>
             ) : (
               myLeaves.map((l) => (
-                <div key={l.id} className="flex items-center justify-between gap-3 py-2 border-b border-[#e8ecf4] dark:border-white/5 last:border-0">
+                <div key={l.id} className="flex items-center justify-between gap-3 py-2 border-b border-[#e7e2d9] dark:border-white/5 last:border-0">
                   <div className="text-xs">
                     <p className="font-bold">{l.startDate}{l.startDate !== l.endDate ? ` → ${l.endDate}` : ''}</p>
                     <p className="text-[#8a93a8] font-semibold">{l.reason || (isEn ? 'No reason given' : 'কারণ দেওয়া হয়নি')}</p>
@@ -6466,49 +6467,43 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     { value: roleStats.stat3Value, label: roleStats.stat3Label }
   ];
 
+  // One hero summary line per role — same banner for everyone, only
+  // the figures differ. Guardian figures stay child-scoped.
+  const heroSummaryLine = userRole === 'principal'
+    ? `${toBn(students.filter(s => s.status === 'Active' && !s.isFormer).length)} জন শিক্ষার্থী · ${principalTodayAttendance.total > 0 ? `আজকের হাজিরা ${toBn(principalTodayAttendance.rate)}%` : 'আজ হাজিরা নেওয়া হয়নি'}`
+    : userRole === 'teacher'
+      ? (selectedClass
+          ? `${selectedClass} · ${toBn(classStudents.length)} জন শিক্ষার্থী`
+          : 'শ্রেণি বণ্টন হয়নি')
+      : userRole === 'cashier'
+        ? `আজকের আদায় ৳${toBn(cashierFigures.todayIncome.toLocaleString())} · ${toBn(cashierFigures.todayReceipts)}টি রসিদ`
+        : userRole === 'parent'
+          ? (guardianChildren && guardianChildren.length === 1
+              ? `${guardianChildren[0].nameBn || guardianChildren[0].name} · ${guardianChildren[0].classLevel || ''}`.replace(/ · $/, '')
+              : guardianChildren && guardianChildren.length > 1
+                ? `${toBn(guardianChildren.length)} জন সন্তান`
+                : 'সন্তানের তথ্য যুক্ত হয়নি')
+          : `ভর্তি ও প্রশাসন · ${toBn(students.filter(s => s.status === 'Active' && !s.isFormer).length)} জন শিক্ষার্থী`;
+
   const attendanceTakenPct = attendanceStats.total > 0 ? Math.round((attendanceStats.takenCount / attendanceStats.total) * 100) : 0;
   const cashierNet = cashierFigures.todayIncome - todayExpense;
   const cashierBarMax = Math.max(cashierFigures.todayIncome, todayExpense, 1);
 
   return (
-    <div className={`min-h-screen ${userRole === 'principal' ? premiumPageCls : 'bg-[#f4f6fb] dark:bg-[#0e1220] text-[#1e2433] dark:text-slate-100'} flex flex-col pb-24`}>
+    <div className={`min-h-screen ${premiumPageCls} flex flex-col pb-24`}>
       {/* Top bar — sticky with soft blur */}
       <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-5 py-3 flex items-center gap-2.5`}>
-        {userRole === 'principal' ? (
-          /* Principal topbar: madrasa name only (Sagor, 14 Dec). The
-             name itself is the profile door; palette + bell stay right. */
-          <button
-            type="button"
-            onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
-            aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-            title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-            className="flex-1 min-w-0 min-h-[44px] text-left cursor-pointer active:opacity-70 transition-opacity"
-          >
-            <h1 className="text-[16px] font-black leading-snug tracking-tight truncate">{schoolProfile.nameBn || schoolProfile.name}</h1>
-          </button>
-        ) : (
-          <>
-            {/* Profile avatar — a real button: opens the profile screen
-                (name, email, role + logout live there already). */}
-            <button
-              type="button"
-              onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
-              aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-              title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-              className="w-11 h-11 rounded-full brand-flat text-white font-black flex items-center justify-center text-base shrink-0 cursor-pointer active:scale-95 transition-all ring-2 ring-[var(--color-brand-light)] dark:ring-white/10"
-            >
-              {initialLetter}
-            </button>
-            <div className="flex-1 min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400 truncate">{schoolProfile.nameBn || schoolProfile.name}</p>
-              <div className="flex items-center gap-2 min-w-0">
-                <h1 className="text-[17px] font-black leading-snug truncate tracking-tight">{displayName}</h1>
-                <span className="shrink-0 text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--color-brand-light)] dark:bg-white/5 text-[var(--color-brand)]">{roleTitleBengali[userRole]}</span>
-              </div>
-              <p className="text-[11px] font-medium text-[#7a847e] dark:text-slate-400 truncate">{todayGreeting.greeting}</p>
-            </div>
-          </>
-        )}
+        {/* Topbar for every role: madrasa name only (Sagor, 14 Dec).
+            The name itself is the profile door; palette + bell right. */}
+        <button
+          type="button"
+          onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
+          aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
+          title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
+          className="flex-1 min-w-0 min-h-[44px] text-left cursor-pointer active:opacity-70 transition-opacity"
+        >
+          <h1 className="text-[16px] font-black leading-snug tracking-tight truncate">{schoolProfile.nameBn || schoolProfile.name}</h1>
+        </button>
         {/* Tutor-style accent + mode picker — one tap applies app-wide
             via ThemeContext (accent + dark mode persist to localStorage). */}
         <div className="relative shrink-0" ref={themePickerRef}>
@@ -6523,7 +6518,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
           {showThemePicker && (
             <div className="absolute right-0 mt-2 w-64 rounded-[20px] p-4 shadow-xl z-50 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07]">
-              <p className="text-[13px] font-semibold mb-2.5 text-[#1e2433] dark:text-slate-100">
+              <p className="text-[13px] font-semibold mb-2.5 text-[#14201d] dark:text-slate-100">
                 {isEn ? 'Accent color' : 'অ্যাকসেন্ট কালার'}
               </p>
               <div className="flex flex-wrap items-center gap-2.5 mb-4">
@@ -6555,20 +6550,20 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 </button>
               )}
 
-              <p className="text-[13px] font-semibold mb-2.5 text-[#1e2433] dark:text-slate-100">
+              <p className="text-[13px] font-semibold mb-2.5 text-[#14201d] dark:text-slate-100">
                 {isEn ? 'Mode' : 'মোড'}
               </p>
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#f4f6fb] dark:bg-white/5">
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#faf8f4] dark:bg-white/5">
                 <button
                   onClick={() => setDarkMode(false)}
-                  className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${!darkMode ? 'bg-white dark:bg-[#161d1a] text-[#1e2433] dark:text-slate-100' : 'text-[#5b6478] dark:text-slate-400'}`}
+                  className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${!darkMode ? 'bg-white dark:bg-[#161d1a] text-[#14201d] dark:text-slate-100' : 'text-[#5b6478] dark:text-slate-400'}`}
                 >
                   <Sun size={16} />
                   {isEn ? 'Light' : 'লাইট'}
                 </button>
                 <button
                   onClick={() => setDarkMode(true)}
-                  className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${darkMode ? 'bg-white dark:bg-[#161d1a] text-[#1e2433] dark:text-slate-100' : 'text-[#5b6478] dark:text-slate-400'}`}
+                  className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${darkMode ? 'bg-white dark:bg-[#161d1a] text-[#14201d] dark:text-slate-100' : 'text-[#5b6478] dark:text-slate-400'}`}
                 >
                   <Moon size={16} />
                   {isEn ? 'Dark' : 'ডার্ক'}
@@ -6600,7 +6595,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <button
                 key={n.id}
                 onClick={() => { setShowNotifications(false); handleOpenModule(userRole === 'teacher' ? 'teacher_notices' : 'notice_board'); }}
-                className="w-full text-left px-2 py-2 rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer"
+                className="w-full text-left px-2 py-2 rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer"
               >
                 <p className="text-xs font-bold truncate">{n.title}</p>
                 <p className="text-[10px] text-[#8a93a8]">{toBn(n.publishDate || (n as any).date || '')}</p>
@@ -6619,68 +6614,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         <div data-dashboard-section="hero" style={{ order: mobileVisibleSections.indexOf('hero') }}>
         {/* HERO — light greeting + quick actions inside (Tutor App pattern:
             greeting, badges, QUICK ACTIONS row) */}
-        {userRole === 'principal' ? (
-          /* Principal hero: accent banner, greeting headline, one
-             summary line — madrasa name lives in the topbar only. */
-          <section className="relative overflow-hidden brand-flat text-white rounded-[24px] px-6 py-6 shadow-[0_8px_24px_rgba(20,32,29,0.12)]">
-            <span aria-hidden className="absolute -right-12 -top-16 w-48 h-48 rounded-full bg-white/10" />
-            <span aria-hidden className="absolute -right-2 top-20 w-24 h-24 rounded-full border border-white/15" />
-            <div className="relative">
-              <p className="text-[12px] font-semibold tracking-wide text-white/75">{todayGreeting.fullDateText}</p>
-              <h2 className="text-[28px] font-black mt-1.5 leading-tight tracking-tight">{todayGreeting.greeting}</h2>
-              <p className="text-[13px] font-medium mt-1 text-white/85">
-                {toBn(students.filter(s => s.status === 'Active' && !s.isFormer).length)} জন শিক্ষার্থী
-                {' · '}
-                {principalTodayAttendance.total > 0
-                  ? `আজকের হাজিরা ${toBn(principalTodayAttendance.rate)}%`
-                  : 'আজ হাজিরা নেওয়া হয়নি'}
-              </p>
-              {availableHomes.length > 1 && (
-                <div className="flex gap-1 mt-5 p-1 rounded-full bg-white/15">
-                  {availableHomes.map(h => {
-                    const label =
-                      h === 'teacher' ? (isEn ? 'Teacher' : 'শিক্ষক') :
-                      h === 'cashier' ? (isEn ? 'Cashier' : 'হিসাবরক্ষক') :
-                      h === 'parent' ? (isEn ? 'Guardian' : 'অভিভাবক') :
-                      h === 'principal' ? (isEn ? 'Principal' : 'অধ্যক্ষ') :
-                      (isEn ? 'Office' : 'অফিস');
-                    const isActive = userRole === h;
-                    return (
-                      <button
-                        key={h}
-                        onClick={() => { setHomeOverride(h); goHome(); }}
-                        className={`flex-1 px-3 py-2 min-h-[40px] rounded-full text-xs font-bold transition-all cursor-pointer ${
-                          isActive ? 'bg-white text-[var(--color-brand)]' : 'text-white/85 active:bg-white/10'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
-        ) : (
-        <section className="bg-white dark:bg-[#161c2e] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5">
-          <div>
-            <p className="text-[13px] font-medium text-slate-500 dark:text-slate-400">{todayGreeting.fullDateText}</p>
-            <h2 className="text-[26px] font-black mt-1 leading-snug tracking-tight text-[#14201d] dark:text-white">{roleTitleBengali[userRole]}</h2>
-            <p className="text-[13px] mt-0.5 text-slate-500 dark:text-slate-400">{schoolProfile.nameBn || schoolProfile.name}</p>
-
-            <div className="flex flex-wrap gap-1.5 mt-3">
-              {roleBadges.map((b, i) => (
-                <span key={i} className="text-[11px] font-semibold px-2.5 py-1 rounded-full border bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-200/60 dark:border-teal-500/20">
-                  {b}
-                </span>
-              ))}
-            </div>
-
-            {/* Multi-role view switcher — only for people holding more
-                than one role with a mobile home (e.g. accountant +
-                teacher). Single-role users never see this. */}
+        {/* Hero for every role: accent banner, greeting headline, one
+            role summary line — madrasa name lives in the topbar only. */}
+        <section className="relative overflow-hidden brand-flat text-white rounded-[24px] px-6 py-6 shadow-[0_8px_24px_rgba(20,32,29,0.12)]">
+          <span aria-hidden className="absolute -right-12 -top-16 w-48 h-48 rounded-full bg-white/10" />
+          <span aria-hidden className="absolute -right-2 top-20 w-24 h-24 rounded-full border border-white/15" />
+          <div className="relative">
+            <p className="text-[12px] font-semibold tracking-wide text-white/75">{todayGreeting.fullDateText}</p>
+            <h2 className="text-[28px] font-black mt-1.5 leading-tight tracking-tight">{todayGreeting.greeting}</h2>
+            <p className="text-[13px] font-medium mt-1 text-white/85">{heroSummaryLine}</p>
             {availableHomes.length > 1 && (
-              <div className="flex gap-1.5 mt-4 p-1 rounded-full bg-slate-100 dark:bg-slate-800">
+              <div className="flex gap-1 mt-5 p-1 rounded-full bg-white/15">
                 {availableHomes.map(h => {
                   const label =
                     h === 'teacher' ? (isEn ? 'Teacher' : 'শিক্ষক') :
@@ -6693,9 +6637,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       key={h}
                       onClick={() => { setHomeOverride(h); goHome(); }}
-                      style={isActive ? { backgroundColor: 'var(--color-brand)' } : undefined}
-                      className={`flex-1 px-3 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
-                        isActive ? 'text-white' : 'text-slate-600 dark:text-slate-300 active:bg-slate-200 dark:active:bg-slate-700'
+                      className={`flex-1 px-3 py-2 min-h-[40px] rounded-full text-xs font-bold transition-all cursor-pointer ${
+                        isActive ? 'bg-white text-[var(--color-brand)]' : 'text-white/85 active:bg-white/10'
                       }`}
                     >
                       {label}
@@ -6706,7 +6649,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             )}
           </div>
         </section>
-        )}
 
         {/* Quick-action tiles — their OWN container below the hero,
             fully separate from the role switcher above (clear gap,
@@ -6729,9 +6671,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       }
                       handleOpenModule(a.moduleKey);
                     }}
-                    className={userRole === 'principal' ? `flex flex-col items-center justify-center gap-2 py-3.5 px-1 min-h-[76px] ${premiumCardCls} active:scale-95 transition-all cursor-pointer` : 'flex flex-col items-center justify-center gap-1.5 rounded-[20px] py-3 px-1 min-h-[72px] bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 active:bg-slate-100 dark:active:bg-slate-700 active:scale-95 transition-all cursor-pointer'}
+                    className={`flex flex-col items-center justify-center gap-2 py-3.5 px-1 min-h-[76px] ${premiumCardCls} active:scale-95 transition-all cursor-pointer`}
                   >
-                    <span className={userRole === 'principal' ? `w-11 h-11 rounded-2xl flex items-center justify-center ${premiumIconChipCls}` : ''}><TileIcon size={22} className={userRole === 'principal' ? 'text-[var(--color-brand)]' : 'text-teal-600 dark:text-teal-400'} /></span>
+                    <span className={`w-11 h-11 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}><TileIcon size={22} className="text-[var(--color-brand)]" /></span>
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 leading-tight text-center">
                       {tileLabels[a.id] || a.title}
                     </span>
@@ -6770,7 +6712,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 key={n.id}
                 type="button"
                 onClick={() => { setSelectedMobileNotice(n); handleOpenModule('notice_board'); }}
-                className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2"
+                className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2"
               >
                 <span className="flex-1 min-w-0">
                   <span className="block text-[13px] font-bold truncate">{n.title}</span>
@@ -6787,11 +6729,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {/* STAT CARDS — icon chip on top, big value, soft label (Tutor App pattern) */}
         <section className="grid grid-cols-2 gap-3">
           {statsRow.map((s, i) => (
-            <div key={i} className={`${userRole === 'principal' ? premiumCardCls : cardCls} p-5${statsRow.length % 2 === 1 && i === statsRow.length - 1 ? ' col-span-2 text-center' : ''}`}>
+            <div key={i} className={`${premiumCardCls} p-5${statsRow.length % 2 === 1 && i === statsRow.length - 1 ? ' col-span-2 text-center' : ''}`}>
               {/* Last card spans both columns when the count is odd —
                   a 3-card grid never leaves an empty 4th cell. */}
-              <p className={`text-[26px] font-black leading-tight break-words ${userRole === 'principal' ? premiumNumberCls : ''}`}>{s.value}</p>
-              <p className={`${userRole === 'principal' ? premiumSectionLabelCls : 'text-[11px] font-medium text-[#5b6478] dark:text-slate-400'} mt-1.5 leading-snug`}>{s.label}</p>
+              <p className={`text-[26px] font-black leading-tight break-words ${premiumNumberCls}`}>{s.value}</p>
+              <p className={`${premiumSectionLabelCls} mt-1.5 leading-snug`}>{s.label}</p>
             </div>
           ))}
         </section>
@@ -6816,7 +6758,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               ) : (
                 <>
                   {principalDashboard.attendancePendingClasses.length > 0 && (
-                    <button type="button" onClick={() => handleOpenModule('attendance')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
+                    <button type="button" onClick={() => handleOpenModule('attendance')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
                       <span className="flex-1 min-w-0">
                         <span className="block text-[13px] font-bold">{isEn ? "Today's attendance not taken" : 'আজকের হাজিরা নেওয়া হয়নি'}</span>
                         <span className="block text-[11px] text-[#8a93a8] truncate">{principalDashboard.attendancePendingClasses.map(c => c.nameBn || c.name).join(', ')}</span>
@@ -6826,14 +6768,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </button>
                   )}
                   {principalDashboard.pendingAdmissions > 0 && (
-                    <button type="button" onClick={() => handleOpenModule('admission_applications')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
+                    <button type="button" onClick={() => handleOpenModule('admission_applications')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
                       <span className="flex-1 text-[13px] font-bold">{isEn ? 'Admission applications pending' : 'ভর্তির আবেদন অপেক্ষমাণ'}</span>
                       <span className="text-xs font-black shrink-0">{toBn(principalDashboard.pendingAdmissions)}</span>
                       <ChevronRight size={14} className="text-[#c3c9d9] shrink-0" />
                     </button>
                   )}
                   {principalDashboard.pendingLeaves.length > 0 && (
-                    <button type="button" onClick={() => handleOpenModule('staff_leaves')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#f4f6fb] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
+                    <button type="button" onClick={() => handleOpenModule('staff_leaves')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
                       <span className="flex-1 min-w-0">
                         <span className="block text-[13px] font-bold">{isEn ? 'Leave applications pending' : 'ছুটির আবেদন অপেক্ষমাণ'}</span>
                         <span className="block text-[11px] text-[#8a93a8] truncate">{principalDashboard.pendingLeaves.slice(0, 2).map(l => l.teacherName).join(', ')}</span>
@@ -6878,7 +6820,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       key={child.id}
                       onClick={() => { setPortalTabHint('results'); handleOpenModule('guardian_portal'); }}
-                      className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 text-left active:scale-[0.98] transition-all cursor-pointer"
+                      className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 text-left active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <span className="w-10 h-10 rounded-xl brand-soft flex items-center justify-center font-black text-sm shrink-0">
                         {(child.nameBn || child.name || 'শ')[0]}
@@ -6931,7 +6873,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {isEn ? 'Taken' : 'নেওয়া হয়েছে'} {toBn(attendanceStats.takenCount)}/{toBn(attendanceStats.total)} {isEn ? 'students' : 'জন'}
               </p>
             </div>
-            <div className="h-2.5 rounded-full bg-[#f4f6fb] dark:bg-white/5 overflow-hidden">
+            <div className="h-2.5 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
               <div className="h-full rounded-full bg-teal-500 transition-all" style={{ width: `${attendanceTakenPct}%` }} />
             </div>
             <p className="text-[11px] text-[#5b6478] dark:text-slate-400 font-medium">
@@ -7034,7 +6976,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <span className="text-[#5b6478] dark:text-slate-400">{isEn ? 'Income (collection)' : 'আয় (আদায়)'}</span>
                   <span className="text-[#059669] dark:text-emerald-300 font-black">+ ৳{toBn(cashierFigures.todayIncome.toLocaleString())}</span>
                 </div>
-                <div className="h-2 rounded-full bg-[#f4f6fb] dark:bg-white/5 overflow-hidden">
+                <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                   <div className="h-full rounded-full bg-teal-500" style={{ width: `${Math.round((cashierFigures.todayIncome / cashierBarMax) * 100)}%` }} />
                 </div>
               </div>
@@ -7043,11 +6985,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <span className="text-[#5b6478] dark:text-slate-400">{isEn ? 'Expense' : 'ব্যয় (খরচ)'}</span>
                   <span className="text-[#dc2626] dark:text-rose-300 font-black">− ৳{toBn(todayExpense.toLocaleString())}</span>
                 </div>
-                <div className="h-2 rounded-full bg-[#f4f6fb] dark:bg-white/5 overflow-hidden">
+                <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                   <div className="h-full rounded-full bg-rose-500" style={{ width: `${Math.round((todayExpense / cashierBarMax) * 100)}%` }} />
                 </div>
               </div>
-              <div className="flex items-center justify-between pt-1 border-t border-dashed border-[#e8ecf4] dark:border-white/10">
+              <div className="flex items-center justify-between pt-1 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
                 <span className="text-xs font-bold">{isEn ? "Today's net" : 'আজকের নিট'}</span>
                 <span className={`text-base font-black ${cashierNet >= 0 ? 'text-[#059669] dark:text-emerald-300' : 'text-[#dc2626] dark:text-rose-300'}`}>
                   ৳{toBn(cashierNet.toLocaleString())}
@@ -7182,7 +7124,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <span>{c.className}</span>
                     <span className="text-[#059669] dark:text-emerald-300 font-black">{toBn(c.rate)}%</span>
                   </div>
-                  <div className="h-2 rounded-full bg-[#f4f6fb] dark:bg-white/5 overflow-hidden">
+                  <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                     <div className="h-full rounded-full bg-teal-500" style={{ width: `${c.rate}%` }} />
                   </div>
                   <p className="text-[11px] text-[#8a93a8] mt-1">{isEn ? 'School days' : 'কর্মদিবস'} {toBn(c.days)} {isEn ? 'days' : 'দিন'}</p>
@@ -7217,13 +7159,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <span>{toBn(bnMonthLabel(m.month))}</span>
                     <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(m.collected.toLocaleString())}</span>
                   </div>
-                  <div className="h-2 rounded-full bg-[#f4f6fb] dark:bg-white/5 overflow-hidden">
+                  <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                     <div className="h-full rounded-full bg-teal-500" style={{ width: `${Math.round((m.collected / monthlyCollectionTrend.max) * 100)}%` }} />
                   </div>
                 </div>
               ))}
             </div>
-            <div className="flex items-center justify-between pt-2 border-t border-dashed border-[#e8ecf4] dark:border-white/10">
+            <div className="flex items-center justify-between pt-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
               <span className="text-xs font-bold">{isEn ? 'This month: expected' : 'এই মাসে ধার্য'}</span>
               <span className="text-xs font-bold">
                 ৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString())} / ৳{toBn(monthlyCollectionTrend.thisMonthExpected.toLocaleString())}
@@ -7251,15 +7193,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
+              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                 <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'This month' : 'চলতি মাস'}</p>
                 <p className="text-[14px] font-black text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
+              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                 <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? '1 month old' : '১ মাস আগের'}</p>
                 <p className="text-[14px] font-black text-[#d97706] dark:text-amber-300 mt-1">৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
+              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                 <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
                 <p className="text-[14px] font-black text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
               </div>
@@ -7351,20 +7293,20 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <ChevronRight size={15} className="text-[#c3c9d9] shrink-0" />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
+                    <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                       <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'Attendance' : 'হাজিরা'}</p>
                       <p className="text-[14px] font-black text-[#059669] dark:text-emerald-300 mt-1">
                         {r.recordedDays > 0 ? `${toBn(r.attendanceRate)}%` : (isEn ? 'No record' : 'রেকর্ড নেই')}
                       </p>
                     </div>
-                    <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
+                    <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                       <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'Total due' : 'মোট বকেয়া'}</p>
                       <p className="text-[14px] font-black text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(totalDue.toLocaleString())}</p>
                       {r.due.dueThisMonth > 0 && (
                         <p className="text-[10px] text-[#8a93a8] mt-0.5">{isEn ? "This month's fee" : 'চলতি মাসের ফি'} ৳{toBn(r.due.dueThisMonth.toLocaleString())}</p>
                       )}
                     </div>
-                    <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 p-3">
+                    <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                       <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'Latest exam' : 'সর্বশেষ পরীক্ষা'}</p>
                       <p className="text-[14px] font-black brand-text mt-1">
                         {!r.exam ? (isEn ? 'No exam' : 'পরীক্ষা হয়নি')
@@ -7403,7 +7345,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         <span>{c.className}</span>
                         <span>{toBn(c.count)} {isEn ? 'students' : 'জন'}</span>
                       </div>
-                      <div className="h-2 rounded-full bg-[#f4f6fb] dark:bg-white/5 overflow-hidden">
+                      <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                         <div
                           className="h-full rounded-full brand-flat"
                           style={{ width: `${Math.round((c.count / Math.max(...staffByClass.map(x => x.count), 1)) * 100)}%` }}
@@ -7437,7 +7379,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       key={n.id}
                       onClick={() => handleOpenModule('notice_board')}
-                      className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e8ecf4] dark:border-white/5 text-left active:scale-[0.98] transition-all cursor-pointer"
+                      className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 text-left active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <span className="w-9 h-9 rounded-xl bg-[#fef3c7] dark:bg-amber-500/15 text-[#d97706] dark:text-amber-300 flex items-center justify-center shrink-0">
                         <Bell size={14} />
@@ -7625,7 +7567,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <span>{isEn ? 'Expense' : 'ব্যয়'}</span>
               <span className="text-[#dc2626] dark:text-rose-300 font-black">৳{toBn(principalMonthSummary.expense.toLocaleString())}</span>
             </div>
-            <div className="flex items-center justify-between text-[12px] font-black pt-2 border-t border-dashed border-[#e8ecf4] dark:border-white/10">
+            <div className="flex items-center justify-between text-[12px] font-black pt-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
               <span>{isEn ? 'Net' : 'নিট'}</span>
               <span className={premiumNumberCls}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
             </div>
@@ -7777,7 +7719,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
         <button
           onClick={() => (onLogout ? onLogout() : logoutAdmin())}
-          className="w-full py-3.5 rounded-[20px] bg-white dark:bg-[#161c2e] border border-rose-200 dark:border-rose-500/20 text-[#dc2626] dark:text-rose-300 text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
+          className="w-full py-3.5 rounded-[20px] bg-white dark:bg-[#161d1a] border border-rose-200 dark:border-rose-500/20 text-[#dc2626] dark:text-rose-300 text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
         >
           <LogOut size={16} />
           <span>{isEn ? 'Logout / Switch account' : 'লগআউট / একাউন্ট পরিবর্তন'}</span>
