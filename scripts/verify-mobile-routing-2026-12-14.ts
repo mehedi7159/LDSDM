@@ -48,7 +48,7 @@ check('principal attendance all classes',
 
 // 4. Topbar premium: madrasa name + role chip in topbar, consistent
 // header token, 44px targets, no old blue-grey palette in home header.
-const homeHeader = src.slice(src.indexOf('Top bar — sticky'), src.indexOf('showNotifications &&'));
+const homeHeader = src.slice(src.indexOf('Top bar — sticky'), src.indexOf('<main', src.indexOf('Top bar — sticky')));
 check('home topbar found', homeHeader.length > 500);
 check('topbar madrasa name', homeHeader.includes('schoolProfile.nameBn'));
 check('topbar name only, no role chip (all roles)', !homeHeader.includes('roleTitleBengali') && !homeHeader.includes('displayName'));

@@ -18,14 +18,14 @@ const slice = (from: string, to: string) => {
 };
 
 // Topbar: madrasa name only for every role; palette + bell stay.
-const topbar = slice('{/* Top bar — sticky with soft blur */}', '{showNotifications && (');
+const topbar = slice('{/* Top bar — sticky with soft blur */}', '<main');
 check('topbar block found', topbar.length > 0);
 check('topbar has no role branch', !topbar.includes("userRole === 'principal'"));
 check('topbar shows madrasa name as profile door',
   topbar.includes('schoolProfile.nameBn || schoolProfile.name') && topbar.includes('setShowProfile(true)'));
 check('topbar has no avatar/display name/role chip/greeting',
-  !/initialLetter|displayName|roleTitleBengali|todayGreeting/.test(topbar));
-check('topbar keeps palette + bell', topbar.includes('<Palette') && topbar.includes('<Bell'));
+  !/displayName|roleTitleBengali|todayGreeting/.test(topbar)); // initialLetter = profile button (15 Dec)
+check('topbar keeps palette + profile, no bell', topbar.includes('<Palette') && topbar.includes('initialLetter') && !topbar.includes('<Bell'));
 
 // Hero: one accent banner for every role, role-appropriate summary.
 const hero = slice('data-dashboard-section="hero"', '{/* Quick-action tiles');
