@@ -34,7 +34,7 @@ import { isMarkEntryAllowedForExam } from '../services/markEntryGate';
 import { STAFF_LEAVE_TYPE_OPTIONS, computeLeaveDays, buildStaffLeaveRequest, decideStaffLeave, sanitizeProfileEdit } from '../services/staffSelfService';
 import { DAYS_OF_WEEK } from '../services/academicScheduleService';
 import { DayOfWeek } from '../types/academic';
-import { calculateClassDuesSummary, calculateTotalDues, topDueEntries, calculateSingleStudentDue, getDueReminderMessage, calculateFeeAging, academicYearFallbackStartMonth, StudentDueProfile, FeeAging } from '../services/studentDuesService';
+import { calculateClassDuesSummary, calculateTotalDues, calculateSingleStudentDue, getDueReminderMessage, calculateFeeAging, academicYearFallbackStartMonth, StudentDueProfile, FeeAging } from '../services/studentDuesService';
 import { Student, MarkRecord, Exam, Subject, FinanceTransaction, PaymentMethod, StaffLeaveRecord, TrashItem } from '../types';
 import {
   Home,
@@ -610,7 +610,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const [editEmployeeCode, setEditEmployeeCode] = useState('');
   const [profileFailure, setProfileFailure] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
-  const [showNotifications, setShowNotifications] = useState(false);
   // Tutor-style accent + mode picker in the shell top bar (all roles).
   // Popup stays open on selection (like Tutor) — only an outside tap closes it.
   const [showThemePicker, setShowThemePicker] = useState(false);
@@ -1805,7 +1804,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     results: 'mobile_results',
     academic_calendar: 'mobile_calendar',
   };
-  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar'];
+  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_dues', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar'];
 
   const handleOpenModule = (rawModuleKey: string) => {
     const routes = userRole === 'principal' ? PRINCIPAL_NATIVE_ROUTES : {};
@@ -1855,6 +1854,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const mobileInputCls = 'w-full min-h-[48px] px-3.5 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]';
   const mobileLabelCls = 'text-[11px] font-black uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400 block mb-1.5';
   const [studentMenuId, setStudentMenuId] = useState<string | null>(null);
+  // বকেয়া আদায় page (15 Dec): search + class filter + sort.
+  const [duesPageSearch, setDuesPageSearch] = useState('');
+  const [duesPageClass, setDuesPageClass] = useState('ALL');
+  const [duesPageSort, setDuesPageSort] = useState<'amount' | 'oldest'>('amount');
   // Reject decisions (leave/member/admission) confirm first — a
   // destructive tap on a card front never fires unconfirmed.
   const [pendingReject, setPendingReject] = useState<{ kind: 'leave' | 'member' | 'admission'; id: string; label: string; member?: any } | null>(null);
@@ -2474,10 +2477,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       .filter(t => t.type === 'EXPENSE' && (t.date?.startsWith(todayStr)))
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   }, [transactions]);
-
-  const topDueProfiles = useMemo(() => {
-    return topDueEntries(allDuesSummary.entries);
-  }, [allDuesSummary]);
 
   // -------------------------------------------------------------
   // Phase 2 additions: Tutor-style report sections for the homes.
@@ -3575,7 +3574,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // label, else native-screen name), never the role title.
   const NATIVE_MODULE_LABELS: Record<string, string> = {
     mobile_students: 'ছাত্র তালিকা', cashier_collect: 'ফি আদায়', mobile_leaves: 'ছুটির আবেদন',
-    mobile_finance: 'হিসাব ও ফি', mobile_notices: 'নোটিশ বোর্ড', mobile_staff: 'শিক্ষক ও কর্মী',
+    mobile_finance: 'হিসাব ও ফি', mobile_dues: 'বকেয়া আদায়', mobile_notices: 'নোটিশ বোর্ড', mobile_staff: 'শিক্ষক ও কর্মী',
     teacher_attendance: 'হাজিরা', staff_attendance: 'স্টাফ হাজিরা',
     teacher_students_dues: 'বকেয়া', teacher_marks: 'নম্বর এন্ট্রি',
     teacher_notices: 'নোটিশ', teacher_report_attendance: 'হাজিরা রিপোর্ট',
@@ -5752,34 +5751,144 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
                   {cashierAging.agedRows.length === 0 ? (
                     <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300">{isEn ? 'No dues from finished months ✓' : 'শেষ হওয়া মাসের কোনো বকেয়া নেই ✓'}</p>
-                  ) : cashierAging.agedRows.slice(0, 10).map(r => {
-                    const wa = r.student.guardianPhone ? agedWhatsappLink(r.student, r.aging.totalAged) : null;
-                    return (
-                      <div key={r.student.id} className="flex items-center gap-3">
-                        <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
+                  ) : (
+                    <button type="button" onClick={() => handleOpenModule('mobile_dues')}
+                      className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5">
+                      {isEn ? 'See all dues — collect' : 'সব বকেয়া দেখুন — আদায় করুন'} <ChevronRight size={15} />
+                    </button>
+                  )}
+                </section>
+              </div>
+            );
+          })()}
+
+          {/* ============ বকেয়া আদায় (dedicated dues page, 15 Dec) ============ */}
+          {activeSubModule === 'mobile_dues' && (() => {
+            const q = duesPageSearch.trim().toLowerCase();
+            const debtorClasses = classes
+              .map(c => c.name)
+              .filter(name => cashierAging.agedRows.some(r => r.student.classLevel === name));
+            const rows = cashierAging.agedRows
+              .filter(r => duesPageClass === 'ALL' || r.student.classLevel === duesPageClass)
+              .filter(r => !q || [r.student.nameBn, r.student.name, r.student.studentId, r.student.classLevel, r.student.guardianPhone]
+                .some(v => String(v || '').toLowerCase().includes(q)))
+              .sort((a, b) => duesPageSort === 'oldest'
+                ? String(a.aging.byMonth[0]?.month || '9999').localeCompare(String(b.aging.byMonth[0]?.month || '9999')) || b.aging.totalAged - a.aging.totalAged
+                : b.aging.totalAged - a.aging.totalAged);
+            const chipCls = (active: boolean) =>
+              `min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border transition-all active:scale-95 ${active ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`;
+            return (
+              <div className="space-y-4">
+                <section className={`${premiumCardCls} p-5 space-y-3`}>
+                  <div className="text-center">
+                    <p className={premiumSectionLabelCls}>{isEn ? 'Total dues' : 'মোট বকেয়া'}</p>
+                    <p className="text-[28px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 leading-tight">৳{toBn(allDuesSummary.totalDue.toLocaleString())}</p>
+                    <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{toBn(cashierAging.agedRows.length)} {isEn ? 'debtors' : 'জন বকেয়াদার'}</p>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-center">
+                      <p className={premiumSectionLabelCls}>{isEn ? 'This month' : 'চলতি মাস'}</p>
+                      <p className="text-[14px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-center">
+                      <p className={premiumSectionLabelCls}>{isEn ? '1 month old' : '১ মাস আগের'}</p>
+                      <p className="text-[14px] font-black tabular-nums text-[#d97706] dark:text-amber-300 mt-1">৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-center">
+                      <p className={premiumSectionLabelCls}>{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
+                      <p className="text-[14px] font-black tabular-nums text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
+                    </div>
+                  </div>
+                </section>
+
+                <div className="relative">
+                  <Search size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8a93a8]" />
+                  <input
+                    value={duesPageSearch}
+                    onChange={e => setDuesPageSearch(e.target.value)}
+                    placeholder={isEn ? 'Search name, ID, class or phone' : 'নাম, আইডি, শ্রেণি বা ফোন খুঁজুন'}
+                    className="w-full min-h-[50px] rounded-2xl bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] pl-11 pr-4 text-sm font-bold outline-none focus:border-[var(--color-brand)]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => setDuesPageClass('ALL')} className={chipCls(duesPageClass === 'ALL')}>
+                    {isEn ? 'All classes' : 'সব শ্রেণি'}
+                  </button>
+                  {debtorClasses.map(name => (
+                    <button key={name} type="button" onClick={() => setDuesPageClass(name)} className={chipCls(duesPageClass === name)}>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-black text-[#7a847e] dark:text-slate-400 mr-1">{isEn ? 'Sort' : 'সাজান'}</span>
+                  <button type="button" onClick={() => setDuesPageSort('amount')} className={chipCls(duesPageSort === 'amount')}>
+                    {isEn ? 'Highest amount first' : 'বেশি টাকা আগে'}
+                  </button>
+                  <button type="button" onClick={() => setDuesPageSort('oldest')} className={chipCls(duesPageSort === 'oldest')}>
+                    {isEn ? 'Oldest first' : 'সবচেয়ে পুরনো আগে'}
+                  </button>
+                </div>
+
+                {rows.length === 0 ? (
+                  <section className={`${premiumCardCls} p-6 text-center`}>
+                    <p className="text-sm font-bold text-[#059669] dark:text-emerald-300">
+                      {cashierAging.agedRows.length === 0
+                        ? (isEn ? 'No dues from finished months ✓' : 'শেষ হওয়া মাসের কোনো বকেয়া নেই ✓')
+                        : (isEn ? 'No debtor matches this search.' : 'এই খোঁজে কোনো বকেয়াদার পাওয়া যায়নি।')}
+                    </p>
+                  </section>
+                ) : rows.map(r => {
+                  const wa = r.student.guardianPhone ? agedWhatsappLink(r.student, r.aging.totalAged) : null;
+                  return (
+                    <section key={r.student.id} className={`${premiumCardCls} p-4 space-y-3`}>
+                      <div className="flex items-center gap-3">
+                        <span className="w-11 h-11 rounded-full brand-flat text-white font-black flex items-center justify-center text-[15px] shrink-0">
                           {(r.student.nameBn || r.student.name || 'শ').charAt(0)}
                         </span>
                         <div className="flex-1 min-w-0">
-                          <p className="text-[13px] font-bold truncate">{r.student.nameBn || r.student.name}</p>
-                          <p className="text-[11px] text-[#7a847e] dark:text-slate-400">{r.student.classLevel}</p>
+                          <p className="text-[14px] font-black truncate">{r.student.nameBn || r.student.name}</p>
+                          <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">
+                            {r.student.classLevel}
+                            {r.aging.byMonth.length > 0 ? ` • ${isEn ? 'oldest' : 'সবচেয়ে পুরনো'} ${toBn(bnMonthLabel(r.aging.byMonth[0].month))}` : ''}
+                            {` • ${toBn(r.aging.byMonth.length)} ${isEn ? 'months' : 'মাস'}`}
+                          </p>
                         </div>
-                        <span className="text-[13px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 shrink-0">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
-                        {canCollectFees && r.profile && (
+                        <span className="text-[16px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 shrink-0">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {canCollectFees && r.profile ? (
                           <button type="button" onClick={() => { handleSelectFeeStudent(r.profile!); handleOpenModule('cashier_collect'); }}
-                            className={`px-3.5 min-h-[44px] rounded-full text-[11px] font-black shrink-0 active:scale-95 transition-all cursor-pointer ${premiumIconChipCls}`}>
-                            {isEn ? 'Collect' : 'আদায়'}
+                            className="flex-1 min-h-[46px] rounded-2xl brand-flat text-white text-[13px] font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all">
+                            <Wallet size={15} /> {isEn ? 'Collect' : 'আদায় করুন'}
                           </button>
+                        ) : (
+                          <span className="flex-1 min-h-[46px] rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] font-bold text-[#7a847e] dark:text-slate-400 flex items-center justify-center px-3 text-center">
+                            {isEn ? 'Collecting needs fee permission' : 'আদায়ের অনুমতি নেই'}
+                          </span>
                         )}
-                        {wa && (
-                          <a href={wa} target="_blank" rel="noreferrer" aria-label="WhatsApp reminder"
-                            className="w-11 h-11 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
-                            <MessageCircle size={15} />
-                          </a>
+                        {r.student.guardianPhone ? (
+                          <>
+                            <a href={`tel:${r.student.guardianPhone}`} aria-label={isEn ? 'Call guardian' : 'অভিভাবককে কল'}
+                              className={`w-[46px] h-[46px] rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}>
+                              <Phone size={17} />
+                            </a>
+                            {wa && (
+                              <a href={wa} target="_blank" rel="noreferrer" aria-label="WhatsApp reminder"
+                                className="w-[46px] h-[46px] rounded-2xl bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                <MessageCircle size={17} />
+                              </a>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-[11px] font-bold text-[#8a93a8] shrink-0">{isEn ? 'No phone' : 'ফোন নম্বর নেই'}</span>
                         )}
                       </div>
-                    );
-                  })}
-                </section>
+                    </section>
+                  );
+                })}
               </div>
             );
           })()}
@@ -7142,6 +7251,35 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <PWAInstallButton />
           </div>
 
+          {/* Latest notices — moved here when the topbar bell became
+              the profile button (Sagor, 15 Dec); same notices page. */}
+          <div className={`${cardCls} p-4 space-y-1`}>
+            <div className="flex items-center justify-between pb-1">
+              <p className="text-xs font-black">{isEn ? 'Latest notices' : 'সর্বশেষ নোটিশ'}</p>
+              <button
+                type="button"
+                onClick={() => { setShowProfile(false); handleOpenModule(userRole === 'teacher' ? 'teacher_notices' : 'mobile_notices'); }}
+                className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]"
+              >
+                {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
+              </button>
+            </div>
+            {notices.length === 0 && (
+              <p className="text-[11px] text-[#8a93a8] py-1">{isEn ? 'No notices yet.' : 'এখনো কোনো নোটিশ নেই।'}</p>
+            )}
+            {notices.slice(0, 3).map(n => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => { setShowProfile(false); handleOpenModule(userRole === 'teacher' ? 'teacher_notices' : 'mobile_notices'); }}
+                className="w-full text-left px-2 py-2 rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer min-h-[44px]"
+              >
+                <p className="text-xs font-bold truncate">{n.title}</p>
+                <p className="text-[10px] text-[#8a93a8]">{toBn(n.publishDate || (n as any).date || '')}</p>
+              </button>
+            ))}
+          </div>
+
           <button
             onClick={() => (onLogout ? onLogout() : logoutAdmin())}
             className="w-full py-3.5 rounded-[20px] bg-[#fee2e2] dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-[#dc2626] dark:text-rose-300 text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
@@ -7337,7 +7475,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       {/* Top bar — sticky with soft blur */}
       <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-5 py-3 flex items-center gap-2.5`}>
         {/* Topbar for every role: madrasa name only (Sagor, 14 Dec).
-            The name itself is the profile door; palette + bell right. */}
+            Palette + profile button right (bell replaced, 15 Dec). */}
         <button
           type="button"
           onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
@@ -7415,37 +7553,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             </div>
           )}
         </div>
+        {/* Profile button (Sagor, 15 Dec) — replaces the bell;
+            latest notices live inside the profile page now. */}
         <button
-          onClick={() => setShowNotifications(!showNotifications)}
-          aria-label="Notifications"
-          className="relative w-11 h-11 rounded-full bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] flex items-center justify-center text-[#5b6478] dark:text-slate-300 cursor-pointer active:scale-95 transition-all shrink-0"
+          type="button"
+          onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
+          aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
+          title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
+          className="w-11 h-11 rounded-full brand-flat text-white font-black flex items-center justify-center text-[15px] cursor-pointer active:scale-95 transition-all shrink-0"
         >
-          <Bell size={17} />
-          {notices.length > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#ef4444] text-white text-[10px] font-bold flex items-center justify-center">
-              {toBn(Math.min(notices.length, 9))}
-            </span>
-          )}
+          {initialLetter}
         </button>
-
-        {showNotifications && (
-          <div className={`absolute right-4 top-[72px] w-[300px] max-w-[calc(100vw-2rem)] ${cardCls} p-3 z-50 space-y-1`}>
-            <p className="text-xs font-black px-1 pb-1">{isEn ? 'Latest notices' : 'সর্বশেষ নোটিশ'}</p>
-            {notices.length === 0 && (
-              <p className="text-[11px] text-[#8a93a8] px-1 py-2">{isEn ? 'No notices yet.' : 'এখনো কোনো নোটিশ নেই।'}</p>
-            )}
-            {notices.slice(0, 5).map(n => (
-              <button
-                key={n.id}
-                onClick={() => { setShowNotifications(false); handleOpenModule(userRole === 'teacher' ? 'teacher_notices' : 'notice_board'); }}
-                className="w-full text-left px-2 py-2 rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer"
-              >
-                <p className="text-xs font-bold truncate">{n.title}</p>
-                <p className="text-[10px] text-[#8a93a8]">{toBn(n.publishDate || (n as any).date || '')}</p>
-              </button>
-            ))}
-          </div>
-        )}
       </header>
 
       {successToast}
@@ -7594,7 +7712,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </h3>
               {principalDashboard.attendancePendingClasses.length === 0
                 && principalDashboard.pendingAdmissions === 0
-                && principalDashboard.pendingLeaves.length === 0 ? (
+                && principalDashboard.pendingLeaves.length === 0
+                && !(principalDashboard.latestExam && isMarkEntryAllowedForExam(principalDashboard.latestExam, markEntryEnabled)) ? (
                 <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300 px-1 py-2">
                   {isEn ? 'All clear — nothing pending today.' : 'সব কাজ সম্পন্ন — আজ আর কিছু বাকি নেই।'}
                 </p>
@@ -7607,6 +7726,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         <span className="block text-[11px] text-[#8a93a8] truncate">{principalDashboard.attendancePendingClasses.map(c => c.nameBn || c.name).join(', ')}</span>
                       </span>
                       <span className="text-xs font-black shrink-0">{toBn(principalDashboard.attendancePendingClasses.length)}</span>
+                      <ChevronRight size={14} className="text-[#c3c9d9] shrink-0" />
+                    </button>
+                  )}
+                  {principalDashboard.latestExam && isMarkEntryAllowedForExam(principalDashboard.latestExam, markEntryEnabled) && (
+                    <button type="button" onClick={() => handleOpenModule('exam_settings')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[13px] font-bold">{isEn ? 'Marks entry open' : 'নম্বর এন্ট্রি চলছে'}</span>
+                        <span className="block text-[11px] text-[#8a93a8] truncate">{principalDashboard.latestExam.nameBn || principalDashboard.latestExam.name} · {isEn ? 'marks entered' : 'নম্বর উঠেছে'} {toBn(principalDashboard.latestExamMarks)} {isEn ? '' : 'টি'}</span>
+                      </span>
                       <ChevronRight size={14} className="text-[#c3c9d9] shrink-0" />
                     </button>
                   )}
@@ -7867,63 +7995,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           </section>
         )}
 
-        {/* CASHIER: top dues with one-tap tagada */}
-        {mobileVisibleSections.includes('finance') && userRole === 'cashier' && topDueProfiles.length > 0 && (
-          <section className={`${cardCls} p-5 space-y-3`}>
-            <h3 className="text-sm font-black flex items-center gap-2">
-              <span className="w-8 h-8 rounded-xl bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300 flex items-center justify-center">
-                <TrendingUp size={15} />
-              </span>
-              {isEn ? 'Top Dues — follow up' : 'সর্বোচ্চ বকেয়া — তাগাদা দিন'}
-            </h3>
-            <div className="space-y-2.5">
-              {topDueProfiles.map(p => (
-                <div key={p.profile.student.id} className="flex items-center gap-3">
-                  <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
-                    {(p.profile.student.nameBn || p.profile.student.name || 'শ').charAt(0)}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[13px] font-bold truncate">{p.profile.student.nameBn || p.profile.student.name}</p>
-                    <p className="text-[11px] text-[#8a93a8]">{p.profile.student.classLevel || ''} • {toBn(p.dueMonthCount)} {isEn ? 'mo due' : 'মাসের বকেয়া'}</p>
-                  </div>
-                  <span className="text-[13px] font-black text-[#dc2626] dark:text-rose-300 shrink-0">৳{toBn(p.totalDue.toLocaleString())}</span>
-                  {/* Phase 2: one-tap Collect reuses the existing collect
-                      flow (preselects the student, same receipt path). */}
-                  {canCollectFees && (
-                    <button
-                      onClick={() => { handleSelectFeeStudent(p.profile); handleOpenModule('cashier_collect'); }}
-                      className="px-3 h-9 rounded-full bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300 text-[11px] font-black flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer"
-                    >
-                      <Wallet size={13} />
-                      {isEn ? 'Collect' : 'আদায়'}
-                    </button>
-                  )}
-                  {p.profile.student.guardianPhone && (
-                    <>
-                      <a
-                        href={whatsappLink(p.profile)}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label="WhatsApp reminder"
-                        className="w-9 h-9 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-all"
-                      >
-                        <MessageCircle size={15} />
-                      </a>
-                      <a
-                        href={`tel:${p.guardianPhone}`}
-                        aria-label="Call guardian"
-                        className="w-9 h-9 rounded-full bg-[#dbeafe] dark:bg-blue-500/15 text-[#2563eb] dark:text-blue-300 flex items-center justify-center shrink-0 active:scale-95 transition-all"
-                      >
-                        <Phone size={15} />
-                      </a>
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* TEACHER: Due report — current month + aging buckets (Tutor
             pattern). Aging comes from the additive calculateFeeAging:
             September's unpaid fee counts from Oct 1, never before. */}
@@ -8029,7 +8100,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {isEn ? 'Due report' : 'বকেয়া রিপোর্ট'}
               </h3>
               <button
-                onClick={() => handleOpenModule('cashier_collect')}
+                onClick={() => handleOpenModule('mobile_dues')}
                 className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer"
               >
                 {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
@@ -8049,60 +8120,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <p className="text-[14px] font-black text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
               </div>
             </div>
-            {cashierAging.agedRows.length === 0 ? (
-              <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300 py-1">
-                {isEn ? 'No dues from finished months ✓' : 'শেষ হওয়া মাসের কোনো বকেয়া নেই ✓'}
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {cashierAging.agedRows.slice(0, 5).map(r => {
-                  const wa = r.student.guardianPhone ? agedWhatsappLink(r.student, r.aging.totalAged) : null;
-                  return (
-                    <div key={r.student.id} className="flex items-center gap-3">
-                      <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
-                        {(r.student.nameBn || r.student.name || 'শ').charAt(0)}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[13px] font-bold truncate">{r.student.nameBn || r.student.name}</p>
-                        <p className="text-[11px] text-[#8a93a8]">
-                          {r.student.classLevel}
-                          {r.aging.byMonth.length > 0 ? ` • ${isEn ? 'oldest' : 'সবচেয়ে পুরনো'} ${toBn(bnMonthLabel(r.aging.byMonth[0].month))}` : ''}
-                        </p>
-                      </div>
-                      <span className="text-[13px] font-black text-[#dc2626] dark:text-rose-300 shrink-0">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
-                      {canCollectFees && r.profile && (
-                        <button
-                          onClick={() => { handleSelectFeeStudent(r.profile!); handleOpenModule('cashier_collect'); }}
-                          className="px-3 h-9 rounded-full bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300 text-[11px] font-black flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer"
-                        >
-                          <Wallet size={13} />
-                          {isEn ? 'Collect' : 'আদায়'}
-                        </button>
-                      )}
-                      {wa && (
-                        <a
-                          href={wa}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label="WhatsApp reminder"
-                          className="w-9 h-9 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-all"
-                        >
-                          <MessageCircle size={15} />
-                        </a>
-                      )}
-                      {r.student.guardianPhone && (
-                        <a
-                          href={`tel:${r.student.guardianPhone}`}
-                          aria-label="Call guardian"
-                          className="w-9 h-9 rounded-full bg-[#dbeafe] dark:bg-blue-500/15 text-[#2563eb] dark:text-blue-300 flex items-center justify-center shrink-0 active:scale-95 transition-all"
-                        >
-                          <Phone size={15} />
-                        </a>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-xs font-bold">{isEn ? 'Total dues' : 'মোট বকেয়া'} · {toBn(cashierAging.agedRows.length)} {isEn ? 'debtors' : 'জন বকেয়াদার'}</span>
+            </div>
+            {cashierAging.agedRows.length === 0 && (
+              <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300 py-1">{isEn ? 'No dues from finished months ✓' : 'শেষ হওয়া মাসের কোনো বকেয়া নেই ✓'}</p>
             )}
           </section>
         )}
@@ -8254,8 +8276,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {isEn ? "Today's report" : 'আজকের প্রতিবেদন'}
               </h3>
               <button
-                onClick={() => handleOpenModule('finance_reports')}
-                className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer"
+                onClick={() => handleOpenModule('attendance_reports')}
+                className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]"
               >
                 {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
               </button>
@@ -8274,16 +8296,28 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <p className="text-[15px] font-black tabular-nums mt-1">৳{toBn(cashierNet.toLocaleString())}</p>
               </div>
             </div>
+            {/* Class-wise today (desktop attendance report) — the total
+                % already lives in hero + stat card, not repeated here. */}
             {principalTodayAttendance.total === 0 ? (
               <p className="text-xs font-semibold text-[#8a93a8] py-1">
                 {isEn ? 'No attendance taken today yet.' : 'আজ এখনো হাজিরা নেওয়া হয়নি।'}
               </p>
             ) : (
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs font-bold">{isEn ? 'Student attendance today' : 'আজ শিক্ষার্থী হাজিরা'}</span>
-                <span className={`text-sm font-black ${premiumNumberCls}`}>
-                  {toBn(principalTodayAttendance.rate)}% · {toBn(principalTodayAttendance.present)}/{toBn(principalTodayAttendance.total)}
-                </span>
+              <div className="space-y-2 pt-1">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Attendance by class today' : 'শ্রেণি অনুযায়ী আজকের হাজিরা'}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {classes.map(c => {
+                    const recs = filterStudentRecordsByDateAndClass(dailyStudentAttendance, new Date().toISOString().split('T')[0], c.name || '');
+                    if (recs.length === 0) return null;
+                    const present = recs.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length;
+                    return (
+                      <div key={c.id || c.name} className="flex items-center justify-between rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-2.5">
+                        <span className="text-[12px] font-bold truncate">{c.nameBn || c.name}</span>
+                        <span className="text-[12px] font-black shrink-0">{toBn(Math.round((present / recs.length) * 100))}% · {toBn(present)}/{toBn(recs.length)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </section>
@@ -8304,7 +8338,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {isEn ? 'Due report' : 'বকেয়া রিপোর্ট'}
               </h3>
               <button
-                onClick={() => handleOpenModule('cashier_collect')}
+                onClick={() => handleOpenModule('mobile_dues')}
                 className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer"
               >
                 {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
@@ -8324,60 +8358,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <p className="text-[15px] font-black tabular-nums text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
               </div>
             </div>
-            {cashierAging.agedRows.length === 0 ? (
-              <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300 py-1">
-                {isEn ? 'No dues from finished months ✓' : 'শেষ হওয়া মাসের কোনো বকেয়া নেই ✓'}
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {cashierAging.agedRows.slice(0, 5).map(r => {
-                  const wa = r.student.guardianPhone ? agedWhatsappLink(r.student, r.aging.totalAged) : null;
-                  return (
-                    <div key={r.student.id} className="flex items-center gap-3">
-                      <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
-                        {(r.student.nameBn || r.student.name || 'শ').charAt(0)}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[13px] font-bold truncate">{r.student.nameBn || r.student.name}</p>
-                        <p className="text-[11px] text-[#8a93a8]">
-                          {r.student.classLevel}
-                          {r.aging.byMonth.length > 0 ? ` • ${isEn ? 'oldest' : 'সবচেয়ে পুরনো'} ${toBn(bnMonthLabel(r.aging.byMonth[0].month))}` : ''}
-                        </p>
-                      </div>
-                      <span className="text-[13px] font-black text-[#dc2626] dark:text-rose-300 shrink-0">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
-                      {canCollectFees && r.profile && (
-                        <button
-                          onClick={() => { handleSelectFeeStudent(r.profile!); handleOpenModule('cashier_collect'); }}
-                          className={`px-3.5 min-h-[44px] rounded-full text-[11px] font-black flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer ${premiumIconChipCls}`}
-                        >
-                          <Wallet size={13} />
-                          {isEn ? 'Collect' : 'আদায়'}
-                        </button>
-                      )}
-                      {wa && (
-                        <a
-                          href={wa}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label="WhatsApp reminder"
-                          className="w-11 h-11 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-all"
-                        >
-                          <MessageCircle size={15} />
-                        </a>
-                      )}
-                      {r.student.guardianPhone && (
-                        <a
-                          href={`tel:${r.student.guardianPhone}`}
-                          aria-label="Call guardian"
-                          className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}
-                        >
-                          <Phone size={15} />
-                        </a>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-xs font-bold">{isEn ? 'Total dues' : 'মোট বকেয়া'} · {toBn(cashierAging.agedRows.length)} {isEn ? 'debtors' : 'জন বকেয়াদার'}</span>
+            </div>
+            {cashierAging.agedRows.length === 0 && (
+              <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300 py-1">{isEn ? 'No dues from finished months ✓' : 'শেষ হওয়া মাসের কোনো বকেয়া নেই ✓'}</p>
             )}
           </section>
                   </div>
@@ -8385,7 +8370,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
         {/* PRINCIPAL: this month's report — ledger income/expense/net +
             monthly attendance from recorded days only. */}
-        {userRole === 'principal' && (
+        {userRole === 'principal' && ( // incomeExpense always visible on mobile (month card), even when desktop-hidden
           <div data-dashboard-section="incomeExpense">
           <section className={`${premiumCardCls} p-5 space-y-3`}>
             <div className="flex items-center justify-between">
@@ -8393,7 +8378,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
                   <BarChart3 size={15} />
                 </span>
-                {isEn ? "This month's report" : 'এই মাসের প্রতিবেদন'}
+                {isEn ? "This month's accounts" : 'এই মাসের হিসাব'}
               </h3>
               <button
                 onClick={() => handleOpenModule('finance_reports')}
@@ -8454,10 +8439,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <span>{isEn ? 'Paid this month' : 'এই মাসে আদায়'}</span>
                 <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString())}</span>
               </div>
-              <div className="flex items-center justify-between text-[12px] font-semibold">
-                <span>{isEn ? 'Collected today' : 'আজকের আদায়'}</span>
-                <span className="font-black">৳{toBn(cashierFigures.todayIncome.toLocaleString())}</span>
+              <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                <div className="h-full rounded-full bg-teal-500" style={{ width: `${monthlyCollectionTrend.thisMonthExpected > 0 ? Math.min(100, Math.round((monthlyCollectionTrend.thisMonthPaid / monthlyCollectionTrend.thisMonthExpected) * 100)) : 0}%` }} />
               </div>
+              <p className="text-[11px] font-semibold text-[#8a93a8]">
+                {monthlyCollectionTrend.thisMonthExpected > 0
+                  ? `${isEn ? 'Collected' : 'আদায় হয়েছে'} ${toBn(Math.round((monthlyCollectionTrend.thisMonthPaid / monthlyCollectionTrend.thisMonthExpected) * 100))}%`
+                  : (isEn ? 'No fee expected this month.' : 'এই মাসে ফি ধার্য নেই।')}
+              </p>
             </section>
           </div>
         )}
@@ -8490,6 +8479,16 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   ))}
                 </div>
               )}
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => handleOpenModule('results')} className="flex items-center gap-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-all">
+                  <Award size={17} className="text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span className="text-[12px] font-bold leading-tight">{isEn ? 'Merit list' : 'মেধা তালিকা'}</span>
+                </button>
+                <button type="button" onClick={() => handleOpenModule('academic_reports')} className="flex items-center gap-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-all">
+                  <ListChecks size={17} className="text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span className="text-[12px] font-bold leading-tight">{isEn ? 'Needs attention' : 'নজর দেওয়ার তালিকা'}</span>
+                </button>
+              </div>
               {principalDashboard.latestExam && (
                 <button type="button" onClick={() => handleOpenModule('results')} className="w-full text-left flex items-center gap-2 px-1 py-2 min-h-[44px] cursor-pointer">
                   <span className="flex-1 min-w-0">
@@ -8519,7 +8518,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <h3 className="text-sm font-black px-1">{isEn ? 'Reports' : 'প্রতিবেদন'}</h3>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { tab: 'admin_reports', label: isEn ? 'Institutional' : 'প্রাতিষ্ঠানিক রিপোর্ট', icon: Briefcase },
                   { tab: 'finance_reports', label: isEn ? 'Finance' : 'আর্থিক রিপোর্ট', icon: Wallet },
                   { tab: 'attendance_reports', label: isEn ? 'Attendance' : 'হাজিরা রিপোর্ট', icon: UserCheck },
                   { tab: 'student_reports', label: isEn ? 'Students' : 'শিক্ষার্থী রিপোর্ট', icon: Users },
@@ -8550,23 +8548,19 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           </button>
         )}
 
-        {/* Next-task nudge (all roles) */}
+        {/* Next-task nudge (non-principal roles; principal diary was a
+            dead label with no door — removed 15 Dec dashboard audit) */}
+        {userRole !== 'principal' && (
         <section className={`${cardCls} p-4 flex items-center gap-3`}>
           <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${premiumIconChipCls}`}>
             <FileText size={17} />
           </span>
           <div className="min-w-0">
-            <p className="text-[13px] font-bold">{userRole === 'principal' ? (isEn ? 'Principal diary' : 'অধ্যক্ষের ডায়েরি') : roleStats.nextTaskTime}</p>
+            <p className="text-[13px] font-bold">{roleStats.nextTaskTime}</p>
           </div>
         </section>
+        )}
 
-        <button
-          onClick={() => (onLogout ? onLogout() : logoutAdmin())}
-          className="w-full py-3.5 rounded-[20px] bg-white dark:bg-[#161d1a] border border-rose-200 dark:border-rose-500/20 text-[#dc2626] dark:text-rose-300 text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
-        >
-          <LogOut size={16} />
-          <span>{isEn ? 'Logout / Switch account' : 'লগআউট / একাউন্ট পরিবর্তন'}</span>
-        </button>
       </ServerDataGate>
       </main>
 

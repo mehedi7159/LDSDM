@@ -12,14 +12,14 @@ const check = (name: string, ok: boolean) => {
 
 // Home topbar block (between the home header comment and notifications panel).
 const topbarStart = src.indexOf('{/* Top bar — sticky with soft blur */}');
-const topbarEnd = src.indexOf('{showNotifications && (', topbarStart);
+const topbarEnd = src.indexOf('<main', topbarStart);
 const topbar = src.slice(topbarStart, topbarEnd);
 check('topbar block found', topbar.length > 0);
 check('principal topbar shows madrasa name', topbar.includes('schoolProfile.nameBn || schoolProfile.name'));
 check('topbar has no role chip / greeting / display name (all roles)',
-  !/roleTitleBengali|todayGreeting|displayName|initialLetter/.test(topbar));
+  !/roleTitleBengali|todayGreeting|displayName/.test(topbar)); // initialLetter = profile button (15 Dec)
 check('profile door kept (madrasa name button)', topbar.includes('setShowProfile(true)'));
-check('palette + bell kept', topbar.includes('<Palette') && topbar.includes('<Bell'));
+check('palette + profile kept, no bell', topbar.includes('<Palette') && topbar.includes('initialLetter') && !topbar.includes('<Bell'));
 
 // Hero block.
 const heroStart = src.indexOf('data-dashboard-section="hero"');
