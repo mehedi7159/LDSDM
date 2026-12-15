@@ -24,7 +24,10 @@ import { SegmentedControl } from './ui/SegmentedControl';
 import { dailyAttendanceService, filterStudentRecordsByDateAndClass, calculateStudentAttendanceForExamFromRecords, getStudentMonthlySummaryFromRecords, isFridayDate, DailyStudentAttendanceRecord, DailyStaffAttendanceRecord, AttendanceStatus } from '../services/dailyAttendanceService';
 import { attCardCls, attAvatarTint, attInitials, RosterCard, RosterQuickActions, RosterSummaryChips } from './attendance/RosterCard';
 import { AverageTuitionFeeCard } from './finance/AverageTuitionFeeCard';
-import { toAsciiDigits } from '../services/studentService';
+import { toAsciiDigits, resolveUniqueStudentId, nextFreeRoll } from '../services/studentService';
+import { normalizeFeeArrangement, classFeeBase, toFeeNumber } from '../services/studentFeeArrangement';
+import { nextEmployeeCode } from '../services/staffCode';
+import { DESIGNATION_OPTIONS } from '../services/staffRole';
 import { ATTENDANCE_CLOUD_FAILURE_MESSAGE, MARKS_CLOUD_FAILURE_MESSAGE, LEAVE_CLOUD_FAILURE_MESSAGE, STAFF_CLOUD_FAILURE_MESSAGE, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE, feeCloudFailureMessage, RECEIPT_LOCAL_ONLY_NOTE, RETRY_LABEL } from '../services/cloudConfirm';
 import { paidExamFeeKeys, examFeePaidKey } from '../services/examFeeService';
 import { isMarkEntryAllowedForExam } from '../services/markEntryGate';
@@ -83,7 +86,9 @@ import {
   SlidersHorizontal,
   UserCheck,
   UserPlus,
-  ListChecks
+  ListChecks,
+  MoreVertical,
+  Info
 } from 'lucide-react';
 
 /**
@@ -403,6 +408,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setStaffLeaves,
     updateStudent,
     deleteStudent,
+    addStudent,
+    addTeacher,
+    addSubject,
+    addClass,
+    confirmSubjectsCloudSync,
+    confirmClassesCloudSync,
+    trashBin = [],
     bulkUpdateMarks,
     isRecordUnconfirmed,
     markEntryEnabled,
@@ -1764,6 +1776,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     notice_board: 'mobile_notices',
     staff: 'mobile_staff',
     user_roles: 'mobile_staff',
+    // 15 Dec (Sagor): every named option opens its own mobile page —
+    // নতুন ভর্তি is a form, not the full desktop student page.
+    student_admission: 'mobile_admission_form',
+    absent_students: 'mobile_absent',
+    guardian_info: 'mobile_guardians',
+    former_students: 'mobile_former',
+    class_wise_students: 'mobile_class_students',
+    finance_reports: 'mobile_finance_reports',
   };
   // Batch 3: principal/admin-only native routes. Guardian sessions
   // keep guardian_portal as their own portal — never remapped.
@@ -1778,8 +1798,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     guardian_portal: 'mobile_portals',
     admission_applications: 'mobile_admissions',
     online_admissions: 'mobile_admissions',
+    // Named-option pages (15 Dec): principal-only so the guardian
+    // child-profile door (student_profile) is never remapped.
+    student_profile: 'mobile_profile_search',
+    class_section_setup: 'mobile_classes',
+    results: 'mobile_results',
+    academic_calendar: 'mobile_calendar',
   };
-  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions'];
+  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar'];
 
   const handleOpenModule = (rawModuleKey: string) => {
     const routes = userRole === 'principal' ? PRINCIPAL_NATIVE_ROUTES : {};
@@ -1824,6 +1850,257 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setShowLeave(false);
     setActiveSubModule(moduleKey);
   };
+
+  // ---- 15 Dec forms batch: student card menu + native forms ----
+  const mobileInputCls = 'w-full min-h-[48px] px-3.5 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]';
+  const mobileLabelCls = 'text-[11px] font-black uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400 block mb-1.5';
+  const [studentMenuId, setStudentMenuId] = useState<string | null>(null);
+  // Reject decisions (leave/member/admission) confirm first — a
+  // destructive tap on a card front never fires unconfirmed.
+  const [pendingReject, setPendingReject] = useState<{ kind: 'leave' | 'member' | 'admission'; id: string; label: string; member?: any } | null>(null);
+
+  const [admNameBn, setAdmNameBn] = useState('');
+  const [admNameEn, setAdmNameEn] = useState('');
+  const [admClass, setAdmClass] = useState('');
+  const [admRoll, setAdmRoll] = useState('');
+  const [admGender, setAdmGender] = useState<'male' | 'female' | 'other'>('male');
+  const [admDob, setAdmDob] = useState('');
+  const [admGuardian, setAdmGuardian] = useState('');
+  const [admPhone, setAdmPhone] = useState('');
+  const [admFee, setAdmFee] = useState('');
+  const [admSaving, setAdmSaving] = useState(false);
+  const [admError, setAdmError] = useState<string | null>(null);
+  const [admissionCloudFailure, setAdmissionCloudFailure] = useState<string | null>(null);
+  const [pendingAdmissionSave, setPendingAdmissionSave] = useState<Student[] | null>(null);
+
+  const handleMobileAdmissionSubmit = async () => {
+    if (admSaving || pendingAdmissionSave) return;
+    const nameBn = admNameBn.trim();
+    const nameEn = admNameEn.trim();
+    if (!nameBn && !nameEn) { setAdmError(isEn ? 'Student name is required.' : 'শিক্ষার্থীর নাম দিন।'); return; }
+    if (!admClass) { setAdmError(isEn ? 'Choose a class.' : 'শ্রেণি বাছুন।'); return; }
+    setAdmSaving(true);
+    setAdmError(null);
+    // Same rules as the desktop office form: roll defaults to the
+    // next free roll in the class; ID is year+roll (2026xxx),
+    // resolved against live + trashed IDs so it never collides.
+    const roll = toAsciiDigits(admRoll.trim()) || nextFreeRoll(students, admClass);
+    const autoStudentId = resolveUniqueStudentId(
+      `${new Date().getFullYear()}${roll.padStart(3, '0')}`,
+      students.map(s => s.studentId),
+      (trashBin || []).filter(t => t.type === 'student').map(t => t.data?.studentId)
+    );
+    const feeStruct = feeStructures.find(f => f.classLevel === admClass);
+    const base = admFee.trim() ? toFeeNumber(admFee) : classFeeBase(feeStruct, feeTypes);
+    const arrangement = normalizeFeeArrangement({ discountType: 'none', baseAmount: base, waiverAmount: 0, fundAmount: 0, fundSource: '' });
+    const res = addStudent({
+      name: nameEn || nameBn,
+      nameBn: nameBn || undefined,
+      classLevel: admClass,
+      roll,
+      rollNumber: roll,
+      gender: admGender,
+      dateOfBirth: admDob || undefined,
+      guardianName: admGuardian.trim() || undefined,
+      guardianPhone: admPhone.trim() || undefined,
+      admissionDate: new Date().toISOString().split('T')[0],
+      status: 'Active',
+      isFormer: false,
+      studentId: autoStudentId,
+      feeDiscountType: arrangement.discountType,
+      feeBaseAmount: arrangement.baseAmount,
+      feeWaiverAmount: arrangement.waiverAmount,
+      feeFundAmount: arrangement.fundAmount,
+      feeFundSource: undefined,
+      feePayableAmount: arrangement.payableAmount,
+    } as any);
+    if (res.error || !res.student) {
+      setAdmSaving(false);
+      setAdmError(res.error || (isEn ? 'Invalid student data — not saved.' : 'শিক্ষার্থীর তথ্য সঠিক নয় — সংরক্ষণ হয়নি।'));
+      return;
+    }
+    const confirmResult = await confirmStudentsCloudSync(res.students);
+    setAdmSaving(false);
+    if (confirmResult.success) {
+      setAdmissionCloudFailure(null);
+      setPendingAdmissionSave(null);
+      setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob('');
+      setAdmGuardian(''); setAdmPhone(''); setAdmFee('');
+      setSaveSuccessNotice(isEn ? `Admission done. ID ${res.student.studentId}` : `ভর্তি সম্পন্ন হয়েছে। আইডি ${toBn(res.student.studentId || '')}`);
+      setTimeout(() => setSaveSuccessNotice(null), 4000);
+      handleOpenModule('students');
+    } else {
+      // Saved on device + queued — amber, never a false success.
+      setAdmissionCloudFailure(confirmResult.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
+      setPendingAdmissionSave(res.students);
+    }
+  };
+  const retryMobileAdmissionSync = async () => {
+    if (!pendingAdmissionSave) return;
+    const result = await confirmStudentsCloudSync(pendingAdmissionSave);
+    if (result.success) {
+      setAdmissionCloudFailure(null);
+      setPendingAdmissionSave(null);
+      setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob('');
+      setAdmGuardian(''); setAdmPhone(''); setAdmFee('');
+      setSaveSuccessNotice(isEn ? 'Admission synced to cloud.' : 'ভর্তি cloud-এ পৌঁছেছে।');
+      setTimeout(() => setSaveSuccessNotice(null), 4000);
+      handleOpenModule('students');
+    } else {
+      setAdmissionCloudFailure(result.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
+    }
+  };
+
+  const [tchNameBn, setTchNameBn] = useState('');
+  const [tchNameEn, setTchNameEn] = useState('');
+  const [tchDesignation, setTchDesignation] = useState(DESIGNATION_OPTIONS[0].value);
+  const [tchPhone, setTchPhone] = useState('');
+  const [tchEmail, setTchEmail] = useState('');
+  const [tchPassword, setTchPassword] = useState('');
+  const [tchClasses, setTchClasses] = useState<string[]>([]);
+  const [tchSaving, setTchSaving] = useState(false);
+  const [tchError, setTchError] = useState<string | null>(null);
+  const [teacherCloudFailure, setTeacherCloudFailure] = useState<string | null>(null);
+
+  const handleMobileTeacherSubmit = async () => {
+    if (tchSaving) return;
+    const nameBn = tchNameBn.trim();
+    const nameEn = tchNameEn.trim();
+    if (!nameBn && !nameEn) { setTchError(isEn ? 'Name is required.' : 'নাম দিন।'); return; }
+    // D-L2 (Sagor): real email is mandatory for login.
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tchEmail.trim())) {
+      setTchError(isEn ? 'A real email is required for login.' : 'লগইনের জন্য আসল ইমেইল আবশ্যক।');
+      return;
+    }
+    if (tchPassword && tchPassword.length < 6) {
+      setTchError(isEn ? 'Password must be at least 6 characters (or leave blank).' : 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে (অথবা খালি রাখুন)।');
+      return;
+    }
+    setTchSaving(true);
+    setTchError(null);
+    setTeacherCloudFailure(null);
+    const role = DESIGNATION_OPTIONS.find(o => o.value === tchDesignation)?.role as any;
+    const res = await addTeacher({
+      name: nameEn || nameBn,
+      nameBn: nameBn || nameEn,
+      employeeCode: nextEmployeeCode(teachers, trashBin as any),
+      designation: tchDesignation,
+      phone: tchPhone.trim(),
+      email: tchEmail.trim().toLowerCase(),
+      password: tchPassword || undefined,
+      status: 'ACTIVE',
+      assignedClasses: tchClasses,
+      assignedSubjects: [],
+    } as any, role);
+    if (!res.success) {
+      setTchSaving(false);
+      setTchError(res.message || (isEn ? 'Could not add — check the information.' : 'যুক্ত করা যায়নি — তথ্য যাচাই করুন।'));
+      return;
+    }
+    const confirmResult = await confirmStaffCloudSync(res.nextTeachers, res.nextUsers);
+    const provisioning = res.provisioningPromise ? await res.provisioningPromise : 'skipped';
+    setTchSaving(false);
+    if (!confirmResult.success) {
+      setTeacherCloudFailure(confirmResult.message || STAFF_CLOUD_FAILURE_MESSAGE);
+      return;
+    }
+    setTchNameBn(''); setTchNameEn(''); setTchPhone(''); setTchEmail(''); setTchPassword(''); setTchClasses([]);
+    setSaveSuccessNotice(provisioning === 'synced'
+      ? (isEn ? 'Teacher added. Login account activated.' : 'শিক্ষক যুক্ত হয়েছে। লগইন অ্যাকাউন্ট সক্রিয় হয়েছে।')
+      : provisioning === 'failed'
+        ? (isEn ? 'Teacher added. Login will retry on first login.' : 'শিক্ষক যুক্ত হয়েছে। লগইন অ্যাকাউন্ট প্রথম লগইনে আবার চেষ্টা হবে।')
+        : (isEn ? 'Teacher added.' : 'শিক্ষক যুক্ত হয়েছে।'));
+    setTimeout(() => setSaveSuccessNotice(null), 4000);
+    handleOpenModule('staff');
+  };
+
+  const [showSubjectForm, setShowSubjectForm] = useState(false);
+  const [subNameBn, setSubNameBn] = useState('');
+  const [subNameEn, setSubNameEn] = useState('');
+  const [subMarks, setSubMarks] = useState('100');
+  const [subHasCQ, setSubHasCQ] = useState(false);
+  const [subHasMCQ, setSubHasMCQ] = useState(false);
+  const [subHasPractical, setSubHasPractical] = useState(false);
+  const [subSaving, setSubSaving] = useState(false);
+  const [subjectCloudFailure, setSubjectCloudFailure] = useState<string | null>(null);
+
+  const handleMobileSubjectSubmit = async (classLevel: string) => {
+    if (subSaving) return;
+    const nameBn = subNameBn.trim();
+    const nameEn = subNameEn.trim();
+    const fullMarks = Number(toAsciiDigits(subMarks)) || 0;
+    if ((!nameBn && !nameEn) || !classLevel || fullMarks <= 0) {
+      setSubjectCloudFailure(isEn ? 'Subject name, class and full marks are required.' : 'বিষয়ের নাম, শ্রেণি ও পূর্ণ নম্বর আবশ্যক।');
+      return;
+    }
+    setSubSaving(true);
+    setSubjectCloudFailure(null);
+    const res = addSubject({
+      name: nameEn || nameBn,
+      nameBn: nameBn || undefined,
+      classLevel,
+      fullMarks,
+      passMarks: Math.round(fullMarks * 0.33),
+      isOptional: false,
+      order: subjects.filter(s => s.classLevel === classLevel).length + 1,
+      hasCQ: subHasCQ,
+      hasMCQ: subHasMCQ,
+      hasPractical: subHasPractical,
+      status: 'ACTIVE',
+    } as any);
+    if (res.error || !res.subject) {
+      setSubSaving(false);
+      setSubjectCloudFailure(res.error || (isEn ? 'Could not add subject.' : 'বিষয় যোগ করা যায়নি।'));
+      return;
+    }
+    const confirmResult = await confirmSubjectsCloudSync(res.subjects);
+    setSubSaving(false);
+    if (confirmResult.success) {
+      setSubNameBn(''); setSubNameEn(''); setSubMarks('100');
+      setSubHasCQ(false); setSubHasMCQ(false); setSubHasPractical(false);
+      setShowSubjectForm(false);
+      setSaveSuccessNotice(isEn ? 'Subject added.' : 'বিষয় যোগ হয়েছে।');
+      setTimeout(() => setSaveSuccessNotice(null), 3500);
+    } else {
+      setSubjectCloudFailure(confirmResult.message || (isEn ? 'Subject saved on this device only — not yet in the cloud.' : 'বিষয় এই ডিভাইসে সংরক্ষিত — cloud-এ যায়নি।'));
+    }
+  };
+
+  const [showClassForm, setShowClassForm] = useState(false);
+  const [clsName, setClsName] = useState('');
+  const [clsNameBn, setClsNameBn] = useState('');
+  const [clsSaving, setClsSaving] = useState(false);
+  const [classCloudFailure, setClassCloudFailure] = useState<string | null>(null);
+
+  const handleMobileClassSubmit = async () => {
+    if (clsSaving) return;
+    if (!clsName.trim()) {
+      setClassCloudFailure(isEn ? 'Class name is required (e.g. Class 6).' : 'শ্রেণির নাম দিন (যেমন Class 6)।');
+      return;
+    }
+    setClsSaving(true);
+    setClassCloudFailure(null);
+    const res = addClass(clsName.trim(), clsNameBn.trim() || undefined);
+    if (res.error || !res.schoolClass) {
+      setClsSaving(false);
+      setClassCloudFailure(res.error || (isEn ? 'Could not add class.' : 'শ্রেণি যোগ করা যায়নি।'));
+      return;
+    }
+    const confirmResult = await confirmClassesCloudSync(res.classes);
+    setClsSaving(false);
+    if (confirmResult.success) {
+      setClsName(''); setClsNameBn(''); setShowClassForm(false);
+      setSaveSuccessNotice(isEn ? 'Class added.' : 'শ্রেণি যোগ হয়েছে।');
+      setTimeout(() => setSaveSuccessNotice(null), 3500);
+    } else {
+      setClassCloudFailure(confirmResult.message || (isEn ? 'Class saved on this device only — not yet in the cloud.' : 'শ্রেণি এই ডিভাইসে সংরক্ষিত — cloud-এ যায়নি।'));
+    }
+  };
+
+  const [mobileSearch, setMobileSearch] = useState('');
+  const [mobileListClass, setMobileListClass] = useState('');
+  const [mobileResultsExam, setMobileResultsExam] = useState('');
+  const [mobileResultsClass, setMobileResultsClass] = useState('');
 
   const handleBottomNavClick = (nav: typeof bottomNavItems[0]) => {
     setActiveBottomNav(nav.id);
@@ -3305,6 +3582,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     mobile_exams: 'পরীক্ষা ব্যবস্থাপনা', mobile_subjects: 'বিষয়সমূহ', mobile_routine: 'ক্লাস রুটিন',
     mobile_reports: 'রিপোর্ট', mobile_settings: 'প্রতিষ্ঠান সেটিংস', mobile_portals: 'পোর্টাল ও সেবা',
     mobile_admissions: 'ভর্তি আবেদন',
+    mobile_admission_form: 'নতুন ভর্তি', mobile_teacher_form: 'নতুন শিক্ষক',
+    mobile_absent: 'অনুপস্থিত তালিকা', mobile_guardians: 'অভিভাবকের তথ্য',
+    mobile_former: 'সাবেক শিক্ষার্থী', mobile_class_students: 'শ্রেণি ও শাখা',
+    mobile_profile_search: 'ছাত্র প্রোফাইল খুঁজুন', mobile_classes: 'শ্রেণি ও শাখা সমন্বয়',
+    mobile_finance_reports: 'আর্থিক রিপোর্ট', mobile_results: 'ফলাফল ও মার্কশিট',
+    mobile_calendar: 'একাডেমিক ক্যালেন্ডার',
     teacher_report_result: 'ফলাফল রিপোর্ট', teacher_routine: 'রুটিন',
   };
   const activeModuleLabel = activeSubModule
@@ -3350,6 +3633,23 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
         {successToast}
         {attendanceCloudFailureToast}
+        <ConfirmDialog
+          isOpen={!!pendingReject}
+          onClose={() => setPendingReject(null)}
+          onConfirm={() => {
+            if (!pendingReject) return;
+            const r = pendingReject;
+            setPendingReject(null);
+            if (r.kind === 'leave') handleLeaveDecisionMobile(r.id, 'REJECTED');
+            else if (r.kind === 'member') void handleMemberDecisionMobile(r.member, 'REJECTED');
+            else { updateAdmissionApplicationStatus(r.id, 'rejected'); setAdmissionsVersion(v => v + 1); }
+          }}
+          title={isEn ? 'Confirm rejection' : 'বাতিল নিশ্চিতকরণ'}
+          message={isEn ? 'Are you sure you want to reject this?' : 'আপনি কি নিশ্চিত যে এটি বাতিল করতে চান?'}
+          highlightText={pendingReject?.label}
+          variant="danger"
+          confirmLabel={isEn ? 'Reject' : 'বাতিল করুন'}
+        />
 
         <main key={activeSubModule} className="flex-1 p-4 space-y-4">
           <ServerDataGate dataNameBn="মডিউল তথ্য" dataNameEn="Module data">
@@ -5155,31 +5455,61 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-1.5 flex-wrap" onClick={e => e.stopPropagation()}>
-                          {phone && (
-                            <a href={`tel:${phone}`} className="px-3 py-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[11px] font-bold flex items-center gap-1">
-                              <Phone size={11} /> {isEn ? 'Call' : 'কল'}
+                        {/* Card front (Sagor, 15 Dec): তথ্য + যোগাযোগ only.
+                            ডিলিট/নিষ্ক্রিয় live in the 3-dot menu, away
+                            from daily taps. */}
+                        <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedMobileStudent(st)}
+                            className="flex-1 min-h-[44px] rounded-2xl brand-flat text-white text-[12px] font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all"
+                          >
+                            <Info size={14} /> {isEn ? 'Details' : 'তথ্য'}
+                          </button>
+                          {phone ? (
+                            <a href={`tel:${phone}`} className="flex-1 min-h-[44px] rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] font-black flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all">
+                              <Phone size={14} /> {isEn ? 'Contact' : 'যোগাযোগ'}
                             </a>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!phone}
+                              title={isEn ? 'No phone number' : 'ফোন নম্বর নেই'}
+                              className="flex-1 min-h-[44px] rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] font-black flex items-center justify-center gap-1.5 opacity-45 cursor-not-allowed"
+                            >
+                              <Phone size={14} /> {isEn ? 'Contact' : 'যোগাযোগ'}
+                            </button>
                           )}
                           {canManageStudents && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleStudentStatus(st, active)}
-                                className="px-3 py-2 rounded-xl bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 text-[11px] font-bold cursor-pointer"
-                              >
-                                {active ? (isEn ? 'Deactivate' : 'নিষ্ক্রিয় করুন') : (isEn ? 'Activate' : 'সক্রিয় করুন')}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setStudentToDelete(st)}
-                                className="px-3 py-2 rounded-xl bg-[#fee2e2] dark:bg-rose-500/10 text-[#dc2626] dark:text-rose-300 text-[11px] font-bold cursor-pointer"
-                              >
-                                {isEn ? 'Delete' : 'ডিলিট'}
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              aria-label={isEn ? 'More actions' : 'আরও অপশন'}
+                              aria-expanded={studentMenuId === st.id}
+                              onClick={() => setStudentMenuId(cur => cur === st.id ? null : st.id)}
+                              className="w-11 h-11 rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                            >
+                              <MoreVertical size={17} />
+                            </button>
                           )}
                         </div>
+                        {canManageStudents && studentMenuId === st.id && (
+                          <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 p-2 space-y-1" onClick={e => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => { setStudentMenuId(null); handleToggleStudentStatus(st, active); }}
+                              className="w-full min-h-[44px] px-3 rounded-xl text-left text-[12px] font-bold cursor-pointer active:bg-white dark:active:bg-white/10"
+                            >
+                              {active ? (isEn ? 'Deactivate' : 'নিষ্ক্রিয় করুন') : (isEn ? 'Activate' : 'সক্রিয় করুন')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setStudentMenuId(null); setStudentToDelete(st); }}
+                              className="w-full min-h-[44px] px-3 rounded-xl text-left text-[12px] font-bold text-[#dc2626] dark:text-rose-300 cursor-pointer active:bg-[#fee2e2] dark:active:bg-rose-500/10"
+                            >
+                              {isEn ? 'Delete' : 'ডিলিট'}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })
@@ -5294,7 +5624,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       type="button"
                       disabled={decidingLeaveMobileId === l.id}
-                      onClick={() => handleLeaveDecisionMobile(l.id, 'REJECTED')}
+                      onClick={() => setPendingReject({ kind: 'leave', id: l.id, label: l.teacherName })}
                       className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50"
                     >
                       {isEn ? 'Reject' : 'বাতিল করুন'}
@@ -5568,7 +5898,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             {decidingMemberId === m.uid ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Approve' : 'অনুমোদন করুন')}
                           </button>
                           <button type="button" disabled={decidingMemberId === m.uid}
-                            onClick={() => handleMemberDecisionMobile(m, 'REJECTED')}
+                            onClick={() => setPendingReject({ kind: 'member', id: m.uid, label: m.displayName || m.email, member: m })}
                             className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
                             {isEn ? 'Reject' : 'বাতিল করুন'}
                           </button>
@@ -5583,7 +5913,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       {isEn ? `Teachers & staff (${activeTeachers.length})` : `শিক্ষক ও কর্মী (${toBn(activeTeachers.length)})`}
                     </h3>
                     <button type="button"
-                      onClick={() => { if (setActiveTab) setActiveTab('staff' as any); setShowAllModules(false); setActiveSubModule('staff_directory'); window.scrollTo(0, 0); }}
+                      onClick={() => handleOpenModule('mobile_teacher_form')}
                       className={`px-3.5 min-h-[44px] rounded-full text-[11px] font-black shrink-0 active:scale-95 transition-all cursor-pointer ${premiumIconChipCls}`}>
                       {isEn ? 'Add teacher' : 'নতুন শিক্ষক যোগ করুন'}
                     </button>
@@ -5716,8 +6046,46 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </div>
                   ))}
                 </section>
-                <button type="button" onClick={() => openDesktopModule('subjects')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
-                  বিষয় যোগ/সম্পাদনা · ডেস্কটপে সম্পাদনা
+                {subjectCloudFailure && (
+                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold">{subjectCloudFailure}</div>
+                )}
+                {!showSubjectForm ? (
+                  <button type="button" onClick={() => setShowSubjectForm(true)} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                    + {active} শ্রেণিতে নতুন বিষয় যোগ করুন
+                  </button>
+                ) : (
+                  <section className={`${premiumCardCls} p-5 space-y-3`}>
+                    <h3 className={premiumSectionLabelCls}>{active} · নতুন বিষয়</h3>
+                    <div>
+                      <label className={mobileLabelCls}>বিষয়ের নাম (বাংলা)</label>
+                      <input value={subNameBn} onChange={e => setSubNameBn(e.target.value)} className={mobileInputCls} placeholder="যেমন: গণিত" />
+                    </div>
+                    <div>
+                      <label className={mobileLabelCls}>বিষয়ের নাম (English)</label>
+                      <input value={subNameEn} onChange={e => setSubNameEn(e.target.value)} className={mobileInputCls} placeholder="e.g. Mathematics" />
+                    </div>
+                    <div>
+                      <label className={mobileLabelCls}>পূর্ণ নম্বর</label>
+                      <input value={subMarks} onChange={e => setSubMarks(e.target.value)} inputMode="numeric" className={mobileInputCls} />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {([['CQ', subHasCQ, setSubHasCQ], ['MCQ', subHasMCQ, setSubHasMCQ], ['ব্যবহারিক', subHasPractical, setSubHasPractical]] as const).map(([label, val, setter]) => (
+                        <button key={label} type="button" onClick={() => setter(!val)}
+                          className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${val ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" disabled={subSaving} onClick={() => void handleMobileSubjectSubmit(active)} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                        {subSaving ? 'সংরক্ষণ হচ্ছে…' : 'বিষয় যোগ করুন'}
+                      </button>
+                      <button type="button" onClick={() => setShowSubjectForm(false)} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">বন্ধ করুন</button>
+                    </div>
+                  </section>
+                )}
+                <button type="button" onClick={() => openDesktopModule('subjects')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                  বিষয় সম্পাদনা · ডেস্কটপে সম্পাদনা
                 </button>
               </div>
             );
@@ -5953,7 +6321,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     {(a.status === 'pending' || a.status === 'interview_called') && (
                       <div className="grid grid-cols-2 gap-2 pt-1">
                         <button type="button" onClick={() => decide(a.id, 'approved')} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">অনুমোদন</button>
-                        <button type="button" onClick={() => decide(a.id, 'rejected')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">বাতিল</button>
+                        <button type="button" onClick={() => setPendingReject({ kind: 'admission', id: a.id, label: a.applicantNameBn || a.applicantName })} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">বাতিল</button>
                       </div>
                     )}
                     {a.status === 'approved' && (
@@ -5963,6 +6331,471 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     )}
                   </section>
                 ))}
+              </div>
+            );
+          })()}
+
+          {/* ============ 15 DEC: NAMED-OPTION PAGES ============ */}
+          {activeSubModule === 'mobile_admission_form' && (
+            <div className="space-y-4">
+              {!canManageStudents ? (
+                <section className={`${premiumCardCls} p-6 text-center text-sm font-bold text-[#7a847e] dark:text-slate-400`}>
+                  {isEn ? 'You do not have permission to admit students.' : 'শিক্ষার্থী ভর্তির অনুমতি আপনার নেই।'}
+                </section>
+              ) : (
+                <section className={`${premiumCardCls} p-5 space-y-3`}>
+                  <h3 className={premiumSectionLabelCls}>{isEn ? 'New admission' : 'নতুন ভর্তি'}</h3>
+                  {admError && (
+                    <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold">{admError}</div>
+                  )}
+                  {admissionCloudFailure && (
+                    <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold flex flex-col gap-2">
+                      <span>{admissionCloudFailure}</span>
+                      <button type="button" onClick={() => void retryMobileAdmissionSync()} className="self-start px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold">{RETRY_LABEL}</button>
+                    </div>
+                  )}
+                  <div>
+                    <label className={mobileLabelCls}>শিক্ষার্থীর নাম (বাংলা) *</label>
+                    <input value={admNameBn} onChange={e => setAdmNameBn(e.target.value)} className={mobileInputCls} placeholder="যেমন: মোঃ রাফি" />
+                  </div>
+                  <div>
+                    <label className={mobileLabelCls}>শিক্ষার্থীর নাম (English)</label>
+                    <input value={admNameEn} onChange={e => setAdmNameEn(e.target.value)} className={mobileInputCls} placeholder="e.g. Md. Rafi" />
+                  </div>
+                  <div>
+                    <label className={mobileLabelCls}>শ্রেণি *</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {classes.filter(c => c.status !== 'INACTIVE').map(c => (
+                        <button key={c.id || c.name} type="button" onClick={() => setAdmClass(c.name)}
+                          className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${admClass === c.name ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                          {c.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={mobileLabelCls}>রোল (খালি = পরের ফাঁকা)</label>
+                      <input value={admRoll} onChange={e => setAdmRoll(e.target.value)} inputMode="numeric" className={mobileInputCls} placeholder={admClass ? toBn(nextFreeRoll(students, admClass)) : '—'} />
+                    </div>
+                    <div>
+                      <label className={mobileLabelCls}>জন্ম তারিখ</label>
+                      <input type="date" value={admDob} onChange={e => setAdmDob(e.target.value)} className={mobileInputCls} />
+                    </div>
+                  </div>
+                  <div>
+                    <label className={mobileLabelCls}>লিঙ্গ</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {([['male', 'ছেলে'], ['female', 'মেয়ে'], ['other', 'অন্যান্য']] as const).map(([v, label]) => (
+                        <button key={v} type="button" onClick={() => setAdmGender(v)}
+                          className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${admGender === v ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className={mobileLabelCls}>অভিভাবকের নাম</label>
+                    <input value={admGuardian} onChange={e => setAdmGuardian(e.target.value)} className={mobileInputCls} />
+                  </div>
+                  <div>
+                    <label className={mobileLabelCls}>অভিভাবকের মোবাইল</label>
+                    <input value={admPhone} onChange={e => setAdmPhone(e.target.value)} inputMode="tel" className={mobileInputCls} placeholder="01XXXXXXXXX" />
+                  </div>
+                  <div>
+                    <label className={mobileLabelCls}>মাসিক ফি (খালি = শ্রেণির ফি)</label>
+                    <input value={admFee} onChange={e => setAdmFee(e.target.value)} inputMode="numeric" className={mobileInputCls}
+                      placeholder={admClass ? `৳${toBn(classFeeBase(feeStructures.find(f => f.classLevel === admClass), feeTypes).toLocaleString())}` : '—'} />
+                  </div>
+                  <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">
+                    আইডি স্বয়ংক্রিয় হবে ({toBn(new Date().getFullYear())} + রোল)। ছাড়/ফান্ডসহ বিস্তারিত তথ্য পরে ডেস্কটপে সম্পাদনা করা যাবে।
+                  </p>
+                  <button type="button" disabled={admSaving || !!pendingAdmissionSave} onClick={() => void handleMobileAdmissionSubmit()}
+                    className="w-full min-h-[52px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                    {admSaving ? 'ভর্তি হচ্ছে…' : 'ভর্তি সম্পন্ন করুন'}
+                  </button>
+                </section>
+              )}
+            </div>
+          )}
+
+          {activeSubModule === 'mobile_teacher_form' && (
+            <div className="space-y-4">
+              <section className={`${premiumCardCls} p-5 space-y-3`}>
+                <h3 className={premiumSectionLabelCls}>নতুন শিক্ষক / কর্মী</h3>
+                {tchError && (
+                  <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold">{tchError}</div>
+                )}
+                {teacherCloudFailure && (
+                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold">{teacherCloudFailure}</div>
+                )}
+                <div>
+                  <label className={mobileLabelCls}>নাম (বাংলা) *</label>
+                  <input value={tchNameBn} onChange={e => setTchNameBn(e.target.value)} className={mobileInputCls} />
+                </div>
+                <div>
+                  <label className={mobileLabelCls}>নাম (English)</label>
+                  <input value={tchNameEn} onChange={e => setTchNameEn(e.target.value)} className={mobileInputCls} />
+                </div>
+                <div>
+                  <label className={mobileLabelCls}>পদবি</label>
+                  <select value={tchDesignation} onChange={e => setTchDesignation(e.target.value)} className={mobileInputCls}>
+                    {DESIGNATION_OPTIONS.map(o => (
+                      <option key={o.value} value={o.value}>{o.labelBn}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={mobileLabelCls}>মোবাইল</label>
+                  <input value={tchPhone} onChange={e => setTchPhone(e.target.value)} inputMode="tel" className={mobileInputCls} placeholder="01XXXXXXXXX" />
+                </div>
+                <div>
+                  <label className={mobileLabelCls}>আসল ইমেইল (লগইনের জন্য) *</label>
+                  <input value={tchEmail} onChange={e => setTchEmail(e.target.value)} inputMode="email" className={mobileInputCls} placeholder="name@gmail.com" />
+                </div>
+                <div>
+                  <label className={mobileLabelCls}>পাসওয়ার্ড (খালি রাখা যাবে)</label>
+                  <input type="password" value={tchPassword} onChange={e => setTchPassword(e.target.value)} className={mobileInputCls} autoComplete="new-password" />
+                </div>
+                <div>
+                  <label className={mobileLabelCls}>দায়িত্বপ্রাপ্ত শ্রেণি</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {classes.filter(c => c.status !== 'INACTIVE').map(c => {
+                      const on = tchClasses.includes(c.name);
+                      return (
+                        <button key={c.id || c.name} type="button"
+                          onClick={() => setTchClasses(cur => on ? cur.filter(x => x !== c.name) : [...cur, c.name])}
+                          className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${on ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                          {c.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">
+                  কর্মী কোড স্বয়ংক্রিয় হবে ({nextEmployeeCode(teachers, trashBin as any)})। বিষয় বণ্টন পরে ডেস্কটপে করা যাবে।
+                </p>
+                <button type="button" disabled={tchSaving} onClick={() => void handleMobileTeacherSubmit()}
+                  className="w-full min-h-[52px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                  {tchSaving ? 'যোগ হচ্ছে…' : 'শিক্ষক যোগ করুন'}
+                </button>
+              </section>
+            </div>
+          )}
+
+          {activeSubModule === 'mobile_absent' && (() => {
+            const now = new Date();
+            const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            const absentRecs = (dailyStudentAttendance || []).filter(r => r.date === todayStr && r.status === 'ABSENT');
+            const rows = absentRecs
+              .map(r => students.find(s => s.id === r.studentId || s.studentId === r.studentId))
+              .filter(Boolean) as Student[];
+            const takenToday = (dailyStudentAttendance || []).some(r => r.date === todayStr);
+            return (
+              <div className="space-y-3">
+                <section className={`${premiumCardCls} p-5 text-center space-y-1`}>
+                  <p className={premiumSectionLabelCls}>আজ অনুপস্থিত</p>
+                  <p className={`text-[28px] font-black ${premiumNumberCls}`}>{takenToday ? `${toBn(rows.length)} জন` : '—'}</p>
+                  {!takenToday && <p className="text-xs font-bold text-[#7a847e] dark:text-slate-400">আজ হাজিরা নেওয়া হয়নি</p>}
+                </section>
+                {rows.map(st => (
+                  <article key={st.id} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
+                    <span className="w-11 h-11 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">{(st.nameBn || st.name || 'শ').charAt(0)}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-black truncate">{st.nameBn || st.name}</p>
+                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">{st.classLevel} · রোল {toBn(st.roll || st.rollNumber || '—')}{st.guardianName ? ` · ${st.guardianName}` : ''}</p>
+                    </div>
+                    {st.guardianPhone ? (
+                      <a href={`tel:${st.guardianPhone}`} aria-label="কল করুন" className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}><Phone size={15} /></a>
+                    ) : (
+                      <span className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400 shrink-0">ফোন নেই</span>
+                    )}
+                  </article>
+                ))}
+                {takenToday && rows.length === 0 && (
+                  <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">আজ কেউ অনুপস্থিত নেই।</p>
+                )}
+              </div>
+            );
+          })()}
+
+          {activeSubModule === 'mobile_guardians' && (() => {
+            const q = mobileSearch.trim().toLowerCase();
+            const byKey = new Map<string, { name: string; phone: string; children: Student[] }>();
+            students.filter(s => isStudentActive(s)).forEach(s => {
+              const phone = String(s.guardianPhone || '').trim();
+              const name = s.guardianName || '';
+              if (!phone && !name) return;
+              const key = phone || name;
+              const cur = byKey.get(key) || { name, phone, children: [] };
+              cur.children.push(s);
+              byKey.set(key, cur);
+            });
+            const rows = [...byKey.values()]
+              .filter(g => !q || g.name.toLowerCase().includes(q) || g.phone.includes(q)
+                || g.children.some(c => (c.nameBn || c.name || '').toLowerCase().includes(q)))
+              .sort((a, b) => a.name.localeCompare(b.name, 'bn'));
+            return (
+              <div className="space-y-3">
+                <div className="relative">
+                  <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8a93a8]" />
+                  <input value={mobileSearch} onChange={e => setMobileSearch(e.target.value)}
+                    placeholder="অভিভাবক, শিক্ষার্থী বা মোবাইল দিয়ে খুঁজুন..."
+                    className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]" />
+                </div>
+                <p className={premiumSectionLabelCls}>অভিভাবক {toBn(rows.length)} জন</p>
+                {rows.slice(0, 100).map(g => (
+                  <article key={g.phone || g.name} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
+                    <span className="w-11 h-11 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">{(g.name || 'অ').charAt(0)}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-black truncate">{g.name || 'নাম নেই'}</p>
+                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">
+                        {g.phone ? toBn(g.phone) : 'ফোন নম্বর নেই'} · {g.children.map(c => `${c.nameBn || c.name} (${c.classLevel})`).join(', ')}
+                      </p>
+                    </div>
+                    {g.phone && (
+                      <a href={`tel:${g.phone}`} aria-label="কল করুন" className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}><Phone size={15} /></a>
+                    )}
+                  </article>
+                ))}
+                {rows.length === 0 && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">কোনো অভিভাবক পাওয়া যায়নি।</p>}
+              </div>
+            );
+          })()}
+
+          {activeSubModule === 'mobile_former' && (() => {
+            const rows = students.filter(s => s.isFormer || s.status === 'Former');
+            return (
+              <div className="space-y-3">
+                <p className={premiumSectionLabelCls}>সাবেক শিক্ষার্থী {toBn(rows.length)} জন</p>
+                {rows.slice(0, 100).map(st => (
+                  <article key={st.id} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
+                    <span className="w-11 h-11 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 font-bold flex items-center justify-center text-sm shrink-0">{(st.nameBn || st.name || 'শ').charAt(0)}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-black truncate">{st.nameBn || st.name}</p>
+                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">
+                        {st.classLevel} · রোল {toBn(st.roll || st.rollNumber || '—')}{st.studentId ? ` · ID ${toBn(st.studentId)}` : ''}{st.leavingDate ? ` · ছেড়েছেন ${toBn(st.leavingDate)}` : ''}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+                {rows.length === 0 && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">কোনো সাবেক শিক্ষার্থী নেই।</p>}
+                <button type="button" onClick={() => openDesktopModule('former_students')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                  ফিরিয়ে আনা/সম্পাদনা · ডেস্কটপে সম্পাদনা
+                </button>
+              </div>
+            );
+          })()}
+
+          {activeSubModule === 'mobile_class_students' && (() => {
+            const classNames = classes.filter(c => c.status !== 'INACTIVE').map(c => c.name);
+            const active = mobileListClass && classNames.includes(mobileListClass) ? mobileListClass : (classNames[0] || '');
+            const rows = students.filter(s => isStudentActive(s) && s.classLevel === active)
+              .sort((a, b) => (Number(toAsciiDigits(a.roll || a.rollNumber || '')) || 999) - (Number(toAsciiDigits(b.roll || b.rollNumber || '')) || 999));
+            return (
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {classNames.map(name => (
+                    <button key={name} type="button" onClick={() => setMobileListClass(name)}
+                      className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${active === name ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                      {name} · {toBn(students.filter(s => isStudentActive(s) && s.classLevel === name).length)}
+                    </button>
+                  ))}
+                </div>
+                <p className={premiumSectionLabelCls}>{active} · {toBn(rows.length)} জন</p>
+                {rows.map(st => (
+                  <button key={st.id} type="button" onClick={() => { setSelectedMobileStudent(st); handleOpenModule('students'); }}
+                    className={`${premiumCardCls} w-full p-4 flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-all`}>
+                    <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-[13px] shrink-0">{toBn(st.roll || st.rollNumber || '—')}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-black truncate">{st.nameBn || st.name}</p>
+                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">{st.studentId ? `ID ${toBn(st.studentId)}` : ''}{st.guardianPhone ? ` · ${toBn(st.guardianPhone)}` : ' · ফোন নম্বর নেই'}</p>
+                    </div>
+                    <ChevronRight size={16} className="shrink-0 text-[#7a847e]" />
+                  </button>
+                ))}
+                {rows.length === 0 && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">এই শ্রেণিতে শিক্ষার্থী নেই।</p>}
+              </div>
+            );
+          })()}
+
+          {activeSubModule === 'mobile_profile_search' && (() => {
+            const q = mobileSearch.trim().toLowerCase();
+            const rows = q ? students.filter(s =>
+              (s.nameBn || '').includes(mobileSearch.trim())
+              || (s.name || '').toLowerCase().includes(q)
+              || String(s.studentId || '').toLowerCase().includes(q)
+              || String(s.roll || s.rollNumber || '') === q
+            ).slice(0, 30) : [];
+            return (
+              <div className="space-y-3">
+                <div className="relative">
+                  <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8a93a8]" />
+                  <input value={mobileSearch} onChange={e => setMobileSearch(e.target.value)}
+                    placeholder="নাম, আইডি বা রোল দিয়ে খুঁজুন..."
+                    className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]" />
+                </div>
+                {!q && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">শিক্ষার্থীর নাম বা আইডি লিখুন।</p>}
+                {rows.map(st => (
+                  <button key={st.id} type="button"
+                    onClick={() => { const id = st.studentId || st.id; if (onOpenStudentProfile && id) { onOpenStudentProfile(String(id)); setActiveSubModule('student_profile'); } }}
+                    className={`${premiumCardCls} w-full p-4 flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-all`}>
+                    <span className="w-11 h-11 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">{(st.nameBn || st.name || 'শ').charAt(0)}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-black truncate">{st.nameBn || st.name}</p>
+                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">{st.classLevel} · রোল {toBn(st.roll || st.rollNumber || '—')}{st.studentId ? ` · ID ${toBn(st.studentId)}` : ''}</p>
+                    </div>
+                    <ChevronRight size={16} className="shrink-0 text-[#7a847e]" />
+                  </button>
+                ))}
+                {q && rows.length === 0 && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">কোনো শিক্ষার্থী পাওয়া যায়নি।</p>}
+              </div>
+            );
+          })()}
+
+          {activeSubModule === 'mobile_classes' && (
+            <div className="space-y-3">
+              {classCloudFailure && (
+                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold">{classCloudFailure}</div>
+              )}
+              <p className={premiumSectionLabelCls}>শ্রেণি {toBn(classes.filter(c => c.status !== 'INACTIVE').length)}টি</p>
+              {classes.filter(c => c.status !== 'INACTIVE')
+                .sort((a, b) => (a.order || 0) - (b.order || 0))
+                .map(c => (
+                  <article key={c.id || c.name} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
+                    <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${premiumIconChipCls}`}><LayoutGrid size={17} /></span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-black truncate">{c.name}{c.nameBn ? ` · ${c.nameBn}` : ''}</p>
+                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400">
+                        {toBn(students.filter(s => isStudentActive(s) && s.classLevel === c.name).length)} জন শিক্ষার্থী · {toBn(subjects.filter(su => su.status !== 'INACTIVE' && su.classLevel === c.name).length)}টি বিষয়
+                      </p>
+                    </div>
+                  </article>
+                ))}
+              {!showClassForm ? (
+                <button type="button" onClick={() => setShowClassForm(true)} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                  + নতুন শ্রেণি যোগ করুন
+                </button>
+              ) : (
+                <section className={`${premiumCardCls} p-5 space-y-3`}>
+                  <h3 className={premiumSectionLabelCls}>নতুন শ্রেণি</h3>
+                  <div>
+                    <label className={mobileLabelCls}>শ্রেণির নাম (English) *</label>
+                    <input value={clsName} onChange={e => setClsName(e.target.value)} className={mobileInputCls} placeholder="e.g. Class 6" />
+                  </div>
+                  <div>
+                    <label className={mobileLabelCls}>শ্রেণির নাম (বাংলা)</label>
+                    <input value={clsNameBn} onChange={e => setClsNameBn(e.target.value)} className={mobileInputCls} placeholder="যেমন: ষষ্ঠ শ্রেণি" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" disabled={clsSaving} onClick={() => void handleMobileClassSubmit()} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                      {clsSaving ? 'সংরক্ষণ হচ্ছে…' : 'শ্রেণি যোগ করুন'}
+                    </button>
+                    <button type="button" onClick={() => setShowClassForm(false)} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">বন্ধ করুন</button>
+                  </div>
+                </section>
+              )}
+              <button type="button" onClick={() => openDesktopModule('class_section_setup')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                শাখা সমন্বয় · ডেস্কটপে সম্পাদনা
+              </button>
+            </div>
+          )}
+
+          {activeSubModule === 'mobile_finance_reports' && (
+            <div className="space-y-4">
+              <section className={`${premiumCardCls} p-5 space-y-3`}>
+                <h3 className={premiumSectionLabelCls}>এই মাসের হিসাব</h3>
+                <div className="grid grid-cols-3 gap-3 text-center">
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">আয়</p>
+                    <p className="text-[17px] font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(principalMonthSummary.income.toLocaleString())}</p></div>
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">ব্যয়</p>
+                    <p className="text-[17px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(principalMonthSummary.expense.toLocaleString())}</p></div>
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">নিট</p>
+                    <p className={`text-[17px] font-black ${premiumNumberCls}`}>৳{toBn(principalMonthSummary.net.toLocaleString())}</p></div>
+                </div>
+                <div className="grid grid-cols-2 gap-3 text-center pt-1">
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">মোট বকেয়া</p>
+                    <p className="text-[17px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(allDuesSummary.totalDue.toLocaleString())}</p></div>
+                  <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">বকেয়াদার</p>
+                    <p className={`text-[17px] font-black ${premiumNumberCls}`}>{toBn(allDuesSummary.profiles.filter(p => p.dueThisMonth > 0).length)} জন</p></div>
+                </div>
+              </section>
+              <AverageTuitionFeeCard students={students} feeStructures={feeStructures} feeTypes={feeTypes} />
+              <button type="button" onClick={() => openDesktopModule('finance_reports')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                বিস্তারিত আর্থিক রিপোর্ট · ডেস্কটপে
+              </button>
+            </div>
+          )}
+
+          {activeSubModule === 'mobile_results' && (() => {
+            const exam = exams.find(e => e.id === mobileResultsExam) || exams[exams.length - 1] || null;
+            const classNames = classes.filter(c => c.status !== 'INACTIVE').map(c => c.name);
+            const active = mobileResultsClass && classNames.includes(mobileResultsClass) ? mobileResultsClass : (classNames[0] || '');
+            const classSubs = subjects.filter(su => su.status !== 'INACTIVE' && su.classLevel === active);
+            const rows = exam ? students.filter(s => isStudentActive(s) && s.classLevel === active)
+              .map(st => ({ st, has: marks.some(m => m.studentId === st.id && m.examId === exam.id), res: calculateTotalGPA(classSubs, marks, st.id, exam.id, st.group, exams) }))
+              .sort((a, b) => b.res.gpa - a.res.gpa || b.res.totalMarks - a.res.totalMarks) : [];
+            return (
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {exams.map(e => (
+                    <button key={e.id} type="button" onClick={() => setMobileResultsExam(e.id)}
+                      className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${exam?.id === e.id ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                      {e.nameBn || e.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {classNames.map(name => (
+                    <button key={name} type="button" onClick={() => setMobileResultsClass(name)}
+                      className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${active === name ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                {!exam && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">কোনো পরীক্ষা নেই।</p>}
+                {exam && rows.map(({ st, has, res }, i) => (
+                  <article key={st.id} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
+                    <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-[13px] shrink-0">{has ? toBn(i + 1) : '—'}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-black truncate">{st.nameBn || st.name}</p>
+                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">রোল {toBn(st.roll || st.rollNumber || '—')}{has ? ` · মোট ${toBn(res.totalMarks)}` : ' · নম্বর নেই'}</p>
+                    </div>
+                    {has && (
+                      <span className={`text-[12px] font-black px-2.5 py-1 rounded-full shrink-0 ${res.isFail ? 'bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300' : 'bg-[#d1fae5] dark:bg-emerald-500/15 text-[#065f46] dark:text-emerald-300'}`}>
+                        GPA {toBn(res.gpa.toFixed(2))}
+                      </span>
+                    )}
+                  </article>
+                ))}
+                <button type="button" onClick={() => openDesktopModule('results')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                  মার্কশিট ছাপানো · ডেস্কটপে
+                </button>
+              </div>
+            );
+          })()}
+
+          {activeSubModule === 'mobile_calendar' && (() => {
+            const rows = [...(calendarEvents || [])]
+              .sort((a: any, b: any) => String(a.date || a.startDate || '').localeCompare(String(b.date || b.startDate || '')));
+            return (
+              <div className="space-y-3">
+                <p className={premiumSectionLabelCls}>একাডেমিক ক্যালেন্ডার · {toBn(rows.length)}টি ঘটনা</p>
+                {rows.slice(0, 100).map((ev: any) => (
+                  <article key={ev.id} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
+                    <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${premiumIconChipCls}`}><CalendarDays size={17} /></span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-black truncate">{ev.titleBn || ev.title || ev.name || 'ঘটনা'}</p>
+                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">
+                        {toBn(ev.date || ev.startDate || '—')}{ev.endDate && ev.endDate !== ev.date ? ` — ${toBn(ev.endDate)}` : ''}{ev.type ? ` · ${ev.type}` : ''}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+                {rows.length === 0 && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">ক্যালেন্ডারে কোনো ঘটনা নেই।</p>}
+                <button type="button" onClick={() => openDesktopModule('academic_calendar')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                  ঘটনা যোগ/সম্পাদনা · ডেস্কটপে সম্পাদনা
+                </button>
               </div>
             );
           })()}
