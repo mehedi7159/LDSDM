@@ -24,6 +24,10 @@ import { SegmentedControl } from './ui/SegmentedControl';
 import { dailyAttendanceService, filterStudentRecordsByDateAndClass, calculateStudentAttendanceForExamFromRecords, getStudentMonthlySummaryFromRecords, isFridayDate, DailyStudentAttendanceRecord, DailyStaffAttendanceRecord, AttendanceStatus } from '../services/dailyAttendanceService';
 import { attCardCls, attAvatarTint, attInitials, RosterCard, RosterQuickActions, RosterSummaryChips } from './attendance/RosterCard';
 import { AverageTuitionFeeCard } from './finance/AverageTuitionFeeCard';
+import { PrincipalDiary } from './mobile/PrincipalDiary';
+import { buildPrincipalDiary } from '../services/principalDiary';
+import { readSeatPlanCache } from '../services/seatPlanStore';
+import { TcPage, TeacherAssignmentPage, StaffAssignmentsPage, PayrollPage, FeeStructurePage, MySettingsPage, BrandingPage, SmsGatewayPage, ResultSmsPage, SyllabusPage } from './mobile/Batch4Pages';
 import { toAsciiDigits, resolveUniqueStudentId, nextFreeRoll } from '../services/studentService';
 import { normalizeFeeArrangement, classFeeBase, toFeeNumber } from '../services/studentFeeArrangement';
 import { nextEmployeeCode } from '../services/staffCode';
@@ -427,6 +431,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     isAdmin,
     isSuperAdmin,
     pendingMembers = [],
+    classTeacherAssignments = [],
     addNotice,
     confirmNoticesCloudSync,
     approveMember,
@@ -1785,6 +1790,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     former_students: 'mobile_former',
     class_wise_students: 'mobile_class_students',
     finance_reports: 'mobile_finance_reports',
+    user_settings: 'mobile_my_settings',
   };
   // Batch 3: principal/admin-only native routes. Guardian sessions
   // keep guardian_portal as their own portal — never remapped.
@@ -1805,8 +1811,18 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     class_section_setup: 'mobile_classes',
     results: 'mobile_results',
     academic_calendar: 'mobile_calendar',
+    principal_diary: 'mobile_diary',
+    student_tc: 'mobile_tc',
+    teacher_assignment: 'mobile_teacher_assignment',
+    staff_assignments: 'mobile_staff_assignments',
+    staff_payroll: 'mobile_payroll',
+    fee_structure: 'mobile_fee_structure',
+    branding_settings: 'mobile_branding',
+    sms_gateway: 'mobile_sms_gateway',
+    result_sms: 'mobile_result_sms',
+    syllabus_planner: 'mobile_syllabus',
   };
-  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_dues', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar'];
+  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_dues', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar', 'mobile_diary', 'mobile_tc', 'mobile_teacher_assignment', 'mobile_staff_assignments', 'mobile_payroll', 'mobile_fee_structure', 'mobile_my_settings', 'mobile_branding', 'mobile_sms_gateway', 'mobile_result_sms', 'mobile_syllabus'];
 
   const handleOpenModule = (rawModuleKey: string) => {
     const routes = userRole === 'principal' ? PRINCIPAL_NATIVE_ROUTES : {};
@@ -3491,6 +3507,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const ALL_MODULE_GROUPS: { title: string; icon: any; items: { tab: string; label: string; icon: any }[] }[] = [
     { title: 'ড্যাশবোর্ড', icon: Home, items: [
       { tab: 'dashboard', label: 'ড্যাশবোর্ড', icon: Home },
+      { tab: 'principal_diary', label: 'অধ্যক্ষ ডায়েরি', icon: ClipboardList },
     ] },
     { title: 'শিক্ষার্থী ব্যবস্থাপনা', icon: Users, items: [
       { tab: 'students', label: 'ছাত্র তালিকা', icon: Users },
@@ -3589,6 +3606,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     mobile_profile_search: 'ছাত্র প্রোফাইল খুঁজুন', mobile_classes: 'শ্রেণি ও শাখা সমন্বয়',
     mobile_finance_reports: 'আর্থিক রিপোর্ট', mobile_results: 'ফলাফল ও মার্কশিট',
     mobile_calendar: 'একাডেমিক ক্যালেন্ডার',
+    mobile_diary: 'অধ্যক্ষ ডায়েরি', mobile_tc: 'ছাড়পত্র (TC)',
+    mobile_teacher_assignment: 'শিক্ষক ও বিষয় বণ্টন', mobile_staff_assignments: 'দায়িত্ব ও বিষয় বণ্টন',
+    mobile_payroll: 'বেতন ও পে-রোল', mobile_fee_structure: 'ফি কাঠামো',
+    mobile_my_settings: 'আমার সেটিংস', mobile_branding: 'ব্র্যান্ডিং',
+    mobile_sms_gateway: 'SMS গেটওয়ে', mobile_result_sms: 'ফলাফল SMS',
+    mobile_syllabus: 'সিলেবাস ও পাঠ পরিকল্পনা',
     teacher_report_result: 'ফলাফল রিপোর্ট', teacher_routine: 'রুটিন',
   };
   const activeModuleLabel = activeSubModule
@@ -6911,6 +6934,50 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             );
           })()}
 
+          {activeSubModule === 'mobile_diary' && (() => {
+            const now = new Date();
+            const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            let admissions: { status?: string }[] | undefined;
+            try { admissions = getAdmissionApplications(); } catch { admissions = undefined; }
+            const seatPlans = exams.map(e => { try { return readSeatPlanCache(e.id); } catch { return null; } }).filter(Boolean) as any[];
+            const diary = buildPrincipalDiary({
+              today, students, teachers, classes,
+              attendanceRecords: dailyStudentAttendance,
+              staffLeaves, admissionApplications: admissions,
+              pendingMembers, exams, subjects, marks, examSubjectAssignments,
+              classTeacherAssignments, seatPlans: seatPlans.length ? seatPlans : undefined, notices,
+              duesSummary: allDuesSummary as any,
+            });
+            const doorMap: Record<string, string> = {
+              attendance: 'attendance', leaves: 'staff_leaves', admissions: 'admission_applications',
+              staff: 'staff', exams: 'exam_settings', marks: 'marks', dues: 'mobile_dues',
+              finance: 'finance', students: 'students', teachers: 'staff',
+              seatplan: 'exam_settings', notices: 'notice_board', routine: 'class_routine',
+            };
+            return (
+              <PrincipalDiary
+                diary={diary}
+                onDoor={(door) => handleOpenModule(doorMap[door] || 'dashboard')}
+                summary={[
+                  { labelBn: 'শিক্ষার্থী', valueBn: toBn(students.filter((x: any) => x.status === 'Active' || x.status === 'active').length) },
+                  { labelBn: 'মোট বকেয়া', valueBn: `৳${toBn(allDuesSummary.totalDue.toLocaleString())}` },
+                  { labelBn: 'করণীয়', valueBn: toBn(diary.todos.length) },
+                ]}
+              />
+            );
+          })()}
+
+          {activeSubModule === 'mobile_tc' && <TcPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_teacher_assignment' && <TeacherAssignmentPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_staff_assignments' && <StaffAssignmentsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_payroll' && <PayrollPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_fee_structure' && <FeeStructurePage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_my_settings' && <MySettingsPage onDesktop={openDesktopModule} onLogout={onLogout} />}
+          {activeSubModule === 'mobile_branding' && <BrandingPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_sms_gateway' && <SmsGatewayPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_result_sms' && <ResultSmsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_syllabus' && <SyllabusPage onDesktop={openDesktopModule} />}
+
           {/* ============ PASSTHROUGH (shared desktop modules) ============ */}
           {!NATIVE_MODULES.includes(activeSubModule) && (
             <div
@@ -7719,10 +7786,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {userRole === 'principal' && mobileVisibleSections.includes('tasks') && (
           <div data-dashboard-section="tasks">
             <section className={`${premiumCardCls} p-4 space-y-1`}>
-              <h3 className="text-sm font-black px-1 pb-1 flex items-center gap-2">
-                <ListChecks size={16} className="text-teal-600 dark:text-teal-400" />
-                {isEn ? "Today's tasks" : 'আজকের করণীয়'}
-              </h3>
+              <div className="flex items-center justify-between px-1 pb-1">
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <ListChecks size={16} className="text-teal-600 dark:text-teal-400" />
+                  {isEn ? "Today's tasks" : 'আজকের করণীয়'}
+                </h3>
+                <button type="button" onClick={() => handleOpenModule('principal_diary')} className="min-h-[36px] px-3 rounded-full brand-soft text-[11px] font-black cursor-pointer active:scale-[0.98] transition-all flex items-center gap-1">
+                  <ClipboardList size={13} /> অধ্যক্ষ ডায়েরি
+                </button>
+              </div>
               {principalDashboard.attendancePendingClasses.length === 0
                 && principalDashboard.pendingAdmissions === 0
                 && principalDashboard.pendingLeaves.length === 0
