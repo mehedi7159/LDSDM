@@ -36,7 +36,9 @@ check('leave approve action', leavePage.includes("handleLeaveDecisionMobile") &&
 check('leave confirm sync', src.includes('confirmLeavesCloudSync(next)'));
 check('leave applicant/dates/reason shown',
   leavePage.includes('teacherName') && leavePage.includes('startDate') && leavePage.includes('reason'));
-check('leave decided history shown', leavePage.includes('APPROVED') && leavePage.includes('REJECTED'));
+// 15 Dec: reject now confirms first (pendingReject), so the literal
+// 'REJECTED' moved to the confirm handler; history shows decided rows.
+check('leave decided history shown', leavePage.includes('APPROVED') && leavePage.includes('বাতিল') && src.includes("handleLeaveDecisionMobile(r.id, 'REJECTED')"));
 check('leave unconfirmed badge', leavePage.includes("isRecordUnconfirmed('staffLeaves'"));
 
 // 3. Attendance native for principal: all classes available, not the
