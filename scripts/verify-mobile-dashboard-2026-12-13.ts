@@ -51,8 +51,9 @@ check(
   `order=${mobileOrder.join(',')}`
 );
 
-// 3. Quick actions: নতুন ভর্তি, ফি আদায়, হাজিরা, নোটিশ for principal.
-for (const [id, mod] of [['admission', 'student_admission'], ['finance_collect', 'cashier_collect'], ['attendance', 'attendance'], ['notices', 'notice_board']] as const) {
+// 3. Quick actions: নতুন ভর্তি, সব মডিউল, হাজিরা, নোটিশ for principal
+//    (ফি আদায় tile replaced by সব মডিউল, Sagor 15 Dec).
+for (const [id, mod] of [['admission', 'student_admission'], ['all_modules', 'all_modules'], ['attendance', 'attendance'], ['notices', 'notice_board']] as const) {
   check(`quick action ${id} -> ${mod}`, mobile.includes(`id: '${id}'`) && mobile.includes(`moduleKey: '${mod}'`));
 }
 

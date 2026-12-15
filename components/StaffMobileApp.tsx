@@ -1601,10 +1601,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       ];
     }
     if (userRole === 'principal') {
-      // Batch 2 quick actions: the four daily doors.
+      // Quick actions: the four daily doors. ফি আদায় tile replaced
+      // by সব মডিউল (Sagor, 15 Dec) — fee collect stays on the
+      // bottom-nav ফি tab and the finance/dues pages.
       return [
         { id: 'admission', title: 'নতুন ভর্তি', icon: UserPlus, moduleKey: 'student_admission', chip: 'brand-soft' },
-        { id: 'finance_collect', title: 'ফি আদায় ও রসিদ', icon: Wallet, moduleKey: 'cashier_collect', chip: 'brand-soft' },
+        { id: 'all_modules', title: 'সব মডিউল', icon: LayoutGrid, moduleKey: 'all_modules', chip: 'brand-soft' },
         { id: 'attendance', title: 'হাজিরা শিট ও রেজিস্টার', icon: CheckSquare, moduleKey: 'attendance', chip: 'brand-soft' },
         { id: 'notices', title: 'নোটিশ', icon: Bell, moduleKey: 'notice_board', chip: 'brand-soft' }
       ];
@@ -7437,7 +7439,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     finance: 'ফি',
     child_profile: 'সন্তানের তথ্য',
     id_cards: 'আইডি কার্ড',
-    admission: 'নতুন ভর্তি'
+    admission: 'নতুন ভর্তি',
+    all_modules: 'সব মডিউল'
   };
 
   // Principal uses the whole-madrasa cards above (roleStats cannot see
@@ -7622,6 +7625,16 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <button
                     key={a.id}
                     onClick={() => {
+                      // সব মডিউল tile opens the directory, like the
+                      // bottom-nav tab of the same name.
+                      if (a.id === 'all_modules') {
+                        window.scrollTo(0, 0);
+                        setActiveSubModule(null);
+                        setShowProfile(false);
+                        setShowLeave(false);
+                        setShowAllModules(true);
+                        return;
+                      }
                       // Guardian tiles open the portal on their tab
                       // (action ids mirror the portal tabs; the fee
                       // tile's id is 'finance', the tab is 'fees').
