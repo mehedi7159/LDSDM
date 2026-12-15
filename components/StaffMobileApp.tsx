@@ -28,6 +28,10 @@ import { PrincipalDiary } from './mobile/PrincipalDiary';
 import { buildPrincipalDiary } from '../services/principalDiary';
 import { readSeatPlanCache } from '../services/seatPlanStore';
 import { TcPage, TeacherAssignmentPage, StaffAssignmentsPage, PayrollPage, FeeStructurePage, MySettingsPage, BrandingPage, SmsGatewayPage, ResultSmsPage, SyllabusPage } from './mobile/Batch4Pages';
+import { PromotionPage, StudentReportsPage, StudentIdCardsPage, StaffIdCardsPage } from './mobile/Batch5Students';
+import { MonthlyAttendanceSheetPage, SyncExamAttendancePage, AttendanceReportsPage } from './mobile/Batch5Attendance';
+import { BlankMarksheetPage, TabulationSheetPage, WebResultsPage, ExamAnalyticsPage, PublicWebResultsPage } from './mobile/Batch5Results';
+import { StaffAnalyticsPage, RecycleBinPageMobile, SuperadminAuditPage, DiagnosticsPage, BackupPage, BoardingMessPage, IslamicWelfarePage } from './mobile/Batch5System';
 import { toAsciiDigits, resolveUniqueStudentId, nextFreeRoll } from '../services/studentService';
 import { normalizeFeeArrangement, classFeeBase, toFeeNumber } from '../services/studentFeeArrangement';
 import { nextEmployeeCode } from '../services/staffCode';
@@ -1791,6 +1795,26 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     class_wise_students: 'mobile_class_students',
     finance_reports: 'mobile_finance_reports',
     user_settings: 'mobile_my_settings',
+    // Batch 5 (15 Dec): remaining named tiles — zero passthrough.
+    promotion: 'mobile_promotion',
+    student_reports: 'mobile_student_reports',
+    student_id_cards: 'mobile_student_id_cards',
+    staff_id_cards: 'mobile_staff_id_cards',
+    monthly_attendance_sheet: 'mobile_monthly_attendance',
+    sync_exam_attendance: 'mobile_sync_exam_attendance',
+    attendance_reports: 'mobile_attendance_reports',
+    blank_marksheet: 'mobile_blank_marksheet',
+    tabulation_sheet: 'mobile_tabulation',
+    web_results: 'mobile_web_results',
+    exam_analytics: 'mobile_exam_analytics',
+    public_web_results: 'mobile_public_results',
+    staff_analytics: 'mobile_staff_analytics',
+    recycle_bin: 'mobile_recycle_bin',
+    superadmin_audit: 'mobile_superadmin_audit',
+    system_diagnostics: 'mobile_diagnostics',
+    backup_recovery: 'mobile_backup',
+    boarding_mess: 'mobile_boarding',
+    islamic_welfare: 'mobile_welfare',
   };
   // Batch 3: principal/admin-only native routes. Guardian sessions
   // keep guardian_portal as their own portal — never remapped.
@@ -1822,7 +1846,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     result_sms: 'mobile_result_sms',
     syllabus_planner: 'mobile_syllabus',
   };
-  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_dues', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar', 'mobile_diary', 'mobile_tc', 'mobile_teacher_assignment', 'mobile_staff_assignments', 'mobile_payroll', 'mobile_fee_structure', 'mobile_my_settings', 'mobile_branding', 'mobile_sms_gateway', 'mobile_result_sms', 'mobile_syllabus'];
+  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_dues', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar', 'mobile_diary', 'mobile_tc', 'mobile_teacher_assignment', 'mobile_staff_assignments', 'mobile_payroll', 'mobile_fee_structure', 'mobile_my_settings', 'mobile_branding', 'mobile_sms_gateway', 'mobile_result_sms', 'mobile_syllabus', 'mobile_promotion', 'mobile_student_reports', 'mobile_student_id_cards', 'mobile_staff_id_cards', 'mobile_monthly_attendance', 'mobile_sync_exam_attendance', 'mobile_attendance_reports', 'mobile_blank_marksheet', 'mobile_tabulation', 'mobile_web_results', 'mobile_exam_analytics', 'mobile_public_results', 'mobile_staff_analytics', 'mobile_recycle_bin', 'mobile_superadmin_audit', 'mobile_diagnostics', 'mobile_backup', 'mobile_boarding', 'mobile_welfare'];
 
   const handleOpenModule = (rawModuleKey: string) => {
     const routes = userRole === 'principal' ? PRINCIPAL_NATIVE_ROUTES : {};
@@ -3612,6 +3636,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     mobile_my_settings: 'আমার সেটিংস', mobile_branding: 'ব্র্যান্ডিং',
     mobile_sms_gateway: 'SMS গেটওয়ে', mobile_result_sms: 'ফলাফল SMS',
     mobile_syllabus: 'সিলেবাস ও পাঠ পরিকল্পনা',
+    mobile_promotion: 'শ্রেণি উত্তরণ', mobile_student_reports: 'শিক্ষার্থী রিপোর্ট',
+    mobile_student_id_cards: 'আইডি কার্ড', mobile_staff_id_cards: 'স্টাফ আইডি কার্ড',
+    mobile_monthly_attendance: 'মাসিক হাজিরা শিট', mobile_sync_exam_attendance: 'পরীক্ষার মার্কশিটে সিঙ্ক',
+    mobile_attendance_reports: 'হাজিরা রিপোর্ট', mobile_blank_marksheet: 'ব্ল্যাঙ্ক মার্কশিট',
+    mobile_tabulation: 'ট্যাবুলেশন শিট', mobile_web_results: 'ওয়েব ফলাফল',
+    mobile_exam_analytics: 'ফলাফল অ্যানালিটিক্স', mobile_public_results: 'পাবলিক ফলাফল',
+    mobile_staff_analytics: 'জনবল অ্যানালিটিক্স', mobile_recycle_bin: 'রিসাইকেল বিন',
+    mobile_superadmin_audit: 'সুপার অ্যাডমিন অডিট', mobile_diagnostics: 'সিস্টেম ডায়াগনস্টিকস',
+    mobile_backup: 'ব্যাকআপ কেন্দ্র', mobile_boarding: 'হোস্টেল/মেস', mobile_welfare: 'ইসলামিক কল্যাণ',
     teacher_report_result: 'ফলাফল রিপোর্ট', teacher_routine: 'রুটিন',
   };
   const activeModuleLabel = activeSubModule
@@ -6977,6 +7010,25 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           {activeSubModule === 'mobile_sms_gateway' && <SmsGatewayPage onDesktop={openDesktopModule} />}
           {activeSubModule === 'mobile_result_sms' && <ResultSmsPage onDesktop={openDesktopModule} />}
           {activeSubModule === 'mobile_syllabus' && <SyllabusPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_promotion' && <PromotionPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_student_reports' && <StudentReportsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_student_id_cards' && <StudentIdCardsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_staff_id_cards' && <StaffIdCardsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_monthly_attendance' && <MonthlyAttendanceSheetPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_sync_exam_attendance' && <SyncExamAttendancePage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_attendance_reports' && <AttendanceReportsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_blank_marksheet' && <BlankMarksheetPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_tabulation' && <TabulationSheetPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_web_results' && <WebResultsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_exam_analytics' && <ExamAnalyticsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_public_results' && <PublicWebResultsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_staff_analytics' && <StaffAnalyticsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_recycle_bin' && <RecycleBinPageMobile onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_superadmin_audit' && <SuperadminAuditPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_diagnostics' && <DiagnosticsPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_backup' && <BackupPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_boarding' && <BoardingMessPage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_welfare' && <IslamicWelfarePage onDesktop={openDesktopModule} />}
 
           {/* ============ PASSTHROUGH (shared desktop modules) ============ */}
           {!NATIVE_MODULES.includes(activeSubModule) && (
