@@ -30,6 +30,7 @@ import { TeacherEvaluationPage, useTeacherEvaluations, evaluationSummary } from 
 import { evaluationTotal, evaluationBand, regularityFromAttendance, evaluationRecordId, admissionCountForTeacher, admissionScoreFromCount, contractRenewalsDue } from '../services/teacherEvaluation';
 import { buildPrincipalDiary } from '../services/principalDiary';
 import { recordedGender, suggestGenderFromName, genderCounts, classGenderCounts, matchesGenderFilter, autoGenderForForm, type GenderFilter } from '../services/studentGender';
+import { studentsInSelectedClass } from '../services/selectedClassStudents';
 import { readSeatPlanCache } from '../services/seatPlanStore';
 import { TcPage, TeacherAssignmentPage, StaffAssignmentsPage, PayrollPage, FeeStructurePage, MySettingsPage, BrandingPage, SmsGatewayPage, ResultSmsPage, SyllabusPage } from './mobile/Batch4Pages';
 import { PromotionPage, StudentReportsPage, StudentIdCardsPage, StaffIdCardsPage } from './mobile/Batch5Students';
@@ -794,6 +795,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     return students.filter(s => s.status === 'Active' && !s.isFormer);
   }, [students, selectedClass, userRole]);
 
+  // হাজিরা/নম্বর এন্ট্রি: বেছে নেওয়া ক্লাসের ছাত্রই, অধ্যক্ষের জন্যও।
+  // (classStudents অধ্যক্ষের ক্ষেত্রে পুরো মাদরাসা — ড্যাশবোর্ড/বকেয়ার জন্য।)
+  const selectedClassStudents = useMemo(() => studentsInSelectedClass(students, selectedClass), [students, selectedClass]);
+
   // Dateless students accrue from the current academic year's January
   // (approved 2 Nov 2026); a real admission/created/paid start always wins.
   // Defined here (above the dues summaries) so the shared totals below
@@ -968,9 +973,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     let absent = 0;
     let late = 0;
     let leave = 0;
-    const total = classStudents.length;
+    const total = selectedClassStudents.length;
 
-    classStudents.forEach(st => {
+    selectedClassStudents.forEach(st => {
       const status = studentAttendanceMap[st.id] || studentAttendanceMap[st.studentId || ''];
       if (status === 'PRESENT') present++;
       else if (status === 'ABSENT') absent++;
@@ -983,15 +988,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const takenCount = present + absent + late + leave;
 
     return { total, present, absent, late, leave, attended, rate, takenCount, unmarked: total - takenCount };
-  }, [classStudents, studentAttendanceMap]);
+  }, [selectedClassStudents, studentAttendanceMap]);
 
   // U1: roll-call search (name / roll / phone / student ID) — filters the
   // displayed cards only; mark-all / reset / save still work on the whole class.
   const [rosterSearch, setRosterSearch] = useState('');
   const visibleRosterStudents = useMemo(() => {
     const term = toAsciiDigits(rosterSearch.trim()).toLowerCase();
-    if (!term) return classStudents;
-    return classStudents.filter(st => {
+    if (!term) return selectedClassStudents;
+    return selectedClassStudents.filter(st => {
       const nameEn = (st.name || '').toLowerCase();
       const nameBn = (st.nameBn || '').toLowerCase();
       const roll = toAsciiDigits(st.roll || st.rollNumber || '').toLowerCase();
@@ -999,11 +1004,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       const sid = toAsciiDigits(st.studentId || st.id || '').toLowerCase();
       return nameEn.includes(term) || nameBn.includes(term) || roll.includes(term) || phone.includes(term) || sid.includes(term);
     });
-  }, [rosterSearch, classStudents]);
+  }, [rosterSearch, selectedClassStudents]);
 
   const handleMarkAllPresent = () => {
     const nextMap: Record<string, AttendanceStatus> = { ...studentAttendanceMap };
-    classStudents.forEach(st => {
+    selectedClassStudents.forEach(st => {
       nextMap[st.id] = 'PRESENT';
     });
     setStudentAttendanceMap(nextMap);
@@ -1015,7 +1020,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // PRESENT, exactly as before — Reset alone writes nothing).
   const handleMarkAllAbsent = () => {
     const nextMap: Record<string, AttendanceStatus> = { ...studentAttendanceMap };
-    classStudents.forEach(st => {
+    selectedClassStudents.forEach(st => {
       nextMap[st.id] = 'ABSENT';
     });
     setStudentAttendanceMap(nextMap);
@@ -1088,7 +1093,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // 'saved to cloud'.
   const handleSaveAttendance = () => {
     if (attendanceSaving) return;
-    const records: DailyStudentAttendanceRecord[] = classStudents.map(st => {
+    const records: DailyStudentAttendanceRecord[] = selectedClassStudents.map(st => {
       const status = studentAttendanceMap[st.id] || 'PRESENT';
       const mins = status === 'LATE' ? (lateMinutesMap[st.id] || 0) : 0;
       return {
@@ -1349,14 +1354,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   useEffect(() => {
     if (!selectedExamId || !selectedSubjectId) return;
     const initialMap: Record<string, string> = {};
-    classStudents.forEach(st => {
+    selectedClassStudents.forEach(st => {
       const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
       if (existing) {
         initialMap[st.id] = String(existing.obtained ?? (existing as any).marksObtained ?? '');
       }
     });
     setMarksInputMap(initialMap);
-  }, [selectedExamId, selectedSubjectId, classStudents, marks]);
+  }, [selectedExamId, selectedSubjectId, selectedClassStudents, marks]);
 
   // 7 Nov 2026 Job 7 (instant save): the local marks apply at once and
   // the UI answers immediately — the cloud confirm runs in the BACKGROUND
@@ -1386,7 +1391,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const markRecordsToUpdate: (Omit<MarkRecord, 'id'> & { id?: string })[] = [];
     const rejected: string[] = [];
 
-    classStudents.forEach(st => {
+    selectedClassStudents.forEach(st => {
       const val = marksInputMap[st.id];
       if (val !== undefined && val !== '') {
         const numVal = Number(val);
@@ -4439,10 +4444,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="px-3 h-10 rounded-xl text-[13px] font-bold flex items-center gap-1.5 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10">
                           <Users size={15} className="brand-text" />
-                          {toBn(classStudents.length)} {isEn ? 'students' : 'জন শিক্ষার্থী'}
+                          {toBn(selectedClassStudents.length)} {isEn ? 'students' : 'জন শিক্ষার্থী'}
                         </span>
                         <RosterQuickActions
-                          disabled={classStudents.length === 0}
+                          disabled={selectedClassStudents.length === 0}
                           resetDisabled={attendanceStats.takenCount === 0}
                           isEn={isEn}
                           onMarkAllPresent={handleMarkAllPresent}
@@ -4495,7 +4500,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       )}
 
                       {/* Save bar — KEPT (LDSDM's own flow: save defaults unmarked to PRESENT) */}
-                      {classStudents.length > 0 && (
+                      {selectedClassStudents.length > 0 && (
                         <div className="sticky bottom-[84px] z-30 pt-1">
                           <button
                             onClick={handleSaveAttendance}
@@ -4518,7 +4523,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <button
                         type="button"
                         onClick={() => window.print()}
-                        disabled={classStudents.length === 0}
+                        disabled={selectedClassStudents.length === 0}
                         className="flex-1 h-11 px-3 rounded-xl text-[13px] font-semibold flex items-center justify-center gap-2 text-white whitespace-nowrap disabled:opacity-50 brand-flat cursor-pointer"
                       >
                         <Printer size={16} /> {isEn ? 'Print' : 'প্রিন্ট'}
@@ -4582,7 +4587,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       </p>
                     </div>
 
-                    {classStudents.length === 0 ? (
+                    {selectedClassStudents.length === 0 ? (
                       <p className="p-8 text-center text-[13px] text-[#5b6478] dark:text-slate-400">
                         {selectedClass}-{isEn ? ' no students found.' : 'এ কোনো শিক্ষার্থী পাওয়া যায়নি।'}
                       </p>
@@ -4631,7 +4636,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             </tr>
                           </thead>
                           <tbody>
-                            {classStudents.map(st => {
+                            {selectedClassStudents.map(st => {
                               const recs = sheetByStudent.get(st.id);
                               const s = getStudentMonthlySummaryFromRecords(dailyStudentAttendance, st.id, Number(sheetMonth.slice(0, 4)), Number(sheetMonth.slice(5, 7)));
                               return (
@@ -4688,7 +4693,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             </span>
                           ))}
                         </div>
-                        {classStudents.map(st => {
+                        {selectedClassStudents.map(st => {
                           const s = getStudentMonthlySummaryFromRecords(dailyStudentAttendance, st.id, Number(sheetMonth.slice(0, 4)), Number(sheetMonth.slice(5, 7)));
                           const recs = sheetByStudent.get(st.id);
                           const studentMonthRecs: DailyStudentAttendanceRecord[] = recs ? Array.from(recs.values()) : [];
@@ -4799,7 +4804,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
               {/* Late picker — Tutor's drum-wheel sheet (ModalShell pattern) */}
               {latePicker && (() => {
-                const pickerStudent = classStudents.find(s => s.id === latePicker.studentId);
+                const pickerStudent = selectedClassStudents.find(s => s.id === latePicker.studentId);
                 return (
                   <LatePickerModal
                     personName={pickerStudent?.nameBn || pickerStudent?.name || ''}
@@ -5337,11 +5342,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               )}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-bold text-[#5b6478] dark:text-slate-400">শিক্ষার্থী ({toBn(classStudents.length)} জন)</span>
+                  <span className="text-xs font-bold text-[#5b6478] dark:text-slate-400">শিক্ষার্থী ({toBn(selectedClassStudents.length)} জন)</span>
                   <span className="text-[11px] text-[#8a93a8]">পূর্ণমান: {toBn(selectedFullMarks)}</span>
                 </div>
 
-                {classStudents.map(st => {
+                {selectedClassStudents.map(st => {
                   const currentVal = marksInputMap[st.id] ?? '';
                   const numVal = Number(currentVal);
                   const existingMark = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
@@ -5408,7 +5413,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 </div>
               )}
 
-              {canEnterMarksForExam && classStudents.length > 0 && (
+              {canEnterMarksForExam && selectedClassStudents.length > 0 && (
                 <div className="sticky bottom-[84px] z-30 pt-1">
                   <button
                     onClick={handleSaveMarks}
@@ -5454,7 +5459,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </div>
 
               <div className="space-y-2.5">
-                {classStudents.map(st => {
+                {selectedClassStudents.map(st => {
                   const rec = monthlyAttendance.perStudent.get(st.id);
                   const pct = rec && rec.total > 0 ? Math.round(((rec.present + rec.late) / rec.total) * 100) : null;
                   return (
@@ -5480,7 +5485,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </div>
                   );
                 })}
-                {classStudents.length === 0 && (
+                {selectedClassStudents.length === 0 && (
                   <div className={`${cardCls} p-8 text-center`}>
                     <p className="text-xs text-[#5b6478] dark:text-slate-400 font-medium">{selectedClass}-এ কোনো শিক্ষার্থী পাওয়া যায়নি।</p>
                   </div>
