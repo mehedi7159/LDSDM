@@ -333,15 +333,15 @@ export const ExecutiveInstitutionalDashboard: React.FC<ExecutiveDashboardProps> 
             </div>
             <div className="mt-2">
               <h3 className={`text-4xl font-black tracking-tight ${financeStats.balance >= 0 ? 'text-slate-900' : 'text-rose-600'}`}>
-                ৳ {toBanglaDigits(financeStats.balance.toLocaleString())}
+                ৳ {toBanglaDigits(financeStats.balance.toLocaleString('en-IN'))}
               </h3>
               <p className="text-[11px] text-[var(--color-brand)] font-bold mt-0.5 flex items-center gap-1">
-                <span>{language === 'bn' ? `মোট আদায়: ৳ ${toBanglaDigits(financeStats.income.toLocaleString())}` : `Total Inflow: ৳ ${financeStats.income}`}</span>
+                <span>{language === 'bn' ? `মোট আদায়: ৳ ${toBanglaDigits(financeStats.income.toLocaleString('en-IN'))}` : `Total Inflow: ৳ ${financeStats.income}`}</span>
               </p>
             </div>
           </div>
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-            <span>ব্যয়: ৳ {toBanglaDigits(financeStats.expense.toLocaleString())}</span>
+            <span>ব্যয়: ৳ {toBanglaDigits(financeStats.expense.toLocaleString('en-IN'))}</span>
             <ChevronRight size={13} className="text-slate-400 group-hover:text-[var(--color-brand)] transition-colors" />
           </div>
         </div>

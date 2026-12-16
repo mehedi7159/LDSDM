@@ -327,7 +327,7 @@ export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
             <div>
               <label className={labelCls}>নতুন বেতন (৳)</label>
               <p className="min-h-[48px] px-3.5 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black flex items-center tabular-nums whitespace-nowrap overflow-hidden">
-                {newSalary ? `৳${bn(newSalary.toLocaleString())}` : '—'}
+                {newSalary ? `৳${bn(newSalary.toLocaleString('en-IN'))}` : '—'}
               </p>
             </div>
           </div>

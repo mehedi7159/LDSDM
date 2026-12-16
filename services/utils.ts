@@ -216,6 +216,13 @@ export const toBengali = (num: number | string | undefined | null): string => {
   }).join('');
 };
 
+// Bangladeshi hisab grouping: hajar / lokkho / koti (17,68,000), not international.
+export const formatGroupedNumber = (num: number | string | undefined | null, lang: Language = 'bn'): string => {
+    if (num === undefined || num === null || num === '') return '';
+    const grouped = Number(num).toLocaleString('en-IN');
+    return lang === 'bn' ? toBengali(grouped) : grouped;
+};
+
 export const formatNumber = (num: number | string | undefined | null, lang: Language): string => {
     if (num === undefined || num === null) return '';
     if (lang === 'bn') return toBengali(num);
@@ -424,7 +431,8 @@ export const amountToEnglishWords = (amount: number): string => {
  * Format number into Bengali digits
  */
 export const formatBanglaNumber = (num: number | string | undefined | null): string => {
-  return toBengali(num);
+  // Numbers get deshi (hajar/lokkho/koti) grouping; strings (roll, ID) pass through.
+  return typeof num === 'number' ? formatGroupedNumber(num, 'bn') : toBengali(num);
 };
 
 /**

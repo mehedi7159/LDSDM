@@ -372,7 +372,7 @@ export const FinanceLedger: React.FC<FinanceLedgerProps> = ({
           <div>
             <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 uppercase block">{isBn ? 'ফিল্টারকৃত মোট আয়' : 'Total Inflow'}</span>
             <span className="text-lg font-black text-emerald-900 dark:text-emerald-200 font-mono">
-              + ৳{isBn ? formatBanglaNumber(aggregates.income) : aggregates.income.toLocaleString()}
+              + ৳{isBn ? formatBanglaNumber(aggregates.income) : aggregates.income.toLocaleString('en-IN')}
             </span>
           </div>
           <ArrowDownLeft className="w-6 h-6 text-emerald-600 dark:text-emerald-400 opacity-80" />
@@ -382,7 +382,7 @@ export const FinanceLedger: React.FC<FinanceLedgerProps> = ({
           <div>
             <span className="text-[11px] font-bold text-rose-800 dark:text-rose-300 uppercase block">{isBn ? 'ফিল্টারকৃত মোট ব্যয়' : 'Total Outflow'}</span>
             <span className="text-lg font-black text-rose-900 dark:text-rose-200 font-mono">
-              - ৳{isBn ? formatBanglaNumber(aggregates.expense) : aggregates.expense.toLocaleString()}
+              - ৳{isBn ? formatBanglaNumber(aggregates.expense) : aggregates.expense.toLocaleString('en-IN')}
             </span>
           </div>
           <ArrowUpRight className="w-6 h-6 text-rose-600 dark:text-rose-400 opacity-80" />
@@ -392,7 +392,7 @@ export const FinanceLedger: React.FC<FinanceLedgerProps> = ({
           <div>
             <span className="text-[11px] font-bold text-slate-300 uppercase block">{isBn ? 'নিট ক্যাশ স্থিতি' : 'Net Surplus'}</span>
             <span className={`text-lg font-black font-mono ${aggregates.balance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-              ৳{isBn ? formatBanglaNumber(aggregates.balance) : aggregates.balance.toLocaleString()}
+              ৳{isBn ? formatBanglaNumber(aggregates.balance) : aggregates.balance.toLocaleString('en-IN')}
             </span>
           </div>
           <Receipt className="w-6 h-6 text-slate-400 dark:text-slate-500 opacity-80" />
@@ -460,7 +460,7 @@ export const FinanceLedger: React.FC<FinanceLedgerProps> = ({
                       </td>
                       <td className="py-3 px-3 text-right font-black font-mono whitespace-nowrap">
                         <span className={isIncome ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}>
-                          {isIncome ? '+' : '-'} ৳{isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString()}
+                          {isIncome ? '+' : '-'} ৳{isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString('en-IN')}
                         </span>
                         <div className="text-[10px] text-slate-400 dark:text-slate-500 font-normal font-sans">
                           {paymentMethodLabel(tx.paymentMethod, isBn)}

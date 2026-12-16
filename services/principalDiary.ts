@@ -97,7 +97,7 @@ const PRIORITY_RANK: Record<PrincipalDiaryPriority, number> = {
 };
 
 const bn = (n: number | string) => toBengali(n);
-const taka = (n: number) => `৳${bn(Math.round(n).toLocaleString())}`;
+const taka = (n: number) => `৳${bn(Math.round(n).toLocaleString('en-IN'))}`;
 const isActiveStudent = (s: Student) =>
   (s.status === 'Active' || s.status === 'active') && !s.isFormer;
 

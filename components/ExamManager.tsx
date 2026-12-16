@@ -875,7 +875,7 @@ export const ExamManager = () => {
               />
               <p className="text-[11px] text-gray-500 dark:text-slate-400 mt-1 leading-relaxed">
                 {standardExamFee !== undefined
-                  ? `নির্ধারিত পরীক্ষার ফি ৳${standardExamFee} থেকে নেওয়া — বদলাতে পারবেন।`
+                  ? `নির্ধারিত পরীক্ষার ফি ৳${standardExamFee.toLocaleString('en-IN')} থেকে নেওয়া — বদলাতে পারবেন।`
                   : 'ফি দিলে এই পরীক্ষার শিক্ষার্থীদের পরীক্ষার ফি বকেয়া (pending) দেখাবে, শ্রেণি শিক্ষক মোবাইল থেকে আদায় করতে পারবেন।'}
                 {' '}খালি রাখলে এই পরীক্ষার জন্য কোনো ফি-বকেয়া হবে না।
               </p>

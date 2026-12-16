@@ -29,6 +29,7 @@ import { PrincipalDiary } from './mobile/PrincipalDiary';
 import { TeacherEvaluationPage, useTeacherEvaluations, evaluationSummary } from './TeacherEvaluation';
 import { evaluationTotal, evaluationBand, regularityFromAttendance, evaluationRecordId, admissionCountForTeacher, admissionScoreFromCount, contractRenewalsDue } from '../services/teacherEvaluation';
 import { buildPrincipalDiary } from '../services/principalDiary';
+import { recordedGender, suggestGenderFromName, genderCounts, classGenderCounts, matchesGenderFilter, autoGenderForForm, type GenderFilter } from '../services/studentGender';
 import { readSeatPlanCache } from '../services/seatPlanStore';
 import { TcPage, TeacherAssignmentPage, StaffAssignmentsPage, PayrollPage, FeeStructurePage, MySettingsPage, BrandingPage, SmsGatewayPage, ResultSmsPage, SyllabusPage } from './mobile/Batch4Pages';
 import { PromotionPage, StudentReportsPage, StudentIdCardsPage, StaffIdCardsPage } from './mobile/Batch5Students';
@@ -491,6 +492,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     staffLeaves = [],
     setStaffLeaves,
     updateStudent,
+    bulkUpdateStudents,
     deleteStudent,
     addStudent,
     addTeacher,
@@ -1603,14 +1605,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       return {
         stat1Value: toBn(teacherClasses.length) + 'টি', stat1Label: 'আমার ক্লাস',
         stat2Value: toBn(classStudents.length) + ' জন', stat2Label: 'শ্রেণির শিক্ষার্থী',
-        stat3Value: '৳' + toBn(classDuesSummary.totalDue.toLocaleString()), stat3Label: 'শ্রেণির বকেয়া',
+        stat3Value: '৳' + toBn(classDuesSummary.totalDue.toLocaleString('en-IN')), stat3Label: 'শ্রেণির বকেয়া',
         nextTaskTime: 'আজকের কাজ',
       };
     } else if (userRole === 'cashier') {
       return {
-        stat1Value: '৳' + toBn(cashierFigures.todayIncome.toLocaleString()), stat1Label: 'আজকের আদায়',
+        stat1Value: '৳' + toBn(cashierFigures.todayIncome.toLocaleString('en-IN')), stat1Label: 'আজকের আদায়',
         stat2Value: toBn(cashierFigures.todayReceipts) + 'টি', stat2Label: 'আজকের রসিদ',
-        stat3Value: '৳' + toBn(allDuesSummary.totalDue.toLocaleString()), stat3Label: 'মোট বকেয়া',
+        stat3Value: '৳' + toBn(allDuesSummary.totalDue.toLocaleString('en-IN')), stat3Label: 'মোট বকেয়া',
         nextTaskTime: 'ক্যাশিয়ার ডেস্ক',
       };
     } else if (userRole === 'parent') {
@@ -1622,7 +1624,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       return {
         stat1Value: !hasChildren ? '—' : (guardianAttendance.recorded > 0 ? `${toBn(guardianAttendance.rate)}%` : 'রেকর্ড নেই'), stat1Label: 'সন্তানের হাজিরা',
         stat2Value: exams.length > 0 ? (exams[0].name || 'পরীক্ষা') : 'সাময়িক', stat2Label: 'চলমান পরীক্ষা',
-        stat3Value: '৳' + toBn(guardianDuesTotal.toLocaleString()), stat3Label: 'বকেয়া ফি',
+        stat3Value: '৳' + toBn(guardianDuesTotal.toLocaleString('en-IN')), stat3Label: 'বকেয়া ফি',
         nextTaskTime: 'অভিভাবক ডায়েরি',
       };
     }
@@ -1986,7 +1988,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const [admNameEn, setAdmNameEn] = useState('');
   const [admClass, setAdmClass] = useState('');
   const [admRoll, setAdmRoll] = useState('');
-  const [admGender, setAdmGender] = useState<'male' | 'female' | 'other'>('male');
+  const [admGender, setAdmGender] = useState<'male' | 'female' | 'other' | ''>('');
+  const [admGenderTouched, setAdmGenderTouched] = useState(false);
   const [admDob, setAdmDob] = useState('');
   const [admGuardian, setAdmGuardian] = useState('');
   const [admPhone, setAdmPhone] = useState('');
@@ -2003,6 +2006,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const nameEn = admNameEn.trim();
     if (!nameBn && !nameEn) { setAdmError(isEn ? 'Student name is required.' : 'শিক্ষার্থীর নাম দিন।'); return; }
     if (!admClass) { setAdmError(isEn ? 'Choose a class.' : 'শ্রেণি বাছুন।'); return; }
+    if (!admGender) { setAdmError(isEn ? 'Choose boy or girl.' : 'ছেলে না মেয়ে, বাছুন।'); return; }
     setAdmSaving(true);
     setAdmError(null);
     // Same rules as the desktop office form: roll defaults to the
@@ -2049,7 +2053,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (confirmResult.success) {
       setAdmissionCloudFailure(null);
       setPendingAdmissionSave(null);
-      setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob('');
+      setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob(''); setAdmGender(''); setAdmGenderTouched(false);
       setAdmGuardian(''); setAdmPhone(''); setAdmFee(''); setAdmReferredBy('');
       setSaveSuccessNotice(isEn ? `Admission done. ID ${res.student.studentId}` : `ভর্তি সম্পন্ন হয়েছে। আইডি ${toBn(res.student.studentId || '')}`);
       setTimeout(() => setSaveSuccessNotice(null), 4000);
@@ -2066,7 +2070,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (result.success) {
       setAdmissionCloudFailure(null);
       setPendingAdmissionSave(null);
-      setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob('');
+      setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob(''); setAdmGender(''); setAdmGenderTouched(false);
       setAdmGuardian(''); setAdmPhone(''); setAdmFee(''); setAdmReferredBy('');
       setSaveSuccessNotice(isEn ? 'Admission synced to cloud.' : 'ভর্তি cloud-এ পৌঁছেছে।');
       setTimeout(() => setSaveSuccessNotice(null), 4000);
@@ -2363,6 +2367,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const [studentsSearch, setStudentsSearch] = useState('');
   const [studentsClass, setStudentsClass] = useState<string>('all');
   const [studentsStatus, setStudentsStatus] = useState<'all' | 'active' | 'inactive'>('all');
+  const [studentsGender, setStudentsGender] = useState<GenderFilter>('all');
+  const [genderBulkArmed, setGenderBulkArmed] = useState(false);
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
   const [selectedMobileStudent, setSelectedMobileStudent] = useState<Student | null>(null);
   // Truthful-save Step 2-বাকি: student toggle/delete failure state.
@@ -2390,6 +2396,49 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     } else {
       setStudentCloudFailure(confirmResult.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
       setPendingStudentToggle(result.students);
+    }
+  };
+
+  // ছেলে/মেয়ে নিশ্চিত করা (16 Dec 2026): নামের ধারণা শুধু suggestion —
+  // রেকর্ড বদলায় কেবল এই বোতামে, updateStudent + cloud confirm দিয়ে।
+  const confirmStudentGender = async (st: Student, g: 'male' | 'female') => {
+    if (!updateStudent) return;
+    const result = updateStudent({ ...st, gender: g });
+    if (result.error) { setStudentCloudFailure(result.error); return; }
+    const confirmResult = await confirmStudentsCloudSync(result.students);
+    if (confirmResult.success) {
+      setStudentCloudFailure(null);
+      setSaveSuccessNotice(isEn ? '✓ Saved!' : '✓ সংরক্ষিত হয়েছে!');
+      setTimeout(() => setSaveSuccessNotice(null), 3000);
+    } else {
+      setStudentCloudFailure(confirmResult.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
+      setPendingStudentToggle(result.students);
+    }
+  };
+
+  // নিশ্চিত ধারণা এক চাপে (16 Dec 2026): শুধু strong নামগুলো, অধ্যক্ষের
+  // নিশ্চিতকরণেই save — bulk তালিকা + cloud confirm (delta queue হয়)।
+  const confirmStrongGenderSuggestions = async () => {
+    if (!genderBulkArmed) { setGenderBulkArmed(true); return; }
+    setGenderBulkArmed(false);
+    let changed = 0;
+    const next = students.map(st => {
+      if (recordedGender(st)) return st;
+      const sug = suggestGenderFromName(st.nameBn, st.name);
+      if (sug?.confidence !== 'strong') return st;
+      changed++;
+      return { ...st, gender: sug.gender };
+    });
+    if (!changed) return;
+    bulkUpdateStudents?.(next);
+    const confirmResult = await confirmStudentsCloudSync(next);
+    if (confirmResult.success) {
+      setStudentCloudFailure(null);
+      setSaveSuccessNotice(isEn ? `✓ ${changed} saved!` : `✓ ${toBn(changed)} জন সংরক্ষিত হয়েছে!`);
+      setTimeout(() => setSaveSuccessNotice(null), 3000);
+    } else {
+      setStudentCloudFailure(confirmResult.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
+      setPendingStudentToggle(next);
     }
   };
 
@@ -2449,6 +2498,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       if (studentsClass !== 'all' && s.classLevel !== studentsClass) return false;
       if (studentsStatus === 'active' && !isStudentActive(s)) return false;
       if (studentsStatus === 'inactive' && isStudentActive(s)) return false;
+      if (!matchesGenderFilter(s, studentsGender)) return false;
       if (!q) return true;
       return (
         (s.name && s.name.toLowerCase().includes(q)) ||
@@ -2460,7 +2510,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         (s.classLevel && s.classLevel.toLowerCase().includes(q))
       );
     });
-  }, [students, studentsSearch, studentsClass, studentsStatus]);
+  }, [students, studentsSearch, studentsClass, studentsStatus, studentsGender]);
+
+  const mobileGenderCounts = useMemo(() => genderCounts(students.filter(isStudentActive)), [students]);
+  const mobileAmbiguousGender = useMemo(
+    () => students.filter(st => isStudentActive(st) && !recordedGender(st) && !suggestGenderFromName(st.nameBn, st.name)),
+    [students],
+  );
+  const mobileClassGender = useMemo(
+    () => classGenderCounts(students.filter(isStudentActive), studentClassNames),
+    [students, studentClassNames],
+  );
 
   // Phase 3: Copy All Numbers — clipboard copy of the guardian phones
   // of the currently listed DUE students (same clipboard approach as
@@ -2510,7 +2570,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const phone = String(student.guardianPhone || '').replace(/[^0-9]/g, '');
     if (!phone) return null;
     const intl = phone.startsWith('880') ? phone : '880' + phone.replace(/^0/, '');
-    const text = `আসসালামু আলাইকুম। ${schoolProfile.nameBn || schoolProfile.name}-এর শিক্ষার্থী ${student.nameBn || student.name} (${student.classLevel})-এর পুরনো মাসসহ মোট ৳${totalAged.toLocaleString()} বকেয়া রয়েছে। অনুগ্রহপূর্বক দ্রুত বকেয়া পরিশোধ করার অনুরোধ করা হলো। জাযাকাল্লাহু খাইরান।`;
+    const text = `আসসালামু আলাইকুম। ${schoolProfile.nameBn || schoolProfile.name}-এর শিক্ষার্থী ${student.nameBn || student.name} (${student.classLevel})-এর পুরনো মাসসহ মোট ৳${totalAged.toLocaleString('en-IN')} বকেয়া রয়েছে। অনুগ্রহপূর্বক দ্রুত বকেয়া পরিশোধ করার অনুরোধ করা হলো। জাযাকাল্লাহু খাইরান।`;
     return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
   };
 
@@ -2757,7 +2817,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         value: principalTodayAttendance.total > 0 ? toBn(principalTodayAttendance.rate) + '%' : '—',
         label: principalTodayAttendance.total > 0 ? 'আজকের হাজিরা' : 'আজ হাজিরা নেওয়া হয়নি'
       },
-      { value: '৳' + toBn(totalDue.toLocaleString()), label: 'মোট বকেয়া' }
+      { value: '৳' + toBn(totalDue.toLocaleString('en-IN')), label: 'মোট বকেয়া' }
     ];
   }, [students, allDuesSummary, principalTodayAttendance]);
 
@@ -3203,7 +3263,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       const by = new Map<string, number>();
       transactions.filter(t => t.type === type && String(t.date || '').startsWith(monthPrefix))
         .forEach(t => by.set(t.categoryName || String(t.category || 'অন্যান্য'), (by.get(t.categoryName || String(t.category || 'অন্যান্য')) || 0) + (Number(t.amount) || 0)));
-      return [...by.entries()].map(([label, value]) => ({ label, value, display: `৳${value.toLocaleString()}` })).sort((a, b) => b.value - a.value);
+      return [...by.entries()].map(([label, value]) => ({ label, value, display: `৳${value.toLocaleString('en-IN')}` })).sort((a, b) => b.value - a.value);
     };
     const expenseCategories = byCategory('EXPENSE');
     const incomeCategories = byCategory('INCOME');
@@ -3211,7 +3271,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       const by = new Map<string, number>();
       transactions.filter(t => t.type === 'INCOME' && String(t.date || '').startsWith(monthPrefix) && t.classLevel)
         .forEach(t => by.set(t.classLevel!, (by.get(t.classLevel!) || 0) + (Number(t.amount) || 0)));
-      return [...by.entries()].map(([label, value]) => ({ label, value, display: `৳${value.toLocaleString()}` })).sort((a, b) => b.value - a.value);
+      return [...by.entries()].map(([label, value]) => ({ label, value, display: `৳${value.toLocaleString('en-IN')}` })).sort((a, b) => b.value - a.value);
     })();
     const duesByClass = (() => {
       const by = new Map<string, { paid: number; due: number }>();
@@ -3221,7 +3281,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         by.set(pr.classLevel, cur);
       });
       return [...by.entries()]
-        .map(([label, v]) => ({ label, value: v.paid + v.due > 0 ? Math.round((v.paid / (v.paid + v.due)) * 100) : 0, display: `আদায় ${v.paid + v.due > 0 ? Math.round((v.paid / (v.paid + v.due)) * 100) : 0}% · বাকি ৳${v.due.toLocaleString()}` }))
+        .map(([label, v]) => ({ label, value: v.paid + v.due > 0 ? Math.round((v.paid / (v.paid + v.due)) * 100) : 0, display: `আদায় ${v.paid + v.due > 0 ? Math.round((v.paid / (v.paid + v.due)) * 100) : 0}% · বাকি ৳${v.due.toLocaleString('en-IN')}` }))
         .sort((a, b) => a.value - b.value);
     })();
 
@@ -4965,7 +5025,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
                   <div className="bg-[#fee2e2] dark:bg-rose-500/10 p-3 rounded-2xl">
                     <span className="text-[11px] text-[#dc2626] font-medium block">মোট বকেয়া ফি</span>
-                    <span className="text-lg font-black text-[#dc2626] dark:text-rose-300">৳{toBn(viewDuesSummary.totalDue.toLocaleString())}</span>
+                    <span className="text-lg font-black text-[#dc2626] dark:text-rose-300">৳{toBn(viewDuesSummary.totalDue.toLocaleString('en-IN'))}</span>
                   </div>
                   <div className={`${softBg} p-3 rounded-2xl`}>
                     <span className="text-[11px] text-[#5b6478] dark:text-slate-400 font-medium block">বকেয়া রয়েছে</span>
@@ -4980,9 +5040,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
               <div className="p-4 space-y-1 rounded-[24px] bg-[#fee2e2] dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25">
                 <span className="text-[11px] font-bold text-[#dc2626] dark:text-rose-300 block">মোট বকেয়া (সব মাস মিলিয়ে)</span>
-                <span className="text-2xl font-black text-[#991b1b] dark:text-rose-200">৳{toBn(classDuesSummary.totalDue.toLocaleString())}</span>
+                <span className="text-2xl font-black text-[#991b1b] dark:text-rose-200">৳{toBn(classDuesSummary.totalDue.toLocaleString('en-IN'))}</span>
                 <p className="text-[11px] text-[#dc2626]/80 dark:text-rose-300/80 font-medium">
-                  চলতি মাসের ফি ৳{toBn(classDuesSummary.currentMonthDue.toLocaleString())} • পুরনো বকেয়া ৳{toBn(teacherAging.totalAged.toLocaleString())} (১ মাস আগের ৳{toBn(teacherAging.oneMonthOld.toLocaleString())} • ২+ মাস আগের ৳{toBn(teacherAging.twoPlus.toLocaleString())})
+                  চলতি মাসের ফি ৳{toBn(classDuesSummary.currentMonthDue.toLocaleString('en-IN'))} • পুরনো বকেয়া ৳{toBn(teacherAging.totalAged.toLocaleString('en-IN'))} (১ মাস আগের ৳{toBn(teacherAging.oneMonthOld.toLocaleString('en-IN'))} • ২+ মাস আগের ৳{toBn(teacherAging.twoPlus.toLocaleString('en-IN'))})
                 </p>
               </div>
 
@@ -5070,23 +5130,23 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           <span className={`text-[11px] font-black px-2.5 py-1.5 rounded-xl shrink-0 ${
                             hasDue ? 'bg-[#fee2e2] text-[#991b1b] dark:bg-rose-500/15 dark:text-rose-300' : 'bg-[#d1fae5] text-[#065f46] dark:bg-emerald-500/15 dark:text-emerald-300'
                           }`}>
-                            {hasDue ? `${duesViewMonth === currentMonthStr ? 'চলতি মাসের ফি' : 'বকেয়া'} ৳${toBn(p.dueThisMonth.toLocaleString())}` : 'পরিশোধিত ✓'}
+                            {hasDue ? `${duesViewMonth === currentMonthStr ? 'চলতি মাসের ফি' : 'বকেয়া'} ৳${toBn(p.dueThisMonth.toLocaleString('en-IN'))}` : 'পরিশোধিত ✓'}
                           </span>
                         </div>
 
                         <div className={`grid grid-cols-2 gap-2 p-2.5 rounded-2xl ${softBg} text-[11px]`}>
                           <div>
                             <span className="text-[#8a93a8]">মাসিক ধার্য: </span>
-                            <span className="font-bold">৳{toBn(p.monthlyExpected.toLocaleString())}</span>
+                            <span className="font-bold">৳{toBn(p.monthlyExpected.toLocaleString('en-IN'))}</span>
                           </div>
                           <div className="text-right">
                             <span className="text-[#8a93a8]">পরিশোধিত: </span>
-                            <span className="font-bold text-[#059669] dark:text-emerald-300">৳{toBn(p.paidThisMonth.toLocaleString())}</span>
+                            <span className="font-bold text-[#059669] dark:text-emerald-300">৳{toBn(p.paidThisMonth.toLocaleString('en-IN'))}</span>
                           </div>
                         </div>
                         {agedTotal > 0 && aging && (
                           <p className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300">
-                            পুরনো বকেয়া: ৳{toBn(agedTotal.toLocaleString())} (১ মাস আগের ৳{toBn(aging.oneMonthOld.toLocaleString())} • ২+ মাস আগের ৳{toBn(aging.twoPlusMonthsOld.toLocaleString())})
+                            পুরনো বকেয়া: ৳{toBn(agedTotal.toLocaleString('en-IN'))} (১ মাস আগের ৳{toBn(aging.oneMonthOld.toLocaleString('en-IN'))} • ২+ মাস আগের ৳{toBn(aging.twoPlusMonthsOld.toLocaleString('en-IN'))})
                           </p>
                         )}
 
@@ -5215,11 +5275,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       </span>
                       <div>
                         <h2 className="text-sm font-bold">পরীক্ষার ফি আদায়</h2>
-                        <p className="text-[11px] text-[#8a93a8]">{selectedExamForFee.nameBn || selectedExamForFee.name} • {selectedClass} • জনপ্রতি ৳{toBn(examFeeAmount.toLocaleString())}</p>
+                        <p className="text-[11px] text-[#8a93a8]">{selectedExamForFee.nameBn || selectedExamForFee.name} • {selectedClass} • জনপ্রতি ৳{toBn(examFeeAmount.toLocaleString('en-IN'))}</p>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="text-[13px] font-black">আদায় ৳{toBn((examFeePaidCount * examFeeAmount).toLocaleString())} / মোট ৳{toBn((examFeeAmount * examFeeRows.length).toLocaleString())}</p>
+                      <p className="text-[13px] font-black">আদায় ৳{toBn((examFeePaidCount * examFeeAmount).toLocaleString('en-IN'))} / মোট ৳{toBn((examFeeAmount * examFeeRows.length).toLocaleString('en-IN'))}</p>
                       <p className="text-[11px] font-bold text-[#92400e] dark:text-amber-200">বাকি {toBn(examFeeRows.length - examFeePaidCount)} জন</p>
                     </div>
                   </div>
@@ -5260,7 +5320,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                 onClick={() => handleCollectExamFee(st)}
                                 className="shrink-0 px-3.5 py-2 rounded-xl bg-[#059669] text-white text-xs font-bold disabled:opacity-50 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                               >
-                                {collecting ? 'আদায় হচ্ছে…' : `আদায় ৳${toBn(examFeeAmount.toLocaleString())}`}
+                                {collecting ? 'আদায় হচ্ছে…' : `আদায় ৳${toBn(examFeeAmount.toLocaleString('en-IN'))}`}
                               </button>
                             )}
                           </div>
@@ -5692,10 +5752,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       [isEn ? 'Receipt No' : 'রসিদ নং', lastReceipt.tx.voucherNo],
                       [isEn ? 'Student' : 'শিক্ষার্থী', lastReceipt.tx.studentNameBn || lastReceipt.tx.studentName || ''],
                       [isEn ? 'Class' : 'শ্রেণি', lastReceipt.tx.classLevel || ''],
-                      [isEn ? 'Amount' : 'পরিমাণ', `৳${toBn(lastReceipt.tx.amount.toLocaleString())}`],
+                      [isEn ? 'Amount' : 'পরিমাণ', `৳${toBn(lastReceipt.tx.amount.toLocaleString('en-IN'))}`],
                       [isEn ? 'Method' : 'মাধ্যম', (FEE_METHODS.find(m => m.id === lastReceipt.tx.paymentMethod) || FEE_METHODS[0])[isEn ? 'en' : 'bn']],
                       [isEn ? 'Date' : 'তারিখ', toBn(lastReceipt.tx.date)],
-                      [isEn ? 'Remaining due (this month)' : 'অবশিষ্ট বকেয়া (এই মাস)', `৳${toBn(lastReceipt.remainingDue.toLocaleString())}`]
+                      [isEn ? 'Remaining due (this month)' : 'অবশিষ্ট বকেয়া (এই মাস)', `৳${toBn(lastReceipt.remainingDue.toLocaleString('en-IN'))}`]
                     ] as [string, string][]).map(([label, value], i) => (
                       <div key={i} className="flex items-center justify-between text-xs gap-3">
                         <span className="text-[#8a93a8] font-semibold shrink-0">{label}</span>
@@ -5742,15 +5802,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <div className="grid grid-cols-3 gap-2 text-center">
                       <div className={`${softBg} p-2.5 rounded-2xl`}>
                         <span className="text-[10px] font-semibold text-[#5b6478] dark:text-slate-400 block">{isEn ? 'Monthly fee' : 'মাসিক ধার্য'}</span>
-                        <span className="text-[13px] font-black">৳{toBn(selectedFeeProfile.monthlyExpected.toLocaleString())}</span>
+                        <span className="text-[13px] font-black">৳{toBn(selectedFeeProfile.monthlyExpected.toLocaleString('en-IN'))}</span>
                       </div>
                       <div className="bg-[#d1fae5] dark:bg-emerald-500/10 p-2.5 rounded-2xl">
                         <span className="text-[10px] font-semibold text-[#059669] block">{isEn ? 'Paid' : 'পরিশোধিত'}</span>
-                        <span className="text-[13px] font-black text-[#059669] dark:text-emerald-300">৳{toBn(selectedFeeProfile.paidThisMonth.toLocaleString())}</span>
+                        <span className="text-[13px] font-black text-[#059669] dark:text-emerald-300">৳{toBn(selectedFeeProfile.paidThisMonth.toLocaleString('en-IN'))}</span>
                       </div>
                       <div className="bg-[#fee2e2] dark:bg-rose-500/10 p-2.5 rounded-2xl">
                         <span className="text-[10px] font-semibold text-[#dc2626] block">{isEn ? 'Due' : 'বকেয়া'}</span>
-                        <span className="text-[13px] font-black text-[#dc2626] dark:text-rose-300">৳{toBn(selectedFeeProfile.dueThisMonth.toLocaleString())}</span>
+                        <span className="text-[13px] font-black text-[#dc2626] dark:text-rose-300">৳{toBn(selectedFeeProfile.dueThisMonth.toLocaleString('en-IN'))}</span>
                       </div>
                     </div>
                   </div>
@@ -5786,7 +5846,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           onClick={() => setFeeAmount(String(selectedFeeProfile.dueThisMonth))}
                           className="mt-1.5 text-[11px] font-bold brand-text cursor-pointer"
                         >
-                          {isEn ? `Full due: ৳${toBn(selectedFeeProfile.dueThisMonth.toLocaleString())}` : `পুরো বকেয়া নিন: ৳${toBn(selectedFeeProfile.dueThisMonth.toLocaleString())}`}
+                          {isEn ? `Full due: ৳${toBn(selectedFeeProfile.dueThisMonth.toLocaleString('en-IN'))}` : `পুরো বকেয়া নিন: ৳${toBn(selectedFeeProfile.dueThisMonth.toLocaleString('en-IN'))}`}
                         </button>
                       )}
                     </div>
@@ -5868,9 +5928,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
                   <div className="p-4 space-y-1 rounded-[24px] bg-[#fee2e2] dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25">
                     <span className="text-[11px] font-bold text-[#dc2626] dark:text-rose-300 block">{isEn ? 'TOTAL DUE (all months)' : 'মোট বকেয়া (সব মাস মিলিয়ে)'}</span>
-                    <span className="text-2xl font-black text-[#991b1b] dark:text-rose-200">৳{toBn(allDuesSummary.totalDue.toLocaleString())}</span>
+                    <span className="text-2xl font-black text-[#991b1b] dark:text-rose-200">৳{toBn(allDuesSummary.totalDue.toLocaleString('en-IN'))}</span>
                     <p className="text-[11px] text-[#dc2626]/80 dark:text-rose-300/80 font-medium">
-                      {isEn ? 'This month\'s fee' : 'চলতি মাসের ফি'} ৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())} • {isEn ? 'old due' : 'পুরনো বকেয়া'} ৳{toBn(cashierAging.totalAged.toLocaleString())}
+                      {isEn ? 'This month\'s fee' : 'চলতি মাসের ফি'} ৳{toBn(allDuesSummary.currentMonthDue.toLocaleString('en-IN'))} • {isEn ? 'old due' : 'পুরনো বকেয়া'} ৳{toBn(cashierAging.totalAged.toLocaleString('en-IN'))}
                     </p>
                   </div>
 
@@ -5932,14 +5992,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                               </p>
                               {agedTotal > 0 && (
                                 <p className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300 truncate">
-                                  {isEn ? 'Old due: ' : 'পুরনো বকেয়া: '}৳{toBn(agedTotal.toLocaleString())}
+                                  {isEn ? 'Old due: ' : 'পুরনো বকেয়া: '}৳{toBn(agedTotal.toLocaleString('en-IN'))}
                                 </p>
                               )}
                             </div>
                             <span className={`text-[11px] font-black px-2.5 py-1.5 rounded-xl shrink-0 ${
                               hasDue ? 'bg-[#fee2e2] text-[#991b1b] dark:bg-rose-500/15 dark:text-rose-300' : 'bg-[#d1fae5] text-[#065f46] dark:bg-emerald-500/15 dark:text-emerald-300'
                             }`}>
-                              {hasDue ? `${cashierViewMonth === localMonthStr() ? (isEn ? "This month's fee" : 'চলতি মাসের ফি') : (isEn ? 'Due' : 'বকেয়া')} ৳${toBn(p.dueThisMonth.toLocaleString())}` : (isEn ? 'Paid ✓' : 'পরিশোধিত ✓')}
+                              {hasDue ? `${cashierViewMonth === localMonthStr() ? (isEn ? "This month's fee" : 'চলতি মাসের ফি') : (isEn ? 'Due' : 'বকেয়া')} ৳${toBn(p.dueThisMonth.toLocaleString('en-IN'))}` : (isEn ? 'Paid ✓' : 'পরিশোধিত ✓')}
                             </span>
                             <ChevronRight size={15} className="text-[#c3c9d9] shrink-0" />
                           </button>
@@ -6023,6 +6083,60 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   ))}
                 </div>
                 <SegmentedControl
+                  ariaLabel={isEn ? 'Boys girls filter' : 'ছেলে মেয়ে ফিল্টার'}
+                  value={studentsGender}
+                  onChange={id => setStudentsGender(id as GenderFilter)}
+                  options={[
+                    { id: 'all', label: isEn ? 'All' : 'সবাই' },
+                    { id: 'male', label: `${isEn ? 'Boys' : 'ছেলে'} ${toBn(mobileGenderCounts.male)}` },
+                    { id: 'female', label: `${isEn ? 'Girls' : 'মেয়ে'} ${toBn(mobileGenderCounts.female)}` },
+                    { id: 'unknown', label: `${isEn ? 'No info' : 'তথ্য নেই'} ${toBn(mobileGenderCounts.unknown)}` },
+                  ]}
+                />
+                {mobileClassGender.length > 0 && (
+                  <div className={`${premiumCardCls} p-3 space-y-1.5`}>
+                    <p className={premiumSectionLabelCls}>{isEn ? 'Boys / girls by class' : 'শ্রেণি অনুযায়ী ছাত্র / ছাত্রী'}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {mobileClassGender.map(r => (
+                        <span key={r.classLevel} className="text-[11px] font-bold px-2.5 py-1.5 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10">
+                          {r.classLevel}: {isEn ? 'Boys' : 'ছাত্র'} {toBn(r.male)} · {isEn ? 'Girls' : 'ছাত্রী'} {toBn(r.female)}{r.unknown > 0 ? ` · ${isEn ? 'no info' : 'তথ্য নেই'} ${toBn(r.unknown)}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                    {canManageStudents && (mobileGenderCounts.strongMale + mobileGenderCounts.strongFemale) > 0 && (
+                      <button
+                        type="button"
+                        onClick={confirmStrongGenderSuggestions}
+                        className={`w-full min-h-[44px] rounded-2xl text-xs font-black cursor-pointer active:scale-[0.98] ${genderBulkArmed ? 'bg-amber-600 text-white' : 'brand-flat text-white'}`}
+                      >
+                        {genderBulkArmed
+                          ? (isEn ? 'Tap again to confirm' : 'নিশ্চিত করতে আবার চাপুন')
+                          : `${isEn ? 'Save confident name guesses in one tap' : 'নিশ্চিত ধারণা এক চাপে সংরক্ষণ করুন'} (${toBn(mobileGenderCounts.strongMale + mobileGenderCounts.strongFemale)} ${isEn ? 'students' : 'জন'})`}
+                      </button>
+                    )}
+                    {mobileAmbiguousGender.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        <p className={premiumSectionLabelCls}>
+                          {isEn ? 'Decision needed' : 'সিদ্ধান্ত দরকার'} · {toBn(mobileAmbiguousGender.length)} {isEn ? 'names are unclear' : 'টি নামে দ্বিধা আছে'}
+                        </p>
+                        {mobileAmbiguousGender.slice(0, 30).map(st => (
+                          <div key={st.id} className="flex items-center gap-1.5">
+                            <span className="flex-1 min-w-0 truncate text-[12px] font-bold">{st.nameBn || st.name} <span className="text-[#8a93a8] font-medium">· {st.classLevel}</span></span>
+                            {canManageStudents && (['male', 'female'] as const).map(g => (
+                              <button key={g} type="button" onClick={() => confirmStudentGender(st, g)} className="min-h-[36px] px-3 rounded-full text-[11px] font-black cursor-pointer bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 active:scale-95">
+                                {g === 'male' ? (isEn ? 'Boy' : 'ছেলে') : (isEn ? 'Girl' : 'মেয়ে')}
+                              </button>
+                            ))}
+                          </div>
+                        ))}
+                        {mobileAmbiguousGender.length > 30 && (
+                          <p className="text-[11px] text-[#8a93a8]">{isEn ? 'Showing first 30.' : 'প্রথম ৩০ জন দেখানো হচ্ছে।'}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+                <SegmentedControl
                   ariaLabel={isEn ? 'Student status filter' : 'শিক্ষার্থীর অবস্থা ফিল্টার'}
                   value={studentsStatus}
                   onChange={id => setStudentsStatus(id as 'all' | 'active' | 'inactive')}
@@ -6059,7 +6173,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                 {st.classLevel} • {isEn ? 'Roll' : 'রোল'}: {toBn(st.roll || st.rollNumber || '—')}{st.studentId ? ` • ID: ${toBn(st.studentId)}` : ''}
                               </p>
                               <p className="text-[11px] text-[#8a93a8] truncate">
-                                {phone ? `${isEn ? 'Phone' : 'ফোন'}: ${toBn(phone)}` : (isEn ? 'No phone' : 'ফোন নম্বর নেই')} • {isEn ? 'Fee/mo' : 'মাসিক ফি'}: ৳{toBn(fee.toLocaleString())}
+                                {phone ? `${isEn ? 'Phone' : 'ফোন'}: ${toBn(phone)}` : (isEn ? 'No phone' : 'ফোন নম্বর নেই')} • {isEn ? 'Fee/mo' : 'মাসিক ফি'}: ৳{toBn(fee.toLocaleString('en-IN'))}
                               </p>
                             </div>
                           </div>
@@ -6070,10 +6184,32 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           </span>
                           {dueProfile.dueThisMonth > 0 && (
                             <span className="text-[10px] font-bold px-2 py-1 rounded-full shrink-0 bg-[#fef3c7] text-[#92400e] dark:bg-amber-500/15 dark:text-amber-300">
-                              {isEn ? 'Due' : 'বকেয়া'} ৳{toBn(dueProfile.dueThisMonth.toLocaleString())}
+                              {isEn ? 'Due' : 'বকেয়া'} ৳{toBn(dueProfile.dueThisMonth.toLocaleString('en-IN'))}
                             </span>
                           )}
                         </div>
+                        {!recordedGender(st) && (() => {
+                          const sug = suggestGenderFromName(st.nameBn, st.name);
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5" onClick={e => e.stopPropagation()}>
+                              <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                                {sug
+                                  ? `${isEn ? 'Name suggests' : 'নাম থেকে ধারণা'}: ${sug.gender === 'male' ? (isEn ? 'boy' : 'ছেলে') : (isEn ? 'girl' : 'মেয়ে')} (${sug.reasonBn})`
+                                  : (isEn ? 'Boy/girl info missing' : 'ছেলে/মেয়ে তথ্য নেই')}
+                              </span>
+                              {canManageStudents && (['male', 'female'] as const).map(g => (
+                                <button
+                                  key={g}
+                                  type="button"
+                                  onClick={() => confirmStudentGender(st, g)}
+                                  className={`min-h-[36px] px-3 rounded-full text-[11px] font-black cursor-pointer active:scale-95 ${sug?.gender === g ? 'brand-flat text-white' : 'bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10'}`}
+                                >
+                                  {g === 'male' ? (isEn ? 'Boy ✓' : 'ছেলে ✓') : (isEn ? 'Girl ✓' : 'মেয়ে ✓')}
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })()}
                         {/* Card front (Sagor, 15 Dec): তথ্য + যোগাযোগ only.
                             ডিলিট/নিষ্ক্রিয় live in the 3-dot menu, away
                             from daily taps. */}
@@ -6160,11 +6296,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <div className="grid grid-cols-2 gap-2 text-center">
                         <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 p-3">
                           <p className={premiumSectionLabelCls}>{isEn ? 'Monthly fee' : 'মাসিক ফি'}</p>
-                          <p className={`text-lg font-black ${premiumNumberCls}`}>৳{toBn(due.monthlyExpected.toLocaleString())}</p>
+                          <p className={`text-lg font-black ${premiumNumberCls}`}>৳{toBn(due.monthlyExpected.toLocaleString('en-IN'))}</p>
                         </div>
                         <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 p-3">
                           <p className={premiumSectionLabelCls}>{isEn ? 'Due this month' : 'এই মাসের বকেয়া'}</p>
-                          <p className={`text-lg font-black ${premiumNumberCls}`}>৳{toBn(due.dueThisMonth.toLocaleString())}</p>
+                          <p className={`text-lg font-black ${premiumNumberCls}`}>৳{toBn(due.dueThisMonth.toLocaleString('en-IN'))}</p>
                         </div>
                       </div>
                       {(st.guardianName || phone) && (
@@ -6288,7 +6424,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <div className="flex items-end justify-between gap-3">
                     <div>
                       <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{isEn ? "Today's collection" : 'আজকের আদায়'}</p>
-                      <p className={`text-[26px] font-black ${premiumNumberCls}`}>৳{toBn(cashierFigures.todayIncome.toLocaleString())}</p>
+                      <p className={`text-[26px] font-black ${premiumNumberCls}`}>৳{toBn(cashierFigures.todayIncome.toLocaleString('en-IN'))}</p>
                     </div>
                     <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{toBn(cashierFigures.todayReceipts)} {isEn ? 'receipts' : 'টি রসিদ'}</p>
                   </div>
@@ -6340,15 +6476,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
                   <div className="flex items-center justify-between text-[13px] font-semibold">
                     <span>{isEn ? 'Income' : 'আয়'}</span>
-                    <span className="text-[#059669] dark:text-emerald-300 font-black tabular-nums">৳{toBn(principalMonthSummary.income.toLocaleString())}</span>
+                    <span className="text-[#059669] dark:text-emerald-300 font-black tabular-nums">৳{toBn(principalMonthSummary.income.toLocaleString('en-IN'))}</span>
                   </div>
                   <div className="flex items-center justify-between text-[13px] font-semibold">
                     <span>{isEn ? 'Expense' : 'ব্যয়'}</span>
-                    <span className="text-[#dc2626] dark:text-rose-300 font-black tabular-nums">৳{toBn(principalMonthSummary.expense.toLocaleString())}</span>
+                    <span className="text-[#dc2626] dark:text-rose-300 font-black tabular-nums">৳{toBn(principalMonthSummary.expense.toLocaleString('en-IN'))}</span>
                   </div>
                   <div className="flex items-center justify-between text-[13px] font-black pt-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
                     <span>{isEn ? 'Net' : 'নিট'}</span>
-                    <span className={`${premiumNumberCls} shrink-0 whitespace-nowrap`}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
+                    <span className={`${premiumNumberCls} shrink-0 whitespace-nowrap`}>৳{toBn(principalMonthSummary.net.toLocaleString('en-IN'))}</span>
                   </div>
                 </section>
 
@@ -6365,7 +6501,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <div className="flex items-end justify-between gap-3">
                     <div>
                       <p className={premiumSectionLabelCls}>{isEn ? 'Total dues' : 'মোট বকেয়া'}</p>
-                      <p className="text-[22px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(allDuesSummary.totalDue.toLocaleString())}</p>
+                      <p className="text-[22px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(allDuesSummary.totalDue.toLocaleString('en-IN'))}</p>
                     </div>
                     <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{toBn(debtorCount)} {isEn ? 'debtors' : 'জন বকেয়াদার'}</p>
                   </div>
@@ -6402,21 +6538,21 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <section className={`${premiumCardCls} p-5 space-y-3`}>
                   <div className="text-center">
                     <p className={premiumSectionLabelCls}>{isEn ? 'Total dues' : 'মোট বকেয়া'}</p>
-                    <p className="text-[28px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 leading-tight">৳{toBn(allDuesSummary.totalDue.toLocaleString())}</p>
+                    <p className="text-[28px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 leading-tight">৳{toBn(allDuesSummary.totalDue.toLocaleString('en-IN'))}</p>
                     <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{toBn(cashierAging.agedRows.length)} {isEn ? 'debtors' : 'জন বকেয়াদার'}</p>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-center">
                       <p className={premiumSectionLabelCls}>{isEn ? 'This month' : 'চলতি মাস'}</p>
-                      <p className="text-[14px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
+                      <p className="text-[14px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(allDuesSummary.currentMonthDue.toLocaleString('en-IN'))}</p>
                     </div>
                     <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-center">
                       <p className={premiumSectionLabelCls}>{isEn ? '1 month old' : '১ মাস আগের'}</p>
-                      <p className="text-[14px] font-black tabular-nums text-[#d97706] dark:text-amber-300 mt-1">৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
+                      <p className="text-[14px] font-black tabular-nums text-[#d97706] dark:text-amber-300 mt-1">৳{toBn(cashierAging.oneMonthOld.toLocaleString('en-IN'))}</p>
                     </div>
                     <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-center">
                       <p className={premiumSectionLabelCls}>{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
-                      <p className="text-[14px] font-black tabular-nums text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
+                      <p className="text-[14px] font-black tabular-nums text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString('en-IN'))}</p>
                     </div>
                   </div>
                 </section>
@@ -6476,7 +6612,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             {` • ${toBn(r.aging.byMonth.length)} ${isEn ? 'months' : 'মাস'}`}
                           </p>
                         </div>
-                        <span className="text-[16px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 shrink-0">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
+                        <span className="text-[16px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 shrink-0">৳{toBn(r.aging.totalAged.toLocaleString('en-IN'))}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         {canCollectFees && r.profile ? (
@@ -6877,9 +7013,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">আজকের হাজিরা</p>
                     <p className={`text-[22px] font-black ${premiumNumberCls}`}>{principalTodayAttendance.total > 0 ? `${toBn(principalTodayAttendance.rate)}%` : '—'}</p></div>
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">মোট বকেয়া</p>
-                    <p className="text-[22px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(allDuesSummary.totalDue.toLocaleString())}</p></div>
+                    <p className="text-[22px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(allDuesSummary.totalDue.toLocaleString('en-IN'))}</p></div>
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">এই মাসের আয়</p>
-                    <p className="text-[22px] font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(principalMonthSummary.income.toLocaleString())}</p></div>
+                    <p className="text-[22px] font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(principalMonthSummary.income.toLocaleString('en-IN'))}</p></div>
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">এই মাসের হাজিরা</p>
                     <p className={`text-[22px] font-black ${premiumNumberCls}`}>{principalMonthSummary.attTotal > 0 ? `${toBn(principalMonthSummary.attRate)}%` : '—'}</p></div>
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">পরীক্ষা</p>
@@ -7179,11 +7315,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   )}
                   <div>
                     <label className={mobileLabelCls}>শিক্ষার্থীর নাম (বাংলা) *</label>
-                    <input value={admNameBn} onChange={e => setAdmNameBn(e.target.value)} className={mobileInputCls} placeholder="যেমন: মোঃ রাফি" />
+                    <input value={admNameBn} onChange={e => { setAdmNameBn(e.target.value); setAdmGender(autoGenderForForm(e.target.value, admNameEn, admGender, admGenderTouched)); }} className={mobileInputCls} placeholder="যেমন: মোঃ রাফি" />
                   </div>
                   <div>
                     <label className={mobileLabelCls}>শিক্ষার্থীর নাম (English)</label>
-                    <input value={admNameEn} onChange={e => setAdmNameEn(e.target.value)} className={mobileInputCls} placeholder="e.g. Md. Rafi" />
+                    <input value={admNameEn} onChange={e => { setAdmNameEn(e.target.value); setAdmGender(autoGenderForForm(admNameBn, e.target.value, admGender, admGenderTouched)); }} className={mobileInputCls} placeholder="e.g. Md. Rafi" />
                   </div>
                   <div>
                     <label className={mobileLabelCls}>শ্রেণি *</label>
@@ -7207,10 +7343,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </div>
                   </div>
                   <div>
-                    <label className={mobileLabelCls}>লিঙ্গ</label>
+                    <label className={mobileLabelCls}>লিঙ্গ{!admGender ? ' — নামে দ্বিধা, নিজে বাছুন' : ' (নাম থেকে বসেছে, বদলাতে পারবেন)'}</label>
                     <div className="flex flex-wrap gap-1.5">
                       {([['male', 'ছেলে'], ['female', 'মেয়ে'], ['other', 'অন্যান্য']] as const).map(([v, label]) => (
-                        <button key={v} type="button" onClick={() => setAdmGender(v)}
+                        <button key={v} type="button" onClick={() => { setAdmGender(v); setAdmGenderTouched(true); }}
                           className={`min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border ${admGender === v ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
                           {label}
                         </button>
@@ -7228,7 +7364,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <div>
                     <label className={mobileLabelCls}>মাসিক ফি (খালি = শ্রেণির ফি)</label>
                     <input value={admFee} onChange={e => setAdmFee(e.target.value)} inputMode="numeric" className={mobileInputCls}
-                      placeholder={admClass ? `৳${toBn(classFeeBase(feeStructures.find(f => f.classLevel === admClass), feeTypes).toLocaleString())}` : '—'} />
+                      placeholder={admClass ? `৳${toBn(classFeeBase(feeStructures.find(f => f.classLevel === admClass), feeTypes).toLocaleString('en-IN'))}` : '—'} />
                   </div>
                   <div>
                     <label className={mobileLabelCls}>কার মাধ্যমে এলো (শিক্ষক)</label>
@@ -7539,15 +7675,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <h3 className={premiumSectionLabelCls}>এই মাসের হিসাব</h3>
                 <div className="grid grid-cols-3 gap-3 text-center">
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">আয়</p>
-                    <p className="text-[17px] font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(principalMonthSummary.income.toLocaleString())}</p></div>
+                    <p className="text-[17px] font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(principalMonthSummary.income.toLocaleString('en-IN'))}</p></div>
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">ব্যয়</p>
-                    <p className="text-[17px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(principalMonthSummary.expense.toLocaleString())}</p></div>
+                    <p className="text-[17px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(principalMonthSummary.expense.toLocaleString('en-IN'))}</p></div>
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">নিট</p>
-                    <p className={`text-[17px] font-black ${premiumNumberCls}`}>৳{toBn(principalMonthSummary.net.toLocaleString())}</p></div>
+                    <p className={`text-[17px] font-black ${premiumNumberCls}`}>৳{toBn(principalMonthSummary.net.toLocaleString('en-IN'))}</p></div>
                 </div>
                 <div className="grid grid-cols-2 gap-3 text-center pt-1">
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">মোট বকেয়া</p>
-                    <p className="text-[17px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(allDuesSummary.totalDue.toLocaleString())}</p></div>
+                    <p className="text-[17px] font-black tabular-nums text-[#dc2626] dark:text-rose-300">৳{toBn(allDuesSummary.totalDue.toLocaleString('en-IN'))}</p></div>
                   <div><p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">বকেয়াদার</p>
                     <p className={`text-[17px] font-black ${premiumNumberCls}`}>{toBn(allDuesSummary.profiles.filter(p => p.dueThisMonth > 0).length)} জন</p></div>
                 </div>
@@ -7660,7 +7796,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 onDoor={(door) => handleOpenModule(doorMap[door] || 'dashboard')}
                 summary={[
                   { labelBn: 'শিক্ষার্থী', valueBn: toBn(students.filter((x: any) => x.status === 'Active' || x.status === 'active').length) },
-                  { labelBn: 'মোট বকেয়া', valueBn: `৳${toBn(allDuesSummary.totalDue.toLocaleString())}` },
+                  { labelBn: 'মোট বকেয়া', valueBn: `৳${toBn(allDuesSummary.totalDue.toLocaleString('en-IN'))}` },
                   { labelBn: 'করণীয়', valueBn: toBn(diary.todos.length) },
                 ]}
               />
@@ -8247,7 +8383,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           ? `${selectedClass} · ${toBn(classStudents.length)} জন শিক্ষার্থী`
           : 'শ্রেণি বণ্টন হয়নি')
       : userRole === 'cashier'
-        ? `আজকের আদায় ৳${toBn(cashierFigures.todayIncome.toLocaleString())} · ${toBn(cashierFigures.todayReceipts)}টি রসিদ`
+        ? `আজকের আদায় ৳${toBn(cashierFigures.todayIncome.toLocaleString('en-IN'))} · ${toBn(cashierFigures.todayReceipts)}টি রসিদ`
         : userRole === 'parent'
           ? (guardianChildren && guardianChildren.length === 1
               ? `${guardianChildren[0].nameBn || guardianChildren[0].name} · ${guardianChildren[0].classLevel || ''}`.replace(/ · $/, '')
@@ -8615,9 +8751,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             : 'bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300'
                       }`}>
                         {totalDue > 0
-                          ? `${isEn ? 'Due' : 'বকেয়া'} ৳${toBn(totalDue.toLocaleString())}`
+                          ? `${isEn ? 'Due' : 'বকেয়া'} ৳${toBn(totalDue.toLocaleString('en-IN'))}`
                           : due.dueThisMonth > 0
-                            ? `${isEn ? "This month's fee" : 'চলতি মাসের ফি'} ৳${toBn(due.dueThisMonth.toLocaleString())}`
+                            ? `${isEn ? "This month's fee" : 'চলতি মাসের ফি'} ৳${toBn(due.dueThisMonth.toLocaleString('en-IN'))}`
                             : (isEn ? 'Paid' : 'পরিশোধিত')}
                       </span>
                       <ChevronRight size={15} className="text-[#c3c9d9] shrink-0" />
@@ -8728,7 +8864,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <BarChart3 size={17} />
             </span>
             <span className="flex-1 min-w-0">
-              <span className="block text-[13px] font-bold truncate">{isEn ? `Attendance ${monthlyAttendance.rate}%` : `হাজিরা ${toBn(monthlyAttendance.rate)}%`} • {isEn ? `Dues ৳${classDuesSummary.totalDue.toLocaleString()}` : `বকেয়া ৳${toBn(classDuesSummary.totalDue.toLocaleString())}`}</span>
+              <span className="block text-[13px] font-bold truncate">{isEn ? `Attendance ${monthlyAttendance.rate}%` : `হাজিরা ${toBn(monthlyAttendance.rate)}%`} • {isEn ? `Dues ৳${classDuesSummary.totalDue.toLocaleString('en-IN')}` : `বকেয়া ৳${toBn(classDuesSummary.totalDue.toLocaleString('en-IN'))}`}</span>
               <span className="block text-[11px] text-[#8a93a8]">{isEn ? 'My Class Reports' : 'আমার ক্লাসের রিপোর্ট'}</span>
             </span>
             <span className="text-[11px] font-bold brand-text flex items-center gap-0.5 shrink-0">
@@ -8750,7 +8886,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div>
                 <div className="flex items-center justify-between text-[12px] font-semibold mb-1.5">
                   <span className="text-[#5b6478] dark:text-slate-400">{isEn ? 'Income (collection)' : 'আয় (আদায়)'}</span>
-                  <span className="text-[#059669] dark:text-emerald-300 font-black">+ ৳{toBn(cashierFigures.todayIncome.toLocaleString())}</span>
+                  <span className="text-[#059669] dark:text-emerald-300 font-black">+ ৳{toBn(cashierFigures.todayIncome.toLocaleString('en-IN'))}</span>
                 </div>
                 <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                   <div className="h-full rounded-full bg-[var(--color-brand)]" style={{ width: `${Math.round((cashierFigures.todayIncome / cashierBarMax) * 100)}%` }} />
@@ -8759,7 +8895,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div>
                 <div className="flex items-center justify-between text-[12px] font-semibold mb-1.5">
                   <span className="text-[#5b6478] dark:text-slate-400">{isEn ? 'Expense' : 'ব্যয় (খরচ)'}</span>
-                  <span className="text-[#dc2626] dark:text-rose-300 font-black">− ৳{toBn(todayExpense.toLocaleString())}</span>
+                  <span className="text-[#dc2626] dark:text-rose-300 font-black">− ৳{toBn(todayExpense.toLocaleString('en-IN'))}</span>
                 </div>
                 <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                   <div className="h-full rounded-full bg-rose-500" style={{ width: `${Math.round((todayExpense / cashierBarMax) * 100)}%` }} />
@@ -8768,7 +8904,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div className="flex items-center justify-between pt-1 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
                 <span className="text-xs font-bold">{isEn ? "Today's net" : 'আজকের নিট'}</span>
                 <span className={`text-base font-black ${cashierNet >= 0 ? 'text-[#059669] dark:text-emerald-300' : 'text-[#dc2626] dark:text-rose-300'}`}>
-                  ৳{toBn(cashierNet.toLocaleString())}
+                  ৳{toBn(cashierNet.toLocaleString('en-IN'))}
                 </span>
               </div>
             </div>
@@ -8792,7 +8928,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <p className="text-[13px] font-bold truncate">{(t as any).studentNameBn || (t as any).studentName || (t as any).description || (isEn ? 'Fee collection' : 'ফি আদায়')}</p>
                       <p className="text-[11px] text-[#8a93a8]">{(t as any).voucherNo ? `${(t as any).voucherNo} • ` : ''}{toBn(String(t.date || '').slice(0, 10))}</p>
                     </div>
-                    <span className="text-[13px] font-black text-[#059669] dark:text-emerald-300 shrink-0">৳{toBn((Number(t.amount) || 0).toLocaleString())}</span>
+                    <span className="text-[13px] font-black text-[#059669] dark:text-emerald-300 shrink-0">৳{toBn((Number(t.amount) || 0).toLocaleString('en-IN'))}</span>
                   </div>
                 ))}
               </div>
@@ -8812,7 +8948,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <Wallet size={17} />
             </span>
             <span className="flex-1 min-w-0">
-              <span className="block text-[13px] font-bold truncate">{isEn ? `Total dues ৳${classDuesSummary.totalDue.toLocaleString()}` : `মোট বকেয়া ৳${toBn(classDuesSummary.totalDue.toLocaleString())}`}</span>
+              <span className="block text-[13px] font-bold truncate">{isEn ? `Total dues ৳${classDuesSummary.totalDue.toLocaleString('en-IN')}` : `মোট বকেয়া ৳${toBn(classDuesSummary.totalDue.toLocaleString('en-IN'))}`}</span>
               <span className="block text-[11px] text-[#8a93a8]">{isEn ? 'Due report' : 'বকেয়া রিপোর্ট'}</span>
             </span>
             <span className="text-[11px] font-bold brand-text flex items-center gap-0.5 shrink-0">
@@ -8876,7 +9012,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <div key={m.month}>
                   <div className="flex items-center justify-between text-[12px] font-semibold mb-1">
                     <span>{toBn(bnMonthLabel(m.month))}</span>
-                    <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(m.collected.toLocaleString())}</span>
+                    <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(m.collected.toLocaleString('en-IN'))}</span>
                   </div>
                   <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                     <div className="h-full rounded-full bg-[var(--color-brand)]" style={{ width: `${Math.round((m.collected / monthlyCollectionTrend.max) * 100)}%` }} />
@@ -8887,7 +9023,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <div className="flex items-center justify-between pt-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
               <span className="text-xs font-bold">{isEn ? 'This month: expected' : 'এই মাসে ধার্য'}</span>
               <span className="text-xs font-bold">
-                ৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString())} / ৳{toBn(monthlyCollectionTrend.thisMonthExpected.toLocaleString())}
+                ৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString('en-IN'))} / ৳{toBn(monthlyCollectionTrend.thisMonthExpected.toLocaleString('en-IN'))}
                 {monthlyCollectionTrend.thisMonthExpected > 0 ? ` (${toBn(Math.round((monthlyCollectionTrend.thisMonthPaid / monthlyCollectionTrend.thisMonthExpected) * 100))}%)` : ''}
               </span>
             </div>
@@ -8914,15 +9050,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <div className="grid grid-cols-3 gap-2">
               <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                 <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? 'This month' : 'চলতি মাস'}</p>
-                <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
+                <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>৳{toBn(allDuesSummary.currentMonthDue.toLocaleString('en-IN'))}</p>
               </div>
               <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                 <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? '1 month old' : '১ মাস আগের'}</p>
-                <p className={`${premiumAmountCls} text-[#d97706] dark:text-amber-300`}>৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
+                <p className={`${premiumAmountCls} text-[#d97706] dark:text-amber-300`}>৳{toBn(cashierAging.oneMonthOld.toLocaleString('en-IN'))}</p>
               </div>
               <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                 <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
-                <p className={`${premiumAmountCls} text-[#be123c] dark:text-rose-300`}>৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
+                <p className={`${premiumAmountCls} text-[#be123c] dark:text-rose-300`}>৳{toBn(cashierAging.twoPlus.toLocaleString('en-IN'))}</p>
               </div>
             </div>
             <DuesAgingBar current={allDuesSummary.currentMonthDue} one={cashierAging.oneMonthOld} twoPlus={cashierAging.twoPlus} isEn={isEn} toBn={toBn} />
@@ -9097,7 +9233,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div className="flex items-center justify-between text-[12px] font-semibold gap-2">
                 <span>{isEn ? 'This month collected' : 'এই মাসে আদায় হয়েছে'}</span>
                 <span className="font-black tabular-nums whitespace-nowrap">
-                  ৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString())} / ৳{toBn(monthlyCollectionTrend.thisMonthExpected.toLocaleString())}
+                  ৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString('en-IN'))} / ৳{toBn(monthlyCollectionTrend.thisMonthExpected.toLocaleString('en-IN'))}
                   {monthlyCollectionTrend.thisMonthExpected > 0 ? ` (${toBn(Math.round((monthlyCollectionTrend.thisMonthPaid / monthlyCollectionTrend.thisMonthExpected) * 100))}%)` : ''}
                 </span>
               </div>
@@ -9112,7 +9248,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   const max = Math.max(...roleReportExtras.cashierWeek.map(x => x.amount), 1);
                   return (
                     <span key={i} className="flex-1 flex flex-col items-center gap-1 min-w-0">
-                      <span className="text-[9px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis max-w-full">{d.amount > 0 ? `৳${toBn(d.amount.toLocaleString())}` : '—'}</span>
+                      <span className="text-[9px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis max-w-full">{d.amount > 0 ? `৳${toBn(d.amount.toLocaleString('en-IN'))}` : '—'}</span>
                       <span className="w-full rounded-t-md brand-flat" style={{ height: `${d.amount > 0 ? Math.max(4, Math.round((d.amount / max) * 30)) : 3}px`, opacity: d.amount > 0 ? 1 : 0.25 }} />
                       <span className="text-[9px] font-semibold text-[#8a93a8]">{d.label}</span>
                     </span>
@@ -9128,7 +9264,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   {roleReportExtras.cashierMethods.map((m, i) => (
                     <span key={m.label} className="inline-flex items-center gap-1 whitespace-nowrap">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: ['var(--color-brand)', '#059669', '#d97706', '#2563eb', '#be123c'][i % 5] }} />
-                      {m.label} ৳{toBn(m.amount.toLocaleString())}
+                      {m.label} ৳{toBn(m.amount.toLocaleString('en-IN'))}
                     </span>
                   ))}
                 </p>
@@ -9140,7 +9276,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {cashierAging.agedRows.slice(0, 3).map(r => (
                   <button key={r.student.id} onClick={() => handleOpenModule('mobile_dues')} className="w-full flex items-center justify-between gap-2 text-[12px] font-semibold cursor-pointer text-left">
                     <span className="truncate">{r.student.nameBn || r.student.name} · {r.student.classLevel}</span>
-                    <span className="font-black tabular-nums whitespace-nowrap text-[#dc2626] dark:text-rose-300">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
+                    <span className="font-black tabular-nums whitespace-nowrap text-[#dc2626] dark:text-rose-300">৳{toBn(r.aging.totalAged.toLocaleString('en-IN'))}</span>
                   </button>
                 ))}
               </div>
@@ -9198,9 +9334,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </div>
                     <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
                       <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? 'Total due' : 'মোট বকেয়া'}</p>
-                      <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>৳{toBn(totalDue.toLocaleString())}</p>
+                      <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>৳{toBn(totalDue.toLocaleString('en-IN'))}</p>
                       {r.due.dueThisMonth > 0 && (
-                        <p className="text-[10px] text-[#8a93a8] mt-0.5">{isEn ? "This month's fee" : 'চলতি মাসের ফি'} ৳{toBn(r.due.dueThisMonth.toLocaleString())}</p>
+                        <p className="text-[10px] text-[#8a93a8] mt-0.5">{isEn ? "This month's fee" : 'চলতি মাসের ফি'} ৳{toBn(r.due.dueThisMonth.toLocaleString('en-IN'))}</p>
                       )}
                     </div>
                     <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
@@ -9513,15 +9649,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <div className="grid grid-cols-3 gap-2">
               <div className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3">
                 <p className={premiumSectionLabelCls}>{isEn ? 'This month' : 'চলতি মাস'}</p>
-                <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
+                <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>৳{toBn(allDuesSummary.currentMonthDue.toLocaleString('en-IN'))}</p>
               </div>
               <div className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3">
                 <p className={premiumSectionLabelCls}>{isEn ? '1 month old' : '১ মাস আগের'}</p>
-                <p className={`${premiumAmountCls} text-[#d97706] dark:text-amber-300`}>৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
+                <p className={`${premiumAmountCls} text-[#d97706] dark:text-amber-300`}>৳{toBn(cashierAging.oneMonthOld.toLocaleString('en-IN'))}</p>
               </div>
               <div className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3">
                 <p className={premiumSectionLabelCls}>{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
-                <p className={`${premiumAmountCls} text-[#be123c] dark:text-rose-300`}>৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
+                <p className={`${premiumAmountCls} text-[#be123c] dark:text-rose-300`}>৳{toBn(cashierAging.twoPlus.toLocaleString('en-IN'))}</p>
               </div>
             </div>
             <DuesAgingBar current={allDuesSummary.currentMonthDue} one={cashierAging.oneMonthOld} twoPlus={cashierAging.twoPlus} isEn={isEn} toBn={toBn} />
@@ -9534,7 +9670,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {cashierAging.agedRows.slice(0, 3).map(r => (
                   <button key={r.student.id} type="button" onClick={() => handleOpenModule('mobile_dues')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[32px]">
                     <span className="flex-1 min-w-0 truncate text-[12px] font-bold">{r.student.nameBn || r.student.name} <span className="text-[#8a93a8] font-semibold">· {r.student.classLevel}</span></span>
-                    <span className="shrink-0 text-[12px] font-black tabular-nums text-[#be123c] dark:text-rose-300">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
+                    <span className="shrink-0 text-[12px] font-black tabular-nums text-[#be123c] dark:text-rose-300">৳{toBn(r.aging.totalAged.toLocaleString('en-IN'))}</span>
                   </button>
                 ))}
               </div>
@@ -9567,15 +9703,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             </div>
             <div className="flex items-center justify-between text-[12px] font-semibold">
               <span>{isEn ? 'Income' : 'আয়'}</span>
-              <span className="shrink-0 tabular-nums whitespace-nowrap text-[#059669] dark:text-emerald-300 font-black">৳{toBn(principalMonthSummary.income.toLocaleString())}</span>
+              <span className="shrink-0 tabular-nums whitespace-nowrap text-[#059669] dark:text-emerald-300 font-black">৳{toBn(principalMonthSummary.income.toLocaleString('en-IN'))}</span>
             </div>
             <div className="flex items-center justify-between text-[12px] font-semibold">
               <span>{isEn ? 'Expense' : 'ব্যয়'}</span>
-              <span className="shrink-0 tabular-nums whitespace-nowrap text-[#dc2626] dark:text-rose-300 font-black">৳{toBn(principalMonthSummary.expense.toLocaleString())}</span>
+              <span className="shrink-0 tabular-nums whitespace-nowrap text-[#dc2626] dark:text-rose-300 font-black">৳{toBn(principalMonthSummary.expense.toLocaleString('en-IN'))}</span>
             </div>
             <div className="flex items-center justify-between text-[12px] font-black pt-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
               <span>{isEn ? 'Net' : 'নিট'}</span>
-              <span className={`${premiumNumberCls} shrink-0 whitespace-nowrap`}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
+              <span className={`${premiumNumberCls} shrink-0 whitespace-nowrap`}>৳{toBn(principalMonthSummary.net.toLocaleString('en-IN'))}</span>
             </div>
             {principalMonthSummary.attTotal === 0 ? (
               <p className="text-xs font-semibold text-[#8a93a8] py-1">
@@ -9611,11 +9747,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </div>
               <div className="flex items-center justify-between text-[12px] font-semibold">
                 <span>{isEn ? "This month's fee" : 'চলতি মাসের ফি'}</span>
-                <span className="font-black">৳{toBn(monthlyCollectionTrend.thisMonthExpected.toLocaleString())}</span>
+                <span className="font-black">৳{toBn(monthlyCollectionTrend.thisMonthExpected.toLocaleString('en-IN'))}</span>
               </div>
               <div className="flex items-center justify-between text-[12px] font-semibold">
                 <span>{isEn ? 'Paid this month' : 'এই মাসে আদায়'}</span>
-                <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString())}</span>
+                <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString('en-IN'))}</span>
               </div>
               <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                 <div className="h-full rounded-full bg-[var(--color-brand)]" style={{ width: `${monthlyCollectionTrend.thisMonthExpected > 0 ? Math.min(100, Math.round((monthlyCollectionTrend.thisMonthPaid / monthlyCollectionTrend.thisMonthExpected) * 100)) : 0}%` }} />

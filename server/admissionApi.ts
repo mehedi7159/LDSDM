@@ -41,6 +41,7 @@ import {
   decideAdmissionApply,
   validateAdmissionPayload,
 } from '../services/admissionApplicationIdentity.js';
+import { ONLINE_ADMISSION_ENABLED } from '../services/onlineAdmission.js';
 
 // Mirrors CANONICAL_PRIMARY_INSTITUTION_ID
 // (services/academicCoreService.ts) — server code must not import
@@ -205,6 +206,18 @@ function sendJson(res: ServerResponse, status: number, body: Record<string, any>
 export async function handleAdmissionApplyApi(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {
     sendJson(res, 405, { success: false, code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed' });
+    return;
+  }
+
+  // অনলাইন ভর্তি আপাতত বন্ধ (16 Dec 2026) — ফর্ম লুকানো থাকলেও
+  // সরাসরি API ডাকলে আবেদন জমা হবে না। চালু করতে
+  // services/onlineAdmission.ts-এ ONLINE_ADMISSION_ENABLED = true।
+  if (!ONLINE_ADMISSION_ENABLED) {
+    sendJson(res, 403, {
+      success: false,
+      code: 'ONLINE_ADMISSION_CLOSED',
+      message: 'অনলাইন ভর্তি আপাতত বন্ধ আছে। ভর্তির জন্য মাদ্রাসার অফিসে যোগাযোগ করুন।',
+    });
     return;
   }
 

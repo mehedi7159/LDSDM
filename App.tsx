@@ -1,4 +1,5 @@
 import { SUPER_ADMIN_EMAIL } from './services/appConfig';
+import { ONLINE_ADMISSION_ENABLED } from './services/onlineAdmission';
 import { normalizeRoleKey, roleHomeTab } from './services/roleResolution';
 import { resolveGuardianChildren } from './services/guardianScope';
 import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
@@ -923,17 +924,6 @@ const AppContent = () => {
           <p className="ldsdm-splash-status">
             {language === 'bn' ? 'অনুমোদন ও সেশন যাচাই করা হচ্ছে…' : 'Verifying authorization session…'}
           </p>
-          <div className="ldsdm-splash-actions">
-            <button onClick={() => setBypassAuthLoading(true)} className="ldsdm-splash-btn">
-              {language === 'bn' ? 'অ্যাপে প্রবেশ করুন' : 'Enter App'} →
-            </button>
-            {/* 5 Dec 2026 (audit fix, Problem 4): a guardian heading to
-                log in can reach the admission form from here too — the
-                loading screen previously showed only "অ্যাপে প্রবেশ করুন". */}
-            <button onClick={() => setUnauthScreen('admission')} className="ldsdm-splash-btn ldsdm-splash-btn-primary">
-              {language === 'bn' ? 'ভর্তির আবেদন' : 'Apply for Admission'} →
-            </button>
-          </div>
         </div>
       </div>
     );
@@ -949,7 +939,7 @@ const AppContent = () => {
             onViewResults={() => setUnauthScreen('results')}
             onAdminLogin={() => setUnauthScreen('login')}
             onStudentProfile={() => setUnauthScreen('student_profile')}
-            onAdmissionApply={() => setUnauthScreen('admission')}
+            onAdmissionApply={ONLINE_ADMISSION_ENABLED ? () => setUnauthScreen('admission') : undefined}
           />
         )}
         {unauthScreen === 'admission' && (
@@ -967,7 +957,7 @@ const AppContent = () => {
             initialView="results"
             onBack={() => setUnauthScreen('landing')}
             onStudentProfile={() => setUnauthScreen('student_profile')}
-            onAdmissionApply={() => setUnauthScreen('admission')}
+            onAdmissionApply={ONLINE_ADMISSION_ENABLED ? () => setUnauthScreen('admission') : undefined}
           />
         )}
         {unauthScreen === 'login' && (
@@ -975,7 +965,7 @@ const AppContent = () => {
             initialView="login"
             onBack={() => setUnauthScreen('landing')}
             onStudentProfile={() => setUnauthScreen('student_profile')}
-            onAdmissionApply={() => setUnauthScreen('admission')}
+            onAdmissionApply={ONLINE_ADMISSION_ENABLED ? () => setUnauthScreen('admission') : undefined}
           />
         )}
         {directVerifyData && (

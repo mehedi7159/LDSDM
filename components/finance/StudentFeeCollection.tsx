@@ -780,7 +780,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
   const handleCopyReminderSMS = (item: typeof studentFeeProfiles[0]) => {
     const s = item.student;
     const totalMonths = item.agedMonths;
-    const msg = `সম্মানিত অভিভাবক, আপনার সন্তান ${s.nameBn || s.name} (শ্রেণি: ${s.classLevel})-এর ${totalMonths} মাসের ফি বাবদ মোট ৳${item.totalDue.toLocaleString()} বকেয়া রয়েছে। মাদ্রাসার পরিচালনা ও উস্তাদদের বেতন নিয়মিত রাখতে দ্রুত ফি পরিশোধের অনুরোধ করা হচ্ছে। ধন্যবাদ।`;
+    const msg = `সম্মানিত অভিভাবক, আপনার সন্তান ${s.nameBn || s.name} (শ্রেণি: ${s.classLevel})-এর ${totalMonths} মাসের ফি বাবদ মোট ৳${item.totalDue.toLocaleString('en-IN')} বকেয়া রয়েছে। মাদ্রাসার পরিচালনা ও উস্তাদদের বেতন নিয়মিত রাখতে দ্রুত ফি পরিশোধের অনুরোধ করা হচ্ছে। ধন্যবাদ।`;
     navigator.clipboard.writeText(msg);
     showToast(isBn ? 'তাগাদা মেসেজ ক্লিপবোর্ডে কপি হয়েছে!' : 'Reminder notice copied to clipboard!');
   };
@@ -796,7 +796,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
     const totalMonths = item.agedMonths;
     const totalAmount = item.totalDue;
     if (totalMonths === 0) return null;
-    const msg = `সম্মানিত অভিভাবক, আপনার সন্তান ${s.nameBn || s.name} (শ্রেণি: ${s.classLevel})-এর ${totalMonths} মাসের ফি বাবদ মোট ৳${totalAmount.toLocaleString()} বকেয়া রয়েছে। অনুগ্রহ করে দ্রুত পরিশোধ করবেন। ধন্যবাদ।`;
+    const msg = `সম্মানিত অভিভাবক, আপনার সন্তান ${s.nameBn || s.name} (শ্রেণি: ${s.classLevel})-এর ${totalMonths} মাসের ফি বাবদ মোট ৳${totalAmount.toLocaleString('en-IN')} বকেয়া রয়েছে। অনুগ্রহ করে দ্রুত পরিশোধ করবেন। ধন্যবাদ।`;
     return `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`;
   };
 
@@ -988,12 +988,12 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                   </span>
                   {duesInfo && (
                     <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                      {isBn ? `বকেয়া: ৳${formatBanglaNumber(duesInfo.totalDue)} (${formatBanglaNumber(duesInfo.agedMonths)} মাস)` : `Due: ৳${duesInfo.totalDue.toLocaleString()} (${duesInfo.agedMonths} months)`}
+                      {isBn ? `বকেয়া: ৳${formatBanglaNumber(duesInfo.totalDue)} (${formatBanglaNumber(duesInfo.agedMonths)} মাস)` : `Due: ৳${duesInfo.totalDue.toLocaleString('en-IN')} (${duesInfo.agedMonths} months)`}
                     </span>
                   )}
                 </div>
                 <span className="font-black text-slate-900 dark:text-white font-mono text-sm shrink-0">
-                  ৳{isBn ? formatBanglaNumber(sub.amount) : sub.amount.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(sub.amount) : sub.amount.toLocaleString('en-IN')}
                 </span>
                 <div className="flex items-center gap-2 shrink-0">
                   <select
@@ -1048,7 +1048,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
           <div className="my-2.5">
             <div className="text-3xl sm:text-4xl font-black text-white flex items-baseline gap-1 font-mono">
               <span className="text-emerald-300 font-sans">৳</span>
-              <span>{isBn ? formatBanglaNumber(aggregateMetrics.totalCollectedFees) : aggregateMetrics.totalCollectedFees.toLocaleString()}</span>
+              <span>{isBn ? formatBanglaNumber(aggregateMetrics.totalCollectedFees) : aggregateMetrics.totalCollectedFees.toLocaleString('en-IN')}</span>
             </div>
             <p className="text-xs text-emerald-200/90 mt-0.5 flex items-center gap-1">
               <span>{isBn ? 'পরিশোধ করেছে:' : 'Paid:'}</span>
@@ -1080,13 +1080,13 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
           <div className="my-2">
             <div className="text-3xl sm:text-4xl font-black text-rose-600 dark:text-rose-400 flex items-baseline gap-1 font-mono">
               <span className="text-slate-700 dark:text-slate-200 font-sans">৳</span>
-              <span>{isBn ? formatBanglaNumber(aggregateMetrics.totalDueFees) : aggregateMetrics.totalDueFees.toLocaleString()}</span>
+              <span>{isBn ? formatBanglaNumber(aggregateMetrics.totalDueFees) : aggregateMetrics.totalDueFees.toLocaleString('en-IN')}</span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {isBn ? 'প্রদেয় মোট বাজেট:' : 'Total Expected:'} <strong className="text-slate-800 dark:text-slate-100 font-mono">৳{isBn ? formatBanglaNumber(aggregateMetrics.totalExpectedFees) : aggregateMetrics.totalExpectedFees.toLocaleString()}</strong>
+              {isBn ? 'প্রদেয় মোট বাজেট:' : 'Total Expected:'} <strong className="text-slate-800 dark:text-slate-100 font-mono">৳{isBn ? formatBanglaNumber(aggregateMetrics.totalExpectedFees) : aggregateMetrics.totalExpectedFees.toLocaleString('en-IN')}</strong>
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {isBn ? `চলতি মাসের ফি ৳${formatBanglaNumber(aggregateMetrics.currentMonthDueFees)} (এই মাস শেষে বকেয়া হবে)` : `This month's fee ৳${aggregateMetrics.currentMonthDueFees.toLocaleString()} (becomes due when the month ends)`}
+              {isBn ? `চলতি মাসের ফি ৳${formatBanglaNumber(aggregateMetrics.currentMonthDueFees)} (এই মাস শেষে বকেয়া হবে)` : `This month's fee ৳${aggregateMetrics.currentMonthDueFees.toLocaleString('en-IN')} (becomes due when the month ends)`}
             </p>
           </div>
 
@@ -1128,13 +1128,13 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
               {salaryBridgeMetrics.salaryGap === null
                 ? (isBn ? 'বেতন নির্ধারণ নেই — এই/গত মাসে বেতনের রেকর্ড নেই।' : 'No salary set — no salary record for this or last month.')
                 : salaryBridgeMetrics.salaryGap > 0 
-                  ? (isBn ? `বেতন ছাড়তে আরও প্রয়োজন ৳${formatBanglaNumber(salaryBridgeMetrics.salaryGap)}` : `Need ৳${salaryBridgeMetrics.salaryGap.toLocaleString()} more for salary`)
-                  : (isBn ? `উদ্বৃত্ত তহবিল সংরক্ষিত আছে ৳${formatBanglaNumber(salaryBridgeMetrics.salarySurplus)}` : `Surplus ৳${salaryBridgeMetrics.salarySurplus.toLocaleString()}`)}
+                  ? (isBn ? `বেতন ছাড়তে আরও প্রয়োজন ৳${formatBanglaNumber(salaryBridgeMetrics.salaryGap)}` : `Need ৳${salaryBridgeMetrics.salaryGap.toLocaleString('en-IN')} more for salary`)
+                  : (isBn ? `উদ্বৃত্ত তহবিল সংরক্ষিত আছে ৳${formatBanglaNumber(salaryBridgeMetrics.salarySurplus)}` : `Surplus ৳${salaryBridgeMetrics.salarySurplus.toLocaleString('en-IN')}`)}
             </p>
           </div>
 
           <div className="pt-2 border-t border-slate-200 dark:border-slate-700/80 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
-            <span>{isBn ? 'মাসিক বেতন বাজেট:' : 'Salary Obligation:'} <strong className="text-amber-600 dark:text-amber-300 font-mono">{salaryBridgeMetrics.monthlySalaryObligation === null ? '—' : `৳${isBn ? formatBanglaNumber(salaryBridgeMetrics.monthlySalaryObligation) : salaryBridgeMetrics.monthlySalaryObligation.toLocaleString()}`}</strong></span>
+            <span>{isBn ? 'মাসিক বেতন বাজেট:' : 'Salary Obligation:'} <strong className="text-amber-600 dark:text-amber-300 font-mono">{salaryBridgeMetrics.monthlySalaryObligation === null ? '—' : `৳${isBn ? formatBanglaNumber(salaryBridgeMetrics.monthlySalaryObligation) : salaryBridgeMetrics.monthlySalaryObligation.toLocaleString('en-IN')}`}</strong></span>
             <button
               onClick={() => setActiveSubTab('salary-bridge')}
               className="text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 font-bold flex items-center gap-0.5"
@@ -1375,7 +1375,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
 
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 font-mono">
-                      মাসিক প্রদেয়: ৳{isBn ? formatBanglaNumber(currentStructure.monthlyTuition + (currentStructure.boardingFee || 0)) : (currentStructure.monthlyTuition + (currentStructure.boardingFee || 0)).toLocaleString()}
+                      মাসিক প্রদেয়: ৳{isBn ? formatBanglaNumber(currentStructure.monthlyTuition + (currentStructure.boardingFee || 0)) : (currentStructure.monthlyTuition + (currentStructure.boardingFee || 0)).toLocaleString('en-IN')}
                     </span>
                   </div>
                 </div>
@@ -1533,7 +1533,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                   className="w-full font-bold text-sm py-3"
                 >
                   <Printer className="w-4 h-4 mr-2" />
-                  <span>{isBn ? `ফি জমা করুন ও রসিদ তৈরি করুন (মোট: ৳${formatBanglaNumber(computedTotal.net)})` : `Collect Fee & Print Receipt (৳${computedTotal.net.toLocaleString()})`}</span>
+                  <span>{isBn ? `ফি জমা করুন ও রসিদ তৈরি করুন (মোট: ৳${formatBanglaNumber(computedTotal.net)})` : `Collect Fee & Print Receipt (৳${computedTotal.net.toLocaleString('en-IN')})`}</span>
                 </Button>
               </div>
 
@@ -1572,18 +1572,18 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between text-slate-600 dark:text-slate-300">
                   <span>{isBn ? 'মোট ফি (Gross):' : 'Gross Total:'}</span>
-                  <span className="font-mono font-bold">৳ {isBn ? formatBanglaNumber(computedTotal.gross) : computedTotal.gross.toLocaleString()}</span>
+                  <span className="font-mono font-bold">৳ {isBn ? formatBanglaNumber(computedTotal.gross) : computedTotal.gross.toLocaleString('en-IN')}</span>
                 </div>
                 {computedTotal.discount > 0 && (
                   <div className="flex justify-between text-amber-600 dark:text-amber-400">
                     <span>{isBn ? 'বিশেষ ছাড় (Waiver):' : 'Waiver Discount:'}</span>
-                    <span className="font-mono font-bold">- ৳ {isBn ? formatBanglaNumber(computedTotal.discount) : computedTotal.discount.toLocaleString()}</span>
+                    <span className="font-mono font-bold">- ৳ {isBn ? formatBanglaNumber(computedTotal.discount) : computedTotal.discount.toLocaleString('en-IN')}</span>
                   </div>
                 )}
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex justify-between items-baseline">
                   <span className="text-sm font-bold text-slate-900 dark:text-white">{isBn ? 'মোট প্রদেয় (Net):' : 'Net Total:'}</span>
                   <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
-                    ৳ {isBn ? formatBanglaNumber(computedTotal.net) : computedTotal.net.toLocaleString()}
+                    ৳ {isBn ? formatBanglaNumber(computedTotal.net) : computedTotal.net.toLocaleString('en-IN')}
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 italic pt-1">
@@ -1764,16 +1764,16 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                           </span>
                         </td>
                         <td className="py-3 px-3 text-right font-mono font-bold text-slate-800 dark:text-slate-100">
-                          ৳{isBn ? formatBanglaNumber(item.monthlyExpected) : item.monthlyExpected.toLocaleString()}
+                          ৳{isBn ? formatBanglaNumber(item.monthlyExpected) : item.monthlyExpected.toLocaleString('en-IN')}
                         </td>
                         <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
-                          ৳{isBn ? formatBanglaNumber(item.paidThisMonth) : item.paidThisMonth.toLocaleString()}
+                          ৳{isBn ? formatBanglaNumber(item.paidThisMonth) : item.paidThisMonth.toLocaleString('en-IN')}
                         </td>
                         <td className="py-3 px-3 text-right font-mono font-black">
                           {hasDue ? (
                             <span className="inline-block text-right">
                               <span className="text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 rounded border border-rose-200 dark:border-rose-800">
-                                ৳{isBn ? formatBanglaNumber(dueShown) : dueShown.toLocaleString()}
+                                ৳{isBn ? formatBanglaNumber(dueShown) : dueShown.toLocaleString('en-IN')}
                               </span>
                               <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
                                 {item.totalDue > 0
@@ -1837,9 +1837,9 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                                 <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
                                   {isBn ? `গত ১২ সমাপ্ত মাস (${monthFull(hist.from)} ${formatBanglaNumber(Number(hist.from.split('-')[0]))} – ${monthFull(hist.to)} ${formatBanglaNumber(Number(hist.to.split('-')[0]))})` : `Last 12 finished months (${monthFull(hist.from)} ${hist.from.split('-')[0]} – ${monthFull(hist.to)} ${hist.to.split('-')[0]})`}
                                   {hist.dueMonths > 0
-                                    ? (isBn ? ` · ${formatBanglaNumber(hist.dueMonths)} মাস বকেয়া · ৳${formatBanglaNumber(hist.dueAmount)}` : ` · ${hist.dueMonths} months due · ৳${hist.dueAmount.toLocaleString()}`)
+                                    ? (isBn ? ` · ${formatBanglaNumber(hist.dueMonths)} মাস বকেয়া · ৳${formatBanglaNumber(hist.dueAmount)}` : ` · ${hist.dueMonths} months due · ৳${hist.dueAmount.toLocaleString('en-IN')}`)
                                     : (isBn ? ' · সব মাস পরিশোধিত' : ' · All months paid')}
-                                  {item.dueThisMonth > 0 && (isBn ? ` + চলতি মাস ৳${formatBanglaNumber(item.dueThisMonth)}` : ` + current month ৳${item.dueThisMonth.toLocaleString()}`)}
+                                  {item.dueThisMonth > 0 && (isBn ? ` + চলতি মাস ৳${formatBanglaNumber(item.dueThisMonth)}` : ` + current month ৳${item.dueThisMonth.toLocaleString('en-IN')}`)}
                                 </span>
                                 {waLink && (
                                   <a
@@ -1856,7 +1856,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                                 {hist.months.map(cell => (
                                   <div
                                     key={cell.month}
-                                    title={`${monthFull(cell.month)} ${cell.month.split('-')[0]}: ${cell.status === 'paid' ? (isBn ? 'পরিশোধিত' : 'Paid') : cell.status === 'partial' ? (isBn ? `আংশিক ৳${formatBanglaNumber(cell.paid)}` : `Partial ৳${cell.paid.toLocaleString()}`) : cell.status === 'unpaid' ? (isBn ? 'বাকি' : 'Due') : (isBn ? 'হিসাবের শুরুর আগের মাস' : 'Before the counted start')}`}
+                                    title={`${monthFull(cell.month)} ${cell.month.split('-')[0]}: ${cell.status === 'paid' ? (isBn ? 'পরিশোধিত' : 'Paid') : cell.status === 'partial' ? (isBn ? `আংশিক ৳${formatBanglaNumber(cell.paid)}` : `Partial ৳${cell.paid.toLocaleString('en-IN')}`) : cell.status === 'unpaid' ? (isBn ? 'বাকি' : 'Due') : (isBn ? 'হিসাবের শুরুর আগের মাস' : 'Before the counted start')}`}
                                     className={`rounded-lg border px-1 py-1.5 text-center ${
                                       cell.status === 'paid'
                                         ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400'
@@ -1869,7 +1869,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                                   >
                                     <div className="text-[10px] font-bold leading-tight">{monthShort(cell.month)}</div>
                                     <div className="text-[10px] leading-tight mt-0.5">
-                                      {cell.status === 'paid' ? (isBn ? 'দেওয়া' : 'Paid') : cell.status === 'partial' ? (isBn ? `৳${formatBanglaNumber(cell.paid)}` : `৳${cell.paid.toLocaleString()}`) : cell.status === 'unpaid' ? (isBn ? 'বাকি' : 'Due') : '—'}
+                                      {cell.status === 'paid' ? (isBn ? 'দেওয়া' : 'Paid') : cell.status === 'partial' ? (isBn ? `৳${formatBanglaNumber(cell.paid)}` : `৳${cell.paid.toLocaleString('en-IN')}`) : cell.status === 'unpaid' ? (isBn ? 'বাকি' : 'Due') : '—'}
                                     </div>
                                   </div>
                                 ))}
@@ -1954,21 +1954,21 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                 <div className="bg-slate-50 dark:bg-white/10 rounded-xl p-3 text-center border border-slate-200/80 dark:border-white/10">
                   <span className="text-[11px] text-slate-500 dark:text-slate-300 block">{isBn ? 'মোট উস্তাদ বেতন বাজেট' : 'Monthly Salary Budget'}</span>
                   <span className="text-lg font-black text-slate-900 dark:text-white font-mono">
-                    {salaryBridgeMetrics.monthlySalaryObligation === null ? '—' : `৳ ${isBn ? formatBanglaNumber(salaryBridgeMetrics.monthlySalaryObligation) : salaryBridgeMetrics.monthlySalaryObligation.toLocaleString()}`}
+                    {salaryBridgeMetrics.monthlySalaryObligation === null ? '—' : `৳ ${isBn ? formatBanglaNumber(salaryBridgeMetrics.monthlySalaryObligation) : salaryBridgeMetrics.monthlySalaryObligation.toLocaleString('en-IN')}`}
                   </span>
                 </div>
 
                 <div className="bg-slate-50 dark:bg-white/10 rounded-xl p-3 text-center border border-slate-200/80 dark:border-white/10">
                   <span className="text-[11px] text-emerald-600 dark:text-emerald-300 block">{isBn ? 'ছাত্র ফি থেকে আদায়কৃত' : 'Student Inflow Collected'}</span>
                   <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono">
-                    + ৳ {isBn ? formatBanglaNumber(salaryBridgeMetrics.studentFeeInflow) : salaryBridgeMetrics.studentFeeInflow.toLocaleString()}
+                    + ৳ {isBn ? formatBanglaNumber(salaryBridgeMetrics.studentFeeInflow) : salaryBridgeMetrics.studentFeeInflow.toLocaleString('en-IN')}
                   </span>
                 </div>
 
                 <div className="bg-slate-50 dark:bg-white/10 rounded-xl p-3 text-center border border-slate-200/80 dark:border-white/10">
                   <span className="text-[11px] text-amber-600 dark:text-amber-300 block">{isBn ? 'বেতন পরিশোধে আরও প্রয়োজন' : 'Remaining Gap to Collect'}</span>
                   <span className="text-lg font-black text-amber-600 dark:text-amber-400 font-mono">
-                    {salaryBridgeMetrics.salaryGap === null ? '—' : `৳ ${isBn ? formatBanglaNumber(salaryBridgeMetrics.salaryGap) : salaryBridgeMetrics.salaryGap.toLocaleString()}`}
+                    {salaryBridgeMetrics.salaryGap === null ? '—' : `৳ ${isBn ? formatBanglaNumber(salaryBridgeMetrics.salaryGap) : salaryBridgeMetrics.salaryGap.toLocaleString('en-IN')}`}
                   </span>
                 </div>
               </div>
@@ -1992,7 +1992,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
 
                     <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-300">
                       <span>{isBn ? 'সংগৃহীত ফি:' : 'Collected:'}</span>
-                      <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono">৳{isBn ? formatBanglaNumber(c.collected) : c.collected.toLocaleString()}</span>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono">৳{isBn ? formatBanglaNumber(c.collected) : c.collected.toLocaleString('en-IN')}</span>
                     </div>
 
                     <ProgressBar value={c.salaryContributionShare * 2} tone="brand" />
@@ -2029,15 +2029,15 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                 <div className="space-y-1.5 text-xs">
                   <div className="flex justify-between text-slate-600 dark:text-slate-300">
                     <span>{isBn ? 'প্রদেয় মোট ফি:' : 'Expected Fee:'}</span>
-                    <span className="font-mono font-bold text-slate-800 dark:text-slate-100">৳{isBn ? formatBanglaNumber(c.expected) : c.expected.toLocaleString()}</span>
+                    <span className="font-mono font-bold text-slate-800 dark:text-slate-100">৳{isBn ? formatBanglaNumber(c.expected) : c.expected.toLocaleString('en-IN')}</span>
                   </div>
                   <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
                     <span>{isBn ? 'আদায় হয়েছে:' : 'Collected:'}</span>
-                    <span className="font-mono font-bold">+ ৳{isBn ? formatBanglaNumber(c.collected) : c.collected.toLocaleString()}</span>
+                    <span className="font-mono font-bold">+ ৳{isBn ? formatBanglaNumber(c.collected) : c.collected.toLocaleString('en-IN')}</span>
                   </div>
                   <div className="flex justify-between text-rose-600 dark:text-rose-400">
                     <span>{isBn ? 'আদায় বাকি (বকেয়া):' : 'Pending Dues:'}</span>
-                    <span className="font-mono font-bold">৳{isBn ? formatBanglaNumber(c.due) : c.due.toLocaleString()}</span>
+                    <span className="font-mono font-bold">৳{isBn ? formatBanglaNumber(c.due) : c.due.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
 
@@ -2073,12 +2073,12 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
               <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-2">{isBn ? 'মাধ্যমভিত্তিক আদায়' : 'Collection by Method'}</p>
               <div className="flex flex-wrap gap-2">
                 <span className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100">
-                  {isBn ? 'মোট' : 'Total'} · ৳{isBn ? formatBanglaNumber(methodSummary.totalAmount) : methodSummary.totalAmount.toLocaleString()}
+                  {isBn ? 'মোট' : 'Total'} · ৳{isBn ? formatBanglaNumber(methodSummary.totalAmount) : methodSummary.totalAmount.toLocaleString('en-IN')}
                   <span className="ml-1 font-semibold text-slate-500 dark:text-slate-400">({isBn ? `${formatBanglaNumber(methodSummary.totalCount)}টি` : `${methodSummary.totalCount} txns`})</span>
                 </span>
                 {methodSummary.rows.map(r => (
                   <span key={r.code} className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    {paymentMethodLabel(r.code, isBn)} · ৳{isBn ? formatBanglaNumber(r.amount) : r.amount.toLocaleString()}
+                    {paymentMethodLabel(r.code, isBn)} · ৳{isBn ? formatBanglaNumber(r.amount) : r.amount.toLocaleString('en-IN')}
                     <span className="ml-1 font-semibold text-slate-500 dark:text-slate-400">({isBn ? `${formatBanglaNumber(r.count)}টি` : `${r.count} txns`})</span>
                   </span>
                 ))}
@@ -2118,7 +2118,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                       <td className="py-3 px-3 font-mono text-slate-700 dark:text-slate-200">{tx.feeMonth || '---'}</td>
                       <td className="py-3 px-3 text-slate-600 dark:text-slate-300">{paymentMethodLabel(tx.paymentMethod, isBn)}</td>
                       <td className="py-3 px-3 text-right font-mono font-black text-emerald-700 dark:text-emerald-400">
-                        + ৳{isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString()}
+                        + ৳{isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString('en-IN')}
                       </td>
                       <td className="py-3 px-3 text-center">
                         <button

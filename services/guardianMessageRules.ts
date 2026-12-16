@@ -227,7 +227,7 @@ export function buildFeeReminderBody(args: {
   // payable (StaffMobileApp passes dueThisMonth there); for a total
   // it misleads. Same honest wording as StaffMobileApp's aged
   // reminder ("পুরনো মাসসহ মোট ৳X বকেয়া রয়েছে").
-  const base = `আসসালামু আলাইকুম। ${args.institutionName}-এর শিক্ষার্থী ${args.studentName} (${args.classLevel})-এর পুরনো মাসসহ মোট ৳${args.dueAmount.toLocaleString()} বকেয়া রয়েছে। মাদরাসার সার্বিক পরিচালনা নিয়মিত রাখতে অনুগ্রহপূর্বক দ্রুত বকেয়া পরিশোধ করার অনুরোধ করা হলো। জাযাকাল্লাহু খাইরান।`;
+  const base = `আসসালামু আলাইকুম। ${args.institutionName}-এর শিক্ষার্থী ${args.studentName} (${args.classLevel})-এর পুরনো মাসসহ মোট ৳${args.dueAmount.toLocaleString('en-IN')} বকেয়া রয়েছে। মাদরাসার সার্বিক পরিচালনা নিয়মিত রাখতে অনুগ্রহপূর্বক দ্রুত বকেয়া পরিশোধ করার অনুরোধ করা হলো। জাযাকাল্লাহু খাইরান।`;
   const lines = [base];
   const months = formatDueMonths(args.dueMonths);
   if (months) lines.push(`বকেয়া মাস: ${months}।`);

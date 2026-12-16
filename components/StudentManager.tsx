@@ -6,6 +6,7 @@ import { Student } from '../types';
 import { formatNumber, getStudentRoll } from '../services/utils';
 import { normalizeGuardianPin } from '../services/guardianPin';
 import { showSecondName } from '../services/displayNames';
+import { recordedGender, suggestGenderFromName, genderCounts, classGenderCounts, matchesGenderFilter, autoGenderForForm, type GenderFilter } from '../services/studentGender';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { 
@@ -182,6 +183,9 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterClass, setFilterClass] = useState<string>('All');
+  const [filterGender, setFilterGender] = useState<GenderFilter>('all');
+  const [genderBulkArmed, setGenderBulkArmed] = useState(false);
+  const [formGenderTouched, setFormGenderTouched] = useState(false);
   const [sortBy, setSortBy] = useState<'roll' | 'studentId' | 'name' | 'classLevel'>('roll');
   const [listView, setListView] = useState<'table' | 'cards'>(() => typeof window !== 'undefined' && window.innerWidth < 768 ? 'cards' : 'table');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -258,7 +262,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     roll: '',
     name: '',
     nameBn: '',
-    gender: 'male',
+    gender: '',
     dateOfBirth: '',
     bloodGroup: '',
     fatherName: '',
@@ -316,6 +320,13 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     if (!valResult.isValid) {
       const firstErr = Object.values(valResult.errors)[0];
       setError(firstErr);
+      return false;
+    }
+
+    // ছেলে/মেয়ে (16 Dec 2026): নাম থেকে বসে; দ্বিধার নামে খালি
+    // থাকলে নিজে বাছতে হবে — ভুল হলে পরে ঠিক করা যাবে।
+    if (!formData.gender) {
+      setError(language === 'bn' ? 'ছেলে না মেয়ে, বাছুন।' : 'Choose boy or girl.');
       return false;
     }
 
@@ -626,7 +637,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       roll: getStudentRoll(student),
       name: student.name || '',
       nameBn: student.nameBn || '',
-      gender: (student.gender as any) || 'male',
+      gender: (student.gender as any) || autoGenderForForm(student.nameBn || '', student.name || '', '', false),
       dateOfBirth: student.dateOfBirth || '',
       bloodGroup: student.bloodGroup || '',
       fatherName: student.fatherName || '',
@@ -652,6 +663,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       feeFundAmount: student.feeFundAmount ? String(student.feeFundAmount) : '',
       feeFundSource: student.feeFundSource || '',
     });
+    setFormGenderTouched(!!recordedGender(student));
     setEditingId(student.id);
     setError(null);
     setSuccess(false);
@@ -660,6 +672,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
   };
 
   const resetForm = (targetClass?: string) => {
+    setFormGenderTouched(false);
     const defaultClass = targetClass || (filterClass !== 'All' ? filterClass : (classes[0]?.name || ''));
     setEditingId(null);
     const defaultStatus: 'Active' | 'Inactive' | 'Former' = 
@@ -671,7 +684,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       roll: '',
       name: '',
       nameBn: '',
-      gender: 'male',
+      gender: '',
       dateOfBirth: '',
       bloodGroup: '',
       fatherName: '',
@@ -890,9 +903,58 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     ? baseList.filter(s => allowedClasses.includes(s.classLevel) || (s.classId && allowedClasses.includes(s.classId)))
     : baseList;
 
+  const desktopGenderCounts = genderCounts(scopedBaseList);
+  const desktopClassGender = classGenderCounts(
+    scopedBaseList,
+    availableClasses.map((c: any) => c.name).filter(Boolean),
+  );
+  // ছেলে/মেয়ে নিশ্চিত করা (16 Dec 2026): নামের ধারণা শুধু suggestion —
+  // রেকর্ড বদলায় কেবল এই বোতামে, updateStudent + cloud confirm দিয়ে।
+  const confirmStudentGender = (student: Student, g: 'male' | 'female') => {
+    const res = updateStudent({ ...student, gender: g });
+    if (res?.error) { setError(res.error); return; }
+    setSuccess(true);
+    setTimeout(() => setSuccess(false), 2000);
+    void confirmStudentsCloudSync(res.students).then((confirmResult: any) => {
+      if (!confirmResult.success) {
+        setPendingStudentSave(res.students);
+        setPendingStudentId(student.id);
+        setPendingSaveError(confirmResult.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
+      }
+    });
+  };
+
+  const ambiguousGenderStudents = scopedBaseList.filter(
+    st => !recordedGender(st) && !suggestGenderFromName(st.nameBn, st.name),
+  );
+  // নিশ্চিত ধারণা এক চাপে (16 Dec 2026): শুধু strong নাম, অধ্যক্ষের
+  // নিশ্চিতকরণেই save — bulk তালিকা + cloud confirm (delta queue হয়)।
+  const confirmStrongGenderSuggestions = () => {
+    if (!genderBulkArmed) { setGenderBulkArmed(true); return; }
+    setGenderBulkArmed(false);
+    let changed = 0;
+    const next = students.map((st: Student) => {
+      if (recordedGender(st)) return st;
+      const sug = suggestGenderFromName(st.nameBn, st.name);
+      if (sug?.confidence !== 'strong') return st;
+      changed++;
+      return { ...st, gender: sug.gender };
+    });
+    if (!changed) return;
+    bulkUpdateStudents(next);
+    setSuccess(true);
+    setTimeout(() => setSuccess(false), 2000);
+    void confirmStudentsCloudSync(next).then((confirmResult: any) => {
+      if (!confirmResult.success) {
+        setPendingStudentSave(next);
+        setPendingSaveError(confirmResult.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
+      }
+    });
+  };
+
   const filteredStudents = scopedBaseList
     .filter(s => {
-      const matchesClass = filterClass === 'All' || s.classLevel === filterClass;
+      const matchesClass = (filterClass === 'All' || s.classLevel === filterClass) && matchesGenderFilter(s, filterGender);
       const term = searchTerm.toLowerCase().trim();
       if (!term) return matchesClass;
       // Master audit F11: search '1' must find roll '১' (and a typed
@@ -1629,6 +1691,78 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
         </div>
       </div>
 
+      {/* ছেলে/মেয়ে আলাদা তালিকা (16 Dec 2026) */}
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-100 dark:border-slate-800 space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {([
+            ['all', language === 'bn' ? 'সবাই' : 'All', scopedBaseList.length],
+            ['male', language === 'bn' ? 'ছেলে' : 'Boys', desktopGenderCounts.male],
+            ['female', language === 'bn' ? 'মেয়ে' : 'Girls', desktopGenderCounts.female],
+            ['unknown', language === 'bn' ? 'তথ্য নেই' : 'No info', desktopGenderCounts.unknown],
+          ] as [GenderFilter, string, number][]).map(([id, label, n]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilterGender(id)}
+              className={`px-3.5 py-2 rounded-full text-xs font-bold cursor-pointer border ${filterGender === id ? 'text-white border-transparent' : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700'}`}
+              style={filterGender === id ? { backgroundColor: 'var(--color-brand)' } : undefined}
+            >
+              {label} {formatNumber(n, language)}
+            </button>
+          ))}
+          {desktopGenderCounts.unknown > 0 && (
+            <span className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+              {language === 'bn'
+                ? `নাম থেকে ধারণা: ছেলে ${formatNumber(desktopGenderCounts.suggestedMale, language)} জন, মেয়ে ${formatNumber(desktopGenderCounts.suggestedFemale, language)} জন — নিশ্চিত করলেই সংরক্ষিত হবে`
+                : `Name suggests ${desktopGenderCounts.suggestedMale} boys, ${desktopGenderCounts.suggestedFemale} girls — saved only on confirm`}
+            </span>
+          )}
+        </div>
+        {canEdit && (desktopGenderCounts.strongMale + desktopGenderCounts.strongFemale) > 0 && (
+          <button
+            type="button"
+            onClick={confirmStrongGenderSuggestions}
+            className={`px-4 py-2.5 rounded-xl text-xs font-black cursor-pointer text-white ${genderBulkArmed ? 'bg-amber-600' : ''}`}
+            style={genderBulkArmed ? undefined : { backgroundColor: 'var(--color-brand)' }}
+          >
+            {genderBulkArmed
+              ? (language === 'bn' ? 'নিশ্চিত করতে আবার চাপুন' : 'Tap again to confirm')
+              : `${language === 'bn' ? 'নিশ্চিত ধারণা এক চাপে সংরক্ষণ করুন' : 'Save confident name guesses in one tap'} (${formatNumber(desktopGenderCounts.strongMale + desktopGenderCounts.strongFemale, language)} ${language === 'bn' ? 'জন' : 'students'})`}
+          </button>
+        )}
+        {ambiguousGenderStudents.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-xs font-black text-amber-700 dark:text-amber-300">
+              {language === 'bn' ? 'সিদ্ধান্ত দরকার' : 'Decision needed'} · {formatNumber(ambiguousGenderStudents.length, language)} {language === 'bn' ? 'টি নামে দ্বিধা আছে' : 'names are unclear'}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {ambiguousGenderStudents.slice(0, 30).map(student => (
+                <span key={student.id} className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-gray-800 dark:text-slate-100">
+                  {student.nameBn || student.name} · {student.classLevel}
+                  {canEdit && (['male', 'female'] as const).map(g => (
+                    <button key={g} type="button" onClick={() => confirmStudentGender(student, g)} className="px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700">
+                      {g === 'male' ? (language === 'bn' ? 'ছেলে' : 'Boy') : (language === 'bn' ? 'মেয়ে' : 'Girl')}
+                    </button>
+                  ))}
+                </span>
+              ))}
+            </div>
+            {ambiguousGenderStudents.length > 30 && (
+              <p className="text-[11px] text-gray-400">{language === 'bn' ? 'প্রথম ৩০ জন দেখানো হচ্ছে।' : 'Showing first 30.'}</p>
+            )}
+          </div>
+        )}
+        {desktopClassGender.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {desktopClassGender.map(r => (
+              <span key={r.classLevel} className="text-[11px] font-bold px-2.5 py-1.5 rounded-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200">
+                {r.classLevel}: {language === 'bn' ? 'ছাত্র' : 'Boys'} {formatNumber(r.male, language)} · {language === 'bn' ? 'ছাত্রী' : 'Girls'} {formatNumber(r.female, language)}{r.unknown > 0 ? ` · ${language === 'bn' ? 'তথ্য নেই' : 'no info'} ${formatNumber(r.unknown, language)}` : ''}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Student List Container */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 overflow-hidden">
         {/* Desktop Table View */}
@@ -1716,6 +1850,29 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                       {/* Job 0 (instant save): badge for a record whose
                           background cloud confirm failed — see StudentCard. */}
                       {isStudentRowBadged(student.id) && <UnconfirmedBadge isBn={language === 'bn'} />}
+                      {!recordedGender(student) && (() => {
+                        const sug = suggestGenderFromName(student.nameBn, student.name);
+                        return (
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                              {sug
+                                ? `${language === 'bn' ? 'নাম থেকে ধারণা' : 'Name suggests'}: ${sug.gender === 'male' ? (language === 'bn' ? 'ছেলে' : 'boy') : (language === 'bn' ? 'মেয়ে' : 'girl')}`
+                                : (language === 'bn' ? 'ছেলে/মেয়ে তথ্য নেই' : 'Boy/girl info missing')}
+                            </span>
+                            {canEdit && (['male', 'female'] as const).map(g => (
+                              <button
+                                key={g}
+                                type="button"
+                                onClick={() => confirmStudentGender(student, g)}
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer border ${sug?.gender === g ? 'text-white border-transparent' : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700'}`}
+                                style={sug?.gender === g ? { backgroundColor: 'var(--color-brand)' } : undefined}
+                              >
+                                {g === 'male' ? (language === 'bn' ? 'ছেলে ✓' : 'Boy ✓') : (language === 'bn' ? 'মেয়ে ✓' : 'Girl ✓')}
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-gray-600 dark:text-slate-300 whitespace-nowrap font-medium">
                       <span>{language === 'bn' ? (t(`cls_${student.classLevel.replace(' ', '')}` as any) || student.classLevel) : student.classLevel}</span>
@@ -2119,14 +2276,14 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                     <label className="text-xs font-bold text-gray-700 dark:text-slate-200">{language === 'bn' ? 'প্রতিষ্ঠান নির্ধারিত মাসিক ফি (৳)' : 'Institute Monthly Fee (৳)'}</label>
                     {feeStructForClass ? (
                       <div className="w-full border border-gray-200 dark:border-slate-700 rounded-xl p-2.5 text-xs font-bold bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300">
-                        ৳{feeArrangement.baseAmount.toLocaleString()}
+                        ৳{feeArrangement.baseAmount.toLocaleString('en-IN')}
                         {(() => {
                           const tuition = amountFor(feeStructForClass, 'tuition');
                           const foodOn = isFeeTypeEnabled(feeTypes, 'food');
                           const food = foodOn ? amountFor(feeStructForClass, 'food') : 0;
                           if (tuition <= 0 && food <= 0) return null;
-                          const parts = [`${language === 'bn' ? 'টিউশন' : 'Tuition'} ৳${tuition.toLocaleString()}`];
-                          if (food > 0) parts.push(`${language === 'bn' ? 'বোর্ডিং' : 'Boarding'} ৳${food.toLocaleString()}`);
+                          const parts = [`${language === 'bn' ? 'টিউশন' : 'Tuition'} ৳${tuition.toLocaleString('en-IN')}`];
+                          if (food > 0) parts.push(`${language === 'bn' ? 'বোর্ডিং' : 'Boarding'} ৳${food.toLocaleString('en-IN')}`);
                           return (
                             <span className="block text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
                               {parts.join(' + ')}
@@ -2222,23 +2379,23 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                 <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-1.5">
                   <div className="flex justify-between text-xs font-semibold text-gray-700 dark:text-slate-200">
                     <span>{language === 'bn' ? 'প্রতিষ্ঠান ফি' : 'Institute Fee'}</span>
-                    <span className="font-mono">৳{feeArrangement.baseAmount.toLocaleString()}</span>
+                    <span className="font-mono">৳{feeArrangement.baseAmount.toLocaleString('en-IN')}</span>
                   </div>
                   {feeArrangement.waiverAmount > 0 && (
                     <div className="flex justify-between text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                       <span>{language === 'bn' ? 'ছাড় (ওয়েভার)' : 'Waiver'}</span>
-                      <span className="font-mono">− ৳{feeArrangement.waiverAmount.toLocaleString()}</span>
+                      <span className="font-mono">− ৳{feeArrangement.waiverAmount.toLocaleString('en-IN')}</span>
                     </div>
                   )}
                   {feeArrangement.fundAmount > 0 && (
                     <div className="flex justify-between text-xs font-semibold text-teal-700 dark:text-teal-400">
                       <span>{feeArrangement.fundSource || (language === 'bn' ? 'ফান্ড থেকে' : 'From Fund')}</span>
-                      <span className="font-mono">− ৳{feeArrangement.fundAmount.toLocaleString()}</span>
+                      <span className="font-mono">− ৳{feeArrangement.fundAmount.toLocaleString('en-IN')}</span>
                     </div>
                   )}
                   <div className="flex justify-between items-center border-t border-slate-200 dark:border-slate-700 pt-1.5">
                     <span className="text-xs font-extrabold text-gray-900 dark:text-white">{language === 'bn' ? 'শিক্ষার্থী দেবে (মাসিক)' : 'Student Pays (Monthly)'}</span>
-                    <span className="text-base font-extrabold text-[var(--color-brand)] dark:text-teal-300 font-mono">৳{feeArrangement.payableAmount.toLocaleString()}</span>
+                    <span className="text-base font-extrabold text-[var(--color-brand)] dark:text-teal-300 font-mono">৳{feeArrangement.payableAmount.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
               </div>
@@ -2256,7 +2413,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                       type="text" 
                       className="w-full border border-gray-200 dark:border-slate-700 rounded-xl p-2.5 text-xs font-semibold focus:ring-2 focus:ring-[var(--color-brand-ring)] bg-white dark:bg-slate-900 text-gray-900 dark:text-white" 
                       value={formData.name || ''} 
-                      onChange={e => setFormData({...formData, name: e.target.value})} 
+                      onChange={e => setFormData({...formData, name: e.target.value, gender: autoGenderForForm(formData.nameBn, e.target.value, formData.gender, formGenderTouched)})} 
                       placeholder="e.g. Abdullah Al Mamun"
                     />
                   </div>
@@ -2266,7 +2423,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                       type="text" 
                       className="w-full border border-gray-200 dark:border-slate-700 rounded-xl p-2.5 text-xs font-semibold focus:ring-2 focus:ring-[var(--color-brand-ring)] bg-white dark:bg-slate-900 text-gray-900 dark:text-white font-bangla" 
                       value={formData.nameBn || ''} 
-                      onChange={e => setFormData({...formData, nameBn: e.target.value})} 
+                      onChange={e => setFormData({...formData, nameBn: e.target.value, gender: autoGenderForForm(e.target.value, formData.name, formData.gender, formGenderTouched)})} 
                       placeholder="যেমন: আব্দুল্লাহ আল মামুন"
                     />
                   </div>
@@ -2277,9 +2434,10 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                     <label className="text-xs font-bold text-gray-700 dark:text-slate-200">{language === 'bn' ? 'লিঙ্গ' : 'Gender'}</label>
                     <select 
                       className="w-full border border-gray-200 dark:border-slate-700 rounded-xl p-2.5 text-xs font-semibold focus:ring-2 focus:ring-[var(--color-brand-ring)] bg-white dark:bg-slate-900 text-gray-900 dark:text-white" 
-                      value={formData.gender || 'male'} 
-                      onChange={e => setFormData({...formData, gender: e.target.value as any})}
+                      value={formData.gender || ''} 
+                      onChange={e => { setFormGenderTouched(true); setFormData({...formData, gender: e.target.value as any}); }}
                     >
+                      <option value="">{language === 'bn' ? 'বাছুন (নামে দ্বিধা)' : 'Choose'}</option>
                       <option value="male">{language === 'bn' ? 'ছাত্র (Male)' : 'Male'}</option>
                       <option value="female">{language === 'bn' ? 'ছাত্রী (Female)' : 'Female'}</option>
                       <option value="other">{language === 'bn' ? 'অন্যান্য (Other)' : 'Other'}</option>

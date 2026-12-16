@@ -36,7 +36,7 @@ check('splash inside #root (React replaces it)', html.indexOf('id="root"') < htm
 
 // --- App auth-loading matches the same design ---
 check('auth-loading uses shared splash classes', /ldsdm-splash/.test(app));
-check('auth-loading keeps enter + admission doors', app.includes('অ্যাপে প্রবেশ করুন') && app.includes('ভর্তির আবেদন'));
+check('auth-loading splash has no buttons (16 Dec evening)', !app.includes('অ্যাপে প্রবেশ করুন') && !app.includes('ldsdm-splash-actions'));
 check('auth-loading keeps session status text', app.includes('অনুমোদন ও সেশন যাচাই করা হচ্ছে'));
 check('old slate-900 auth screen gone', !/min-h-screen bg-slate-900 flex flex-col items-center justify-center text-white/.test(app));
 

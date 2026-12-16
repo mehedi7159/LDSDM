@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useTheme } from '../../context/ThemeContext';
 import { calculateTotalDues, localMonthStr, academicYearFallbackStartMonth } from '../../services/studentDuesService';
 import { getStudentPin } from '../../services/guardianPin';
+import { autoGenderForForm } from '../../services/studentGender';
 import { 
   Users, 
   Globe, 
@@ -273,8 +274,9 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
   // (prefill, approved only) and the delete confirmation.
   const [confirmAdmitApp, setConfirmAdmitApp] = useState<AdmissionApplication | null>(null);
   const [confirmDeleteApp, setConfirmDeleteApp] = useState<AdmissionApplication | null>(null);
+  const [newAdmissionGenderTouched, setNewAdmissionGenderTouched] = useState(false);
   const [newAdmissionForm, setNewAdmissionForm] = useState<Partial<AdmissionApplication>>({
-    gender: 'male',
+    gender: '' as any,
     isResidential: false,
     desiredClass: classes[0]?.name || ''
   });
@@ -1215,10 +1217,23 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
                     <input
                       type="text"
                       value={newAdmissionForm.applicantNameBn || ''}
-                      onChange={(e) => setNewAdmissionForm({ ...newAdmissionForm, applicantNameBn: e.target.value, applicantName: e.target.value })}
+                      onChange={(e) => setNewAdmissionForm({ ...newAdmissionForm, applicantNameBn: e.target.value, applicantName: e.target.value, gender: autoGenderForForm(e.target.value, e.target.value, newAdmissionForm.gender || '', newAdmissionGenderTouched) as any })}
                       placeholder="যেমন: মোঃ আব্দুল্লাহ"
                       className="w-full p-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-teal-500"
                     />
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-700 dark:text-slate-200 block mb-1">{isBn ? 'লিঙ্গ' : 'Gender'}{!newAdmissionForm.gender ? (isBn ? ' — নামে দ্বিধা, নিজে বাছুন' : ' — choose') : ''}</label>
+                    <select
+                      value={newAdmissionForm.gender || ''}
+                      onChange={(e) => { setNewAdmissionGenderTouched(true); setNewAdmissionForm({ ...newAdmissionForm, gender: e.target.value as any }); }}
+                      className="w-full p-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-teal-500"
+                    >
+                      <option value="">{isBn ? 'বাছুন' : 'Choose'}</option>
+                      <option value="male">{isBn ? 'ছাত্র (Male)' : 'Male'}</option>
+                      <option value="female">{isBn ? 'ছাত্রী (Female)' : 'Female'}</option>
+                    </select>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -1280,6 +1295,10 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
                     size="sm"
                     className="bg-teal-600 hover:bg-teal-700"
                     onClick={() => {
+                      if (!newAdmissionForm.gender) {
+                        showError(isBn ? 'ছেলে না মেয়ে, বাছুন!' : 'Choose boy or girl!');
+                        return;
+                      }
                       if (!newAdmissionForm.applicantName || !newAdmissionForm.phone) {
                         showError(isBn ? 'অনুগ্রহ করে নাম ও মোবাইল নাম্বার লিখুন!' : 'Please enter name and phone!');
                         return;
@@ -1291,14 +1310,14 @@ export const PortalsServicesManager: React.FC<PortalsServicesManagerProps> = ({
                         fatherName: newAdmissionForm.fatherName || 'অভিভাবক',
                         phone: newAdmissionForm.phone || '',
                         desiredClass: newAdmissionForm.desiredClass || classes[0]?.name || '',
-                        gender: 'male',
+                        gender: newAdmissionForm.gender as any,
                         isResidential: !!newAdmissionForm.isResidential,
                         status: 'pending',
                         appliedDate: new Date().toISOString()
                       };
                       saveAdmissions([newApp, ...admissions]);
                       setIsAddAdmissionModalOpen(false);
-                      setNewAdmissionForm({ gender: 'male', isResidential: false, desiredClass: classes[0]?.name || '' });
+                      setNewAdmissionForm({ gender: '' as any, isResidential: false, desiredClass: classes[0]?.name || '' }); setNewAdmissionGenderTouched(false);
                     }}
                   >
                     {isBn ? 'আবেদন সংরক্ষণ করুন' : 'Submit Application'}

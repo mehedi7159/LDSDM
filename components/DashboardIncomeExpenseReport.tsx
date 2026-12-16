@@ -25,7 +25,7 @@ interface Props {
 export const DashboardIncomeExpenseReport: React.FC<Props> = ({ totalIncome, totalExpense, netBalance, transactionCount, language }) => {
   const isBn = language === 'bn';
   const hasData = transactionCount > 0;
-  const money = (n: number) => (hasData ? `৳${toBn(n.toLocaleString(), language)}` : '—');
+  const money = (n: number) => (hasData ? `৳${toBn(n.toLocaleString('en-IN'), language)}` : '—');
 
   return (
     <SectionCard

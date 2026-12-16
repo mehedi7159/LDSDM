@@ -130,7 +130,7 @@ const chipCls = (active: boolean) =>
   }`;
 
 const toBn = (v: number | string) => toBengali(v);
-const money = (n: number) => `৳${toBn((Number(n) || 0).toLocaleString())}`;
+const money = (n: number) => `৳${toBn((Number(n) || 0).toLocaleString('en-IN'))}`;
 const isStudentActive = (s: Student) =>
   (s.status === 'Active' || s.status === 'active') && !s.isFormer;
 const studentName = (s: Student) => s.nameBn || s.name || 'নাম নেই';

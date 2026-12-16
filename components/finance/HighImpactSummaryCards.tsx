@@ -183,7 +183,7 @@ export const HighImpactSummaryCards: React.FC<HighImpactSummaryCardsProps> = ({
                 {isSurplusPositive ? '+' : '-'} ৳
               </span>
               <span>
-                {isBn ? formatBanglaNumber(Math.abs(monthlySurplus)) : Math.abs(monthlySurplus).toLocaleString()}
+                {isBn ? formatBanglaNumber(Math.abs(monthlySurplus)) : Math.abs(monthlySurplus).toLocaleString('en-IN')}
               </span>
             </div>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-300 mt-1.5 font-medium flex items-center gap-1.5">
@@ -197,11 +197,11 @@ export const HighImpactSummaryCards: React.FC<HighImpactSummaryCardsProps> = ({
         <div className="pt-3 border-t border-slate-200 dark:border-slate-700/80 flex items-center justify-between text-xs sm:text-sm text-slate-600 dark:text-slate-200">
           <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
             <ArrowDownLeft className="w-4 h-4" />
-            <span>জমা: ৳{isBn ? formatBanglaNumber(thisMonthIncome) : thisMonthIncome.toLocaleString()}</span>
+            <span>জমা: ৳{isBn ? formatBanglaNumber(thisMonthIncome) : thisMonthIncome.toLocaleString('en-IN')}</span>
           </div>
           <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400 font-bold">
             <ArrowUpRight className="w-4 h-4" />
-            <span>ব্যয়: ৳{isBn ? formatBanglaNumber(thisMonthExpense) : thisMonthExpense.toLocaleString()}</span>
+            <span>ব্যয়: ৳{isBn ? formatBanglaNumber(thisMonthExpense) : thisMonthExpense.toLocaleString('en-IN')}</span>
           </div>
         </div>
       </div>
@@ -223,13 +223,13 @@ export const HighImpactSummaryCards: React.FC<HighImpactSummaryCardsProps> = ({
           <div className="my-2">
             <div className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-amber-900 dark:text-amber-200 flex items-baseline gap-1">
               <span>৳</span>
-              <span>{isBn ? formatBanglaNumber(totalPendingFees) : totalPendingFees.toLocaleString()}</span>
+              <span>{isBn ? formatBanglaNumber(totalPendingFees) : totalPendingFees.toLocaleString('en-IN')}</span>
             </div>
             <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1.5 font-medium flex items-center gap-1.5">
               <span>
                 {isBn
                   ? `চলতি মাসের ফি ৳${formatBanglaNumber(currentMonthDueFees)} (এই মাস শেষে বকেয়া হবে)`
-                  : `This month's fee ৳${currentMonthDueFees.toLocaleString()} (becomes due when the month ends)`}
+                  : `This month's fee ৳${currentMonthDueFees.toLocaleString('en-IN')} (becomes due when the month ends)`}
               </span>
             </div>
             <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1.5 font-medium flex items-center gap-1.5">
@@ -246,7 +246,7 @@ export const HighImpactSummaryCards: React.FC<HighImpactSummaryCardsProps> = ({
           {/* Progress bar */}
           <ProgressBar value={collectionRatePercent} tone="amber" size="md" />
           <div className="flex items-center justify-between text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-semibold">
-            <span>আদায়: ৳{isBn ? formatBanglaNumber(totalCollectedFeesThisMonth) : totalCollectedFeesThisMonth.toLocaleString()}</span>
+            <span>আদায়: ৳{isBn ? formatBanglaNumber(totalCollectedFeesThisMonth) : totalCollectedFeesThisMonth.toLocaleString('en-IN')}</span>
             {onQuickCollectFee && (
               <button
                 onClick={onQuickCollectFee}
@@ -276,14 +276,14 @@ export const HighImpactSummaryCards: React.FC<HighImpactSummaryCardsProps> = ({
           <div className="my-2">
             <div className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-slate-900 dark:text-white flex items-baseline gap-1">
               <span className="text-[var(--color-brand)] dark:text-teal-300">৳</span>
-              <span>{isBn ? formatBanglaNumber(totalCashReserve) : totalCashReserve.toLocaleString()}</span>
+              <span>{isBn ? formatBanglaNumber(totalCashReserve) : totalCashReserve.toLocaleString('en-IN')}</span>
             </div>
           </div>
         </div>
 
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium">
-          <span>সর্বমোট জমা: ৳{isBn ? formatBanglaNumber(totalAllTimeIncome) : totalAllTimeIncome.toLocaleString()}</span>
-          <span>ব্যয়: ৳{isBn ? formatBanglaNumber(totalAllTimeExpense) : totalAllTimeExpense.toLocaleString()}</span>
+          <span>সর্বমোট জমা: ৳{isBn ? formatBanglaNumber(totalAllTimeIncome) : totalAllTimeIncome.toLocaleString('en-IN')}</span>
+          <span>ব্যয়: ৳{isBn ? formatBanglaNumber(totalAllTimeExpense) : totalAllTimeExpense.toLocaleString('en-IN')}</span>
         </div>
       </div>
 
@@ -309,7 +309,7 @@ export const HighImpactSummaryCards: React.FC<HighImpactSummaryCardsProps> = ({
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1.5 font-medium">
               {isBn 
                 ? `চলতি মাসে মোট ৳${formatBanglaNumber(totalCollectedFeesThisMonth)} ফি আদায় হয়েছে`
-                : `৳${totalCollectedFeesThisMonth.toLocaleString()} collected this month`}
+                : `৳${totalCollectedFeesThisMonth.toLocaleString('en-IN')} collected this month`}
             </p>
           </div>
         </div>

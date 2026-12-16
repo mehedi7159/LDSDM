@@ -989,7 +989,7 @@ export const GuardianPortal: React.FC = () => {
               )}
               {trxNote?.type === 'success' && lastTrx && linkedStudent && (
                 <a
-                  href={buildWhatsAppShareLink(`আসসালামু আলাইকুম। আমি ${linkedStudent.nameBn || linkedStudent.name} (${linkedStudent.classLevel})-এর অভিভাবক। ${lastTrx.method === 'BKASH' ? 'বিকাশ' : 'নগদ'} দিয়ে ৳${lastTrx.amount.toLocaleString()} পাঠিয়েছি। TrxID: ${lastTrx.referenceNo}। অনুগ্রহ করে যাচাই করে রসিদ দিন।`)}
+                  href={buildWhatsAppShareLink(`আসসালামু আলাইকুম। আমি ${linkedStudent.nameBn || linkedStudent.name} (${linkedStudent.classLevel})-এর অভিভাবক। ${lastTrx.method === 'BKASH' ? 'বিকাশ' : 'নগদ'} দিয়ে ৳${lastTrx.amount.toLocaleString('en-IN')} পাঠিয়েছি। TrxID: ${lastTrx.referenceNo}। অনুগ্রহ করে যাচাই করে রসিদ দিন।`)}
                   target="_blank"
                   rel="noreferrer"
                   className="w-full px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-2 text-center"

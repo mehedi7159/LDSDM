@@ -1,0 +1,26 @@
+import { readFileSync, readdirSync, statSync } from 'fs';
+import { join } from 'path';
+let pass = 0, fail = 0;
+const check = (n: string, ok: boolean) => { ok ? pass++ : fail++; console.log(`${ok ? '✓' : '✗'} ${n}`); };
+const root = process.cwd();
+const app = readFileSync(join(root, 'App.tsx'), 'utf8');
+const splashStart = app.indexOf('if (!isAuthReady && !bypassAuthLoading)');
+const splash = app.slice(splashStart, app.indexOf('if (!isAuthenticated)', splashStart));
+check('loading splash has no enter/admission buttons', !splash.includes('অ্যাপে প্রবেশ করুন') && !splash.includes('ভর্তির আবেদন') && !splash.includes('ldsdm-splash-actions'));
+check('splash keeps logo/name/bar/status', splash.includes('ldsdm-splash-logo') && splash.includes('ldsdm-splash-bar') && splash.includes('অনুমোদন ও সেশন যাচাই'));
+const auth = readFileSync(join(root, 'components/AuthPage.tsx'), 'utf8');
+check('admission access remains on login page', auth.includes('ভর্তির আবেদন করতে চান?'));
+const utils = readFileSync(join(root, 'services/utils.ts'), 'utf8');
+check('central deshi formatter exists (en-IN)', utils.includes('formatGroupedNumber') && utils.includes("'en-IN'"));
+const bn = (s: string) => s.replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[+d]);
+check('1768000 → ১৭,৬৮,০০০', bn((1768000).toLocaleString('en-IN')) === '১৭,৬৮,০০০');
+check('1944800 → ১৯,৪৪,৮০০', bn((1944800).toLocaleString('en-IN')) === '১৯,৪৪,৮০০');
+check('176800 → ১,৭৬,৮০০', bn((176800).toLocaleString('en-IN')) === '১,৭৬,৮০০');
+// No numeric international grouping left in app code (dates excluded)
+const bad: string[] = [];
+const walk = (d: string) => { for (const f of readdirSync(d)) { if (['node_modules','dist','.git','scripts'].includes(f)) continue; const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (/\.(tsx?|jsx?)$/.test(f)) { const t = readFileSync(p, 'utf8'); t.split('\n').forEach((line, i) => { if (/Date\(|new Date|sentAt/.test(line)) return; if (/\.toLocaleString\(\)|\.toLocaleString\('en-US'\)|\.toLocaleString\("en-US"\)/.test(line)) bad.push(`${p}:${i+1}`); }); } } };
+walk(root);
+check(`no numeric toLocaleString()/en-US left (${bad.length})`, bad.length === 0);
+if (bad.length) console.log(bad.slice(0, 10).join('\n'));
+console.log(`\n${pass}/${pass + fail}`);
+process.exit(fail ? 1 : 0);
