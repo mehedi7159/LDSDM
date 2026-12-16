@@ -131,7 +131,7 @@ const premiumCardCls = 'bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:
 const premiumIconChipCls = 'bg-[var(--color-brand-light)] dark:bg-white/5 text-[var(--color-brand)]';
 const premiumSectionLabelCls = 'text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400';
 const premiumNumberCls = 'tabular-nums tracking-tight text-[#14201d] dark:text-white';
-const premiumHeaderCls = 'bg-[#f7f5f0]/90 dark:bg-[#0d1210]/90 backdrop-blur-xl border-b border-[#e7e2d9] dark:border-white/[0.07]';
+const premiumHeaderCls = 'bg-[#f7f5f0]/95 dark:bg-[#0d1210]/95 backdrop-blur-md border-b border-[#e7e2d9] dark:border-white/[0.07]';
 const cardCls = premiumCardCls;
 const softBg = 'bg-[#faf8f4] dark:bg-white/5';
 // Attendance card helpers now live in ./attendance/RosterCard (shared with every roll-call view).
@@ -2716,6 +2716,149 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     return { urgentNotices, attendancePendingClasses, pendingLeaves, pendingAdmissions, classCounts, latestExam, latestExamMarks };
   }, [userRole, notices, classes, students, dailyStudentAttendance, staffLeaves, exams, marks]);
 
+  // Principal report extras (16 Dec, Sagor): dashboard was mostly
+  // finance. Varied real-data reports from every collection —
+  // attendance trend, people today, routine, admissions, merit/at-risk.
+  // Recorded-only, honest empty states, nothing invented.
+  const principalReportExtras = useMemo(() => {
+    const empty = {
+      trend7: [] as { date: string; label: string; rate: number | null; present: number; total: number }[],
+      staffPresentToday: 0, staffLeaveToday: 0, staffRecordedToday: 0, staffTotal: 0,
+      routineTodayCount: 0, routineClassesToday: 0,
+      admissionsThisMonth: 0, admissionsPending: 0,
+      meritTop: [] as { name: string; classLevel: string; gpa: number }[],
+      atRiskCount: 0, marksStudents: 0,
+      absentToday: 0, leaveStudentsToday: 0,
+      noticesThisMonth: 0, latestNoticeTitle: '',
+      genderSplit: { male: 0, female: 0 },
+      phoneMissing: 0,
+      chronicAbsentees: 0, chronicTopName: '',
+      gpaDelta: null as number | null, gpaCompared: 0,
+      leavingClass10: 0, nextYearEstimate: 0,
+      collectionProjected: null as number | null,
+      examReadiness: null as number | null,
+      teacherLoadMax: 0, teacherLoadMin: 0, teacherLoadName: '',
+      dataHealth: null as number | null,
+    };
+    if (userRole !== 'principal') return empty;
+    const dayStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const today = new Date();
+    const todayStr = dayStr(today);
+    const bnDays = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'];
+    const trend7 = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(today); d.setDate(today.getDate() - (6 - i));
+      const ds = dayStr(d);
+      const recs = (dailyStudentAttendance || []).filter(r => r && r.date === ds);
+      const present = recs.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length;
+      return { date: ds, label: bnDays[d.getDay()], rate: recs.length ? Math.round((present / recs.length) * 100) : null, present, total: recs.length };
+    });
+    const todayRecs = (dailyStudentAttendance || []).filter(r => r && r.date === todayStr);
+    const staffToday = (dailyStaffAttendance || []).filter(r => r && r.date === todayStr);
+    const dayNames: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const routineToday = (classRoutines || []).filter(r => r && (!r.status || r.status === 'ACTIVE') && r.dayOfWeek === dayNames[today.getDay()]);
+    let admissionsThisMonth = 0, admissionsPending = 0;
+    try {
+      const apps = getAdmissionApplications();
+      const prefix = todayStr.slice(0, 7);
+      admissionsThisMonth = apps.filter(a => String(a.appliedDate || '').startsWith(prefix)).length;
+      admissionsPending = apps.filter(a => a.status === 'pending' || a.status === 'interview_called').length;
+    } catch { /* honest zero */ }
+    const active = students.filter(st => st.status === 'Active' && !st.isFormer);
+    const exam = exams.length > 0 ? exams[exams.length - 1] : null;
+    const meritTop: typeof empty.meritTop = [];
+    let atRiskCount = 0, marksStudents = 0;
+    if (exam) {
+      const scored: { name: string; classLevel: string; gpa: number; isFail: boolean }[] = [];
+      for (const st of active) {
+        if (!marks.some(m => m.studentId === st.id && m.examId === exam.id)) continue;
+        const res = calculateTotalGPA(
+          subjects.filter(s => s.classLevel === st.classLevel || (s as any).classId === st.classLevel),
+          marks, st.id, exam.id, st.group, exams
+        );
+        scored.push({ name: st.nameBn || st.name, classLevel: st.classLevel, gpa: res.gpa, isFail: res.isFail });
+      }
+      marksStudents = scored.length;
+      atRiskCount = scored.filter(s => s.isFail || s.gpa < 2).length;
+      meritTop.push(...[...scored].sort((a, b) => b.gpa - a.gpa).slice(0, 3).map(({ name, classLevel, gpa }) => ({ name, classLevel, gpa })));
+    }
+    const monthPrefix = todayStr.slice(0, 7);
+    const monthNotices = (notices || []).filter(n => n && n.isActive !== false && String(n.date || n.createdAt || '').startsWith(monthPrefix));
+    const latestNotice = [...(notices || [])].filter(n => n && n.isActive !== false)
+      .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')))[0];
+    return {
+      trend7,
+      staffPresentToday: staffToday.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length,
+      staffLeaveToday: staffToday.filter(r => r.status === 'LEAVE').length,
+      staffRecordedToday: staffToday.length,
+      staffTotal: (teachers || []).filter(t => t && (t as any).status !== 'Inactive').length,
+      routineTodayCount: routineToday.length,
+      routineClassesToday: new Set(routineToday.map(r => r.classLevel)).size,
+      admissionsThisMonth, admissionsPending,
+      meritTop, atRiskCount, marksStudents,
+      absentToday: todayRecs.filter(r => r.status === 'ABSENT').length,
+      leaveStudentsToday: todayRecs.filter(r => r.status === 'LEAVE').length,
+      noticesThisMonth: monthNotices.length,
+      latestNoticeTitle: latestNotice?.titleBn || latestNotice?.title || '',
+      genderSplit: {
+        male: active.filter(st => String((st as any).gender || '').toLowerCase().startsWith('m')).length,
+        female: active.filter(st => String((st as any).gender || '').toLowerCase().startsWith('f')).length,
+      },
+      phoneMissing: active.filter(st => !String(st.guardianPhone || (st as any).phone || '').trim()).length,
+      // Forward-looking (16 Dec, Sagor): honest direction, no fake
+      // prediction precision — every figure is counted from records.
+      ...(() => {
+        const monthRecs = (dailyStudentAttendance || []).filter(r => r && String(r.date).startsWith(monthPrefix));
+        const absentBy = new Map<string, number>();
+        monthRecs.filter(r => r.status === 'ABSENT').forEach(r => absentBy.set(r.studentId, (absentBy.get(r.studentId) || 0) + 1));
+        const chronic = [...absentBy.entries()].filter(([, n]) => n >= 5).sort((a, b) => b[1] - a[1]);
+        const chronicTop = chronic[0] ? active.find(st => st.id === chronic[0][0]) : null;
+        let gpaDelta: number | null = null, gpaCompared = 0;
+        if (exams.length >= 2) {
+          const prev = exams[exams.length - 2], last = exams[exams.length - 1];
+          let sumPrev = 0, sumLast = 0;
+          for (const st of active) {
+            if (!marks.some(m => m.studentId === st.id && m.examId === prev.id)) continue;
+            if (!marks.some(m => m.studentId === st.id && m.examId === last.id)) continue;
+            const subs = subjects.filter(s => s.classLevel === st.classLevel || (s as any).classId === st.classLevel);
+            sumPrev += calculateTotalGPA(subs, marks, st.id, prev.id, st.group, exams).gpa;
+            sumLast += calculateTotalGPA(subs, marks, st.id, last.id, st.group, exams).gpa;
+            gpaCompared++;
+          }
+          if (gpaCompared > 0) gpaDelta = Math.round(((sumLast - sumPrev) / gpaCompared) * 100) / 100;
+        }
+        const leavingClass10 = active.filter(st => /10|১০/.test(String(st.classLevel))).length;
+        const dayOfMonth = today.getDate();
+        const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+        const paidThisMonth = (transactions || [])
+          .filter(t => t && String((t as any).date || '').startsWith(monthPrefix) && String((t as any).type || '').toUpperCase().includes('INCOME'))
+          .reduce((s, t) => s + (Number((t as any).amount) || 0), 0);
+        const loadBy = new Map<string, number>();
+        (classRoutines || []).filter(r => r && (!r.status || r.status === 'ACTIVE') && r.teacherName)
+          .forEach(r => loadBy.set(r.teacherName, (loadBy.get(r.teacherName) || 0) + 1));
+        const loads = [...loadBy.entries()].sort((a, b) => b[1] - a[1]);
+        const complete = active.filter(st =>
+          String(st.guardianPhone || (st as any).phone || '').trim()
+          && String((st as any).guardianName || st.fatherName || '').trim()
+          && Number(st.roll) > 0
+          && String((st as any).dateOfBirth || (st as any).dob || '').trim()
+        ).length;
+        return {
+          chronicAbsentees: chronic.length,
+          chronicTopName: chronicTop ? `${chronicTop.nameBn || chronicTop.name} · ${chronicTop.classLevel} · ${chronic[0][1]} দিন` : '',
+          gpaDelta, gpaCompared,
+          leavingClass10,
+          nextYearEstimate: active.length - leavingClass10,
+          collectionProjected: paidThisMonth > 0 && dayOfMonth > 0 ? Math.round((paidThisMonth / dayOfMonth) * daysInMonth) : null,
+          examReadiness: exam && marksStudents > 0 && active.length > 0 ? Math.round((marksStudents / active.length) * 100) : null,
+          teacherLoadMax: loads[0]?.[1] || 0,
+          teacherLoadMin: loads.length ? loads[loads.length - 1][1] : 0,
+          teacherLoadName: loads[0]?.[0] || '',
+          dataHealth: active.length ? Math.round((complete / active.length) * 100) : null,
+        };
+      })(),
+    };
+  }, [userRole, dailyStudentAttendance, dailyStaffAttendance, classRoutines, students, exams, marks, subjects, notices, teachers, transactions]);
+
   // Teacher: this month's attendance rate per assigned class (same
   // recorded-only counting as monthlyAttendance, per class).
   const teacherClassAttendance = useMemo(() => {
@@ -3337,15 +3480,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       .brand-soft { background-color: var(--color-brand-light) !important; color: var(--color-brand) !important; }
       .brand-text { color: var(--color-brand) !important; }
       .brand-bg { background-color: var(--color-brand) !important; }
-      @keyframes smFadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-      .anim-stagger > * { animation: smFadeUp .45s cubic-bezier(.22,.8,.36,1) backwards; }
-      .anim-stagger > *:nth-child(2) { animation-delay: .05s; }
-      .anim-stagger > *:nth-child(3) { animation-delay: .1s; }
-      .anim-stagger > *:nth-child(4) { animation-delay: .15s; }
-      .anim-stagger > *:nth-child(5) { animation-delay: .2s; }
-      .anim-stagger > *:nth-child(6) { animation-delay: .25s; }
-      .anim-stagger > *:nth-child(7) { animation-delay: .3s; }
-      html { scroll-behavior: smooth; }
+      /* Scroll smoothness (16 Dec, Sagor video): the old staggered
+         translateY entrance re-ran on every late-mounting section
+         while scrolling — cards overlapped, text ghosted. Entrance
+         is now one gentle opacity fade on the container only; no
+         transform on cards, nothing animates during scroll. */
+      @keyframes smFadeIn { from { opacity: 0; } to { opacity: 1; } }
+      .anim-fade { animation: smFadeIn .25s ease-out; }
+      @media (prefers-reduced-motion: reduce) { .anim-fade { animation: none; } }
+      html { scroll-behavior: auto; -webkit-tap-highlight-color: transparent; }
     `}</style>
   );
 
@@ -3354,7 +3497,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // safe-area padding. The 5th tab is "More" (bottom sheet), not profile.
   const BottomNav = (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-50 bg-[#fdfcfa]/95 dark:bg-[#111714]/95 backdrop-blur-xl border-t border-[#e7e2d9] dark:border-white/[0.07]"
+      className="fixed bottom-0 left-0 right-0 z-50 bg-[#fdfcfa]/95 dark:bg-[#111714]/95 backdrop-blur-md border-t border-[#e7e2d9] dark:border-white/[0.07]"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       {brandCss}
@@ -3427,7 +3570,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           <button
             onClick={() => setMoreOpen(false)}
             aria-label="বন্ধ করুন"
-            className="w-11 h-11 rounded-xl bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+            className="w-11 h-11 rounded-xl bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 flex items-center justify-center cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150"
           >
             <X size={18} />
           </button>
@@ -3460,7 +3603,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   }
                 }}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative flex items-center gap-3 p-3.5 rounded-2xl min-h-[60px] text-left cursor-pointer active:scale-[0.98] transition-all ${
+                className={`relative flex items-center gap-3 p-3.5 rounded-2xl min-h-[60px] text-left cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 ${
                   isActive
                     ? 'brand-soft'
                     : 'bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10'
@@ -3512,7 +3655,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         <button
           key={clsName}
           onClick={() => setSelectedClass(clsName)}
-          className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+          className={`px-3 py-1.5 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer ${
             selectedClass === clsName
               ? 'brand-flat text-white'
               : 'bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'
@@ -3664,7 +3807,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3 flex items-center justify-between`}>
           <button
             onClick={goHome}
-            className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#14201d] dark:text-slate-200 text-xs font-bold cursor-pointer active:scale-95 transition-all"
+            className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#14201d] dark:text-slate-200 text-xs font-bold cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150"
           >
             <ArrowLeft size={15} />
             <span>হোম</span>
@@ -3682,7 +3825,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             onClick={() => { setActiveSubModule(null); setShowAllModules(false); window.scrollTo(0, 0); setShowProfile(true); }}
             aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
             title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-            className="w-11 h-11 rounded-2xl brand-flat text-white font-bold flex items-center justify-center text-sm cursor-pointer active:scale-95 transition-all shrink-0"
+            className="w-11 h-11 rounded-2xl brand-flat text-white font-bold flex items-center justify-center text-sm cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 shrink-0"
           >
             {initialLetter}
           </button>
@@ -3878,7 +4021,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           <button
                             onClick={handleSaveAttendance}
                             disabled={attendanceSaving}
-                            className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
+                            className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer disabled:opacity-50"
                           >
                             <Save size={17} />
                             <span>{attendanceSaving ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Save attendance' : 'হাজিরা সংরক্ষণ করুন')}</span>
@@ -3973,7 +4116,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           <button
                             type="button"
                             onClick={() => window.print()}
-                            className="px-3 py-1.5 rounded-xl brand-flat text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                            className="px-3 py-1.5 rounded-xl brand-flat text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150"
                             title={isEn ? 'Print table' : 'টেবিল প্রিন্ট করুন'}
                           >
                             <Printer size={13} />
@@ -4351,7 +4494,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <button
                         onClick={handleSaveStaffAttendance}
                         disabled={staffSaving}
-                        className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
+                        className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer disabled:opacity-50"
                       >
                         <Save size={17} />
                         <span>{staffSaving ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Save staff attendance' : 'স্টাফ হাজিরা সংরক্ষণ করুন')}</span>
@@ -4591,7 +4734,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <button
                         type="button"
                         onClick={() => handleOpenModule('teacher_report_result')}
-                        className="mt-2 px-3 py-1.5 rounded-xl bg-[#f59e0b] text-white text-[11px] font-bold active:scale-[0.98] transition-all cursor-pointer"
+                        className="mt-2 px-3 py-1.5 rounded-xl bg-[#f59e0b] text-white text-[11px] font-bold active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                       >
                         {isEn ? 'View result report' : 'ফলাফল রিপোর্ট দেখুন'}
                       </button>
@@ -4696,7 +4839,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                 type="button"
                                 disabled={collecting}
                                 onClick={() => handleCollectExamFee(st)}
-                                className="shrink-0 px-3.5 py-2 rounded-xl bg-[#059669] text-white text-xs font-bold disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer"
+                                className="shrink-0 px-3.5 py-2 rounded-xl bg-[#059669] text-white text-xs font-bold disabled:opacity-50 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                               >
                                 {collecting ? 'আদায় হচ্ছে…' : `আদায় ৳${toBn(examFeeAmount.toLocaleString())}`}
                               </button>
@@ -4791,7 +4934,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <button
                     onClick={handleSaveMarks}
                     disabled={marksSaving}
-                    className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
+                    className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer disabled:opacity-50"
                   >
                     <Save size={17} />
                     <span>{marksSaving ? 'সংরক্ষণ হচ্ছে…' : 'নম্বর সংরক্ষণ করুন'}</span>
@@ -5008,7 +5151,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <button
                         key={d.en}
                         onClick={() => setRoutineDay(d.en)}
-                        className={`px-3 py-2 rounded-full text-xs font-bold transition-all w-full cursor-pointer ${
+                        className={`px-3 py-2 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color,opacity] duration-150 w-full cursor-pointer ${
                           isSelected
                             ? 'brand-flat text-white'
                             : 'bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'
@@ -5149,7 +5292,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
                   <button
                     onClick={() => { setLastReceipt(null); setFeeStudentId(null); setFeeAmount(''); setFeeSearchQuery(''); }}
-                    className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
+                    className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                   >
                     <Wallet size={17} />
                     <span>{isEn ? 'Collect another fee' : 'আরেকটি ফি আদায় করুন'}</span>
@@ -5237,7 +5380,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             key={m.id}
                             type="button"
                             onClick={() => setFeeMethod(m.id)}
-                            className={`px-3.5 py-2.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                            className={`px-3.5 py-2.5 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer ${
                               feeMethod === m.id
                                 ? 'brand-flat text-white'
                                 : 'bg-[#faf8f4] dark:bg-white/5 text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'
@@ -5284,7 +5427,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <button
                         onClick={handleCollectFee}
                         disabled={!feeAmount || Number(feeAmount) <= 0 || feeCollecting}
-                        className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Receipt size={17} />
                         <span>{feeCollecting ? (isEn ? 'Collecting…' : 'আদায় হচ্ছে…') : (isEn ? 'Collect fee & save receipt' : 'ফি গ্রহণ করে রসিদ সংরক্ষণ করুন')}</span>
@@ -5358,7 +5501,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           <button
                             key={st.id}
                             onClick={() => handleSelectFeeStudent(p)}
-                            className={`w-full text-left ${cardCls} p-4 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-all`}
+                            className={`w-full text-left ${cardCls} p-4 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}
                           >
                             <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
                               {(st.nameBn || st.name || 'শ').charAt(0)}
@@ -5422,7 +5565,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       type="button"
                       onClick={() => handleOpenModule('student_admission')}
-                      className="w-full min-h-[44px] py-3 rounded-2xl brand-flat text-white text-xs font-bold active:scale-[0.98] transition-all cursor-pointer"
+                      className="w-full min-h-[44px] py-3 rounded-2xl brand-flat text-white text-xs font-bold active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                     >
                       + {isEn ? 'New student' : 'নতুন শিক্ষার্থী'}
                     </button>
@@ -5445,7 +5588,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <button
                     type="button"
                     onClick={() => setStudentsClass('all')}
-                    className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${studentsClass === 'all' ? 'brand-flat text-white' : 'bg-white dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'}`}
+                    className={`px-3.5 py-2 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer ${studentsClass === 'all' ? 'brand-flat text-white' : 'bg-white dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'}`}
                   >
                     {isEn ? 'All classes' : 'সব শ্রেণি'}
                   </button>
@@ -5454,7 +5597,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       key={cn}
                       type="button"
                       onClick={() => setStudentsClass(cn)}
-                      className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${studentsClass === cn ? 'brand-flat text-white' : 'bg-white dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'}`}
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer ${studentsClass === cn ? 'brand-flat text-white' : 'bg-white dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'}`}
                     >
                       {cn}
                     </button>
@@ -5485,7 +5628,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     const fee = dueProfile.monthlyExpected;
                     const phone = st.guardianPhone;
                     return (
-                      <div key={st.id} onClick={() => setSelectedMobileStudent(st)} className={`${premiumCardCls} p-4 flex flex-col gap-3 cursor-pointer active:scale-[0.99] transition-all`}>
+                      <div key={st.id} onClick={() => setSelectedMobileStudent(st)} className={`${premiumCardCls} p-4 flex flex-col gap-3 cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-3 min-w-0">
                             <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
@@ -5519,12 +5662,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           <button
                             type="button"
                             onClick={() => setSelectedMobileStudent(st)}
-                            className="flex-1 min-h-[44px] rounded-2xl brand-flat text-white text-[12px] font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all"
+                            className="flex-1 min-h-[44px] rounded-2xl brand-flat text-white text-[12px] font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150"
                           >
                             <Info size={14} /> {isEn ? 'Details' : 'তথ্য'}
                           </button>
                           {phone ? (
-                            <a href={`tel:${phone}`} className="flex-1 min-h-[44px] rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] font-black flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all">
+                            <a href={`tel:${phone}`} className="flex-1 min-h-[44px] rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] font-black flex items-center justify-center gap-1.5 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                               <Phone size={14} /> {isEn ? 'Contact' : 'যোগাযোগ'}
                             </a>
                           ) : (
@@ -5543,7 +5686,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                               aria-label={isEn ? 'More actions' : 'আরও অপশন'}
                               aria-expanded={studentMenuId === st.id}
                               onClick={() => setStudentMenuId(cur => cur === st.id ? null : st.id)}
-                              className="w-11 h-11 rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                              className="w-11 h-11 rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150"
                             >
                               <MoreVertical size={17} />
                             </button>
@@ -5674,7 +5817,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       type="button"
                       disabled={decidingLeaveMobileId === l.id}
                       onClick={() => handleLeaveDecisionMobile(l.id, 'APPROVED')}
-                      className="min-h-[44px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50"
+                      className="min-h-[44px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50"
                     >
                       {decidingLeaveMobileId === l.id ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Approve' : 'অনুমোদন করুন')}
                     </button>
@@ -5682,7 +5825,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       type="button"
                       disabled={decidingLeaveMobileId === l.id}
                       onClick={() => setPendingReject({ kind: 'leave', id: l.id, label: l.teacherName })}
-                      className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50"
+                      className="min-h-[44px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50"
                     >
                       {isEn ? 'Reject' : 'বাতিল করুন'}
                     </button>
@@ -5731,10 +5874,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{toBn(cashierFigures.todayReceipts)} {isEn ? 'receipts' : 'টি রসিদ'}</p>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => handleOpenModule('cashier_collect')} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                    <button type="button" onClick={() => handleOpenModule('cashier_collect')} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                       {isEn ? 'Collect fee' : 'ফি আদায় করুন'}
                     </button>
-                    <button type="button" onClick={() => setExpenseFormOpen(v => !v)} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                    <button type="button" onClick={() => setExpenseFormOpen(v => !v)} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                       {isEn ? 'Add expense' : 'খরচ এন্ট্রি'}
                     </button>
                   </div>
@@ -5762,7 +5905,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 px-4 text-sm font-bold outline-none focus:border-[var(--color-brand)]" />
                       <button type="button" disabled={expenseSaving || !expensePayee.trim() || !Number(expenseAmount)}
                         onClick={handleMobileExpenseSubmit}
-                        className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                        className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
                         {expenseSaving ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Save expense' : 'খরচ সংরক্ষণ করুন')}
                       </button>
                     </div>
@@ -5811,7 +5954,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300">{isEn ? 'No dues from finished months ✓' : 'শেষ হওয়া মাসের কোনো বকেয়া নেই ✓'}</p>
                   ) : (
                     <button type="button" onClick={() => handleOpenModule('mobile_dues')}
-                      className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5">
+                      className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 flex items-center justify-center gap-1.5">
                       {isEn ? 'See all dues — collect' : 'সব বকেয়া দেখুন — আদায় করুন'} <ChevronRight size={15} />
                     </button>
                   )}
@@ -5834,7 +5977,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 ? String(a.aging.byMonth[0]?.month || '9999').localeCompare(String(b.aging.byMonth[0]?.month || '9999')) || b.aging.totalAged - a.aging.totalAged
                 : b.aging.totalAged - a.aging.totalAged);
             const chipCls = (active: boolean) =>
-              `min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border transition-all active:scale-95 ${active ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`;
+              `min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95 ${active ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`;
             return (
               <div className="space-y-4">
                 <section className={`${premiumCardCls} p-5 space-y-3`}>
@@ -5919,7 +6062,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <div className="flex items-center gap-2">
                         {canCollectFees && r.profile ? (
                           <button type="button" onClick={() => { handleSelectFeeStudent(r.profile!); handleOpenModule('cashier_collect'); }}
-                            className="flex-1 min-h-[46px] rounded-2xl brand-flat text-white text-[13px] font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all">
+                            className="flex-1 min-h-[46px] rounded-2xl brand-flat text-white text-[13px] font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                             <Wallet size={15} /> {isEn ? 'Collect' : 'আদায় করুন'}
                           </button>
                         ) : (
@@ -5930,12 +6073,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         {r.student.guardianPhone ? (
                           <>
                             <a href={`tel:${r.student.guardianPhone}`} aria-label={isEn ? 'Call guardian' : 'অভিভাবককে কল'}
-                              className={`w-[46px] h-[46px] rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}>
+                              className={`w-[46px] h-[46px] rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 ${premiumIconChipCls}`}>
                               <Phone size={17} />
                             </a>
                             {wa && (
                               <a href={wa} target="_blank" rel="noreferrer" aria-label="WhatsApp reminder"
-                                className="w-[46px] h-[46px] rounded-2xl bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                className="w-[46px] h-[46px] rounded-2xl bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150">
                                 <MessageCircle size={17} />
                               </a>
                             )}
@@ -5957,7 +6100,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               {userRole === 'principal' && (
                 <section className={`${premiumCardCls} p-4 space-y-3`}>
                   <button type="button" onClick={() => setNoticeFormOpen(v => !v)}
-                    className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                    className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                     {isEn ? 'New notice' : 'নতুন নোটিশ দিন'}
                   </button>
                   {mobileNoticeFailure && (
@@ -5980,7 +6123,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       </button>
                       <button type="button" disabled={noticeSaving || !noticeTitle.trim() || !noticeContent.trim()}
                         onClick={handleMobileNoticeSubmit}
-                        className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                        className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
                         {noticeSaving ? (isEn ? 'Publishing…' : 'প্রকাশ হচ্ছে…') : (isEn ? 'Publish notice' : 'নোটিশ প্রকাশ করুন')}
                       </button>
                     </div>
@@ -6013,7 +6156,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   const urgent = n.priority === 'urgent' || n.category === 'urgent' || n.category === 'cancellation';
                   return (
                     <button key={n.id} type="button" onClick={() => { setSelectedMobileNotice(n); window.scrollTo(0, 0); }}
-                      className={`${premiumCardCls} w-full p-4 text-left space-y-1.5 cursor-pointer active:scale-[0.99] transition-all`}>
+                      className={`${premiumCardCls} w-full p-4 text-left space-y-1.5 cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}>
                       <span className="flex items-center gap-2">
                         {urgent && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">{isEn ? 'Urgent' : 'জরুরি'}</span>}
                         <span className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{toBn(n.date || String(n.createdAt || '').slice(0, 10))}</span>
@@ -6061,12 +6204,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         <div className="grid grid-cols-2 gap-2">
                           <button type="button" disabled={decidingMemberId === m.uid}
                             onClick={() => handleMemberDecisionMobile(m, 'APPROVED')}
-                            className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                            className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
                             {decidingMemberId === m.uid ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Approve' : 'অনুমোদন করুন')}
                           </button>
                           <button type="button" disabled={decidingMemberId === m.uid}
                             onClick={() => setPendingReject({ kind: 'member', id: m.uid, label: m.displayName || m.email, member: m })}
-                            className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                            className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
                             {isEn ? 'Reject' : 'বাতিল করুন'}
                           </button>
                         </div>
@@ -6081,7 +6224,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </h3>
                     <button type="button"
                       onClick={() => handleOpenModule('mobile_teacher_form')}
-                      className={`px-3.5 min-h-[44px] rounded-full text-[11px] font-black shrink-0 active:scale-95 transition-all cursor-pointer ${premiumIconChipCls}`}>
+                      className={`px-3.5 min-h-[44px] rounded-full text-[11px] font-black shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer ${premiumIconChipCls}`}>
                       {isEn ? 'Add teacher' : 'নতুন শিক্ষক যোগ করুন'}
                     </button>
                   </div>
@@ -6103,7 +6246,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       </div>
                       {t.phone && (
                         <a href={`tel:${t.phone}`} aria-label={isEn ? 'Call' : 'কল করুন'}
-                          className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}>
+                          className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 ${premiumIconChipCls}`}>
                           <Phone size={15} />
                         </a>
                       )}
@@ -6127,7 +6270,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               const open = isMarkEntryAllowedForExam(selected, markEntryEnabled);
               return (
                 <div className="space-y-4">
-                  <button type="button" onClick={() => setMobileExamId('')} className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-xs font-bold cursor-pointer active:scale-95 transition-all">
+                  <button type="button" onClick={() => setMobileExamId('')} className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-xs font-bold cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150">
                     <ArrowLeft size={15} /> সব পরীক্ষা
                   </button>
                   <section className={`${premiumCardCls} p-5 space-y-2`}>
@@ -6139,10 +6282,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       নম্বর এন্ট্রি {open ? 'খোলা' : 'বন্ধ'}
                     </span>
                     <div className="grid grid-cols-2 gap-2 pt-2">
-                      <button type="button" onClick={() => { setSelectedExamId(selected.id); handleOpenModule('teacher_marks'); }} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">নম্বর এন্ট্রি</button>
-                      <button type="button" onClick={() => openDesktopModule('results')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">ফলাফল ও মার্কশিট</button>
-                      <button type="button" onClick={() => openDesktopModule('exam_settings')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">আসন পরিকল্পনা ও বিষয় সাজানো · ডেস্কটপে সম্পাদনা</button>
-                      <button type="button" onClick={() => openDesktopModule('tabulation_sheet')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">ট্যাবুলেশন শিট · ডেস্কটপে</button>
+                      <button type="button" onClick={() => { setSelectedExamId(selected.id); handleOpenModule('teacher_marks'); }} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">নম্বর এন্ট্রি</button>
+                      <button type="button" onClick={() => openDesktopModule('results')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">ফলাফল ও মার্কশিট</button>
+                      <button type="button" onClick={() => openDesktopModule('exam_settings')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">আসন পরিকল্পনা ও বিষয় সাজানো · ডেস্কটপে সম্পাদনা</button>
+                      <button type="button" onClick={() => openDesktopModule('tabulation_sheet')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">ট্যাবুলেশন শিট · ডেস্কটপে</button>
                     </div>
                   </section>
                   {byClass.map(g => (
@@ -6168,7 +6311,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   const open = isMarkEntryAllowedForExam(e, markEntryEnabled);
                   return (
                     <button key={e.id} type="button" onClick={() => { setMobileExamId(e.id); window.scrollTo(0, 0); }}
-                      className={`${premiumCardCls} w-full p-5 text-left cursor-pointer active:scale-[0.99] transition-all`}>
+                      className={`${premiumCardCls} w-full p-5 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}>
                       <div className="flex items-center justify-between gap-3">
                         <p className="text-[15px] font-black truncate">{e.nameBn || e.name}</p>
                         <ChevronRight size={16} className="shrink-0 text-[#7a847e]" />
@@ -6217,7 +6360,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold">{subjectCloudFailure}</div>
                 )}
                 {!showSubjectForm ? (
-                  <button type="button" onClick={() => setShowSubjectForm(true)} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                  <button type="button" onClick={() => setShowSubjectForm(true)} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                     + {active} শ্রেণিতে নতুন বিষয় যোগ করুন
                   </button>
                 ) : (
@@ -6244,14 +6387,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       ))}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <button type="button" disabled={subSaving} onClick={() => void handleMobileSubjectSubmit(active)} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                      <button type="button" disabled={subSaving} onClick={() => void handleMobileSubjectSubmit(active)} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
                         {subSaving ? 'সংরক্ষণ হচ্ছে…' : 'বিষয় যোগ করুন'}
                       </button>
-                      <button type="button" onClick={() => setShowSubjectForm(false)} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">বন্ধ করুন</button>
+                      <button type="button" onClick={() => setShowSubjectForm(false)} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">বন্ধ করুন</button>
                     </div>
                   </section>
                 )}
-                <button type="button" onClick={() => openDesktopModule('subjects')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                <button type="button" onClick={() => openDesktopModule('subjects')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   বিষয় সম্পাদনা · ডেস্কটপে সম্পাদনা
                 </button>
               </div>
@@ -6296,7 +6439,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </div>
                   ))}
                 </section>
-                <button type="button" onClick={() => openDesktopModule('class_routine')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                <button type="button" onClick={() => openDesktopModule('class_routine')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   রুটিন সম্পাদনা · ডেস্কটপে সম্পাদনা
                 </button>
               </div>
@@ -6323,23 +6466,50 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <p className={`text-[22px] font-black ${premiumNumberCls}`}>{toBn(exams.length)}টি</p></div>
                 </div>
               </section>
-              <section className={`${premiumCardCls} p-5 space-y-2`}>
-                <h3 className={premiumSectionLabelCls}>বিস্তারিত রিপোর্ট · ডেস্কটপে</h3>
-                {([
-                  ['academic_reports', 'একাডেমিক রিপোর্ট'],
-                  ['admin_reports', 'প্রশাসনিক রিপোর্ট'],
-                  ['student_reports', 'শিক্ষার্থী রিপোর্ট'],
-                  ['attendance_reports', 'হাজিরা রিপোর্ট'],
-                  ['finance_reports', 'আর্থিক রিপোর্ট'],
-                  ['exam_analytics', 'ফলাফল অ্যানালিটিক্স'],
-                ] as const).map(([tab, label]) => (
-                  <button key={tab} type="button" onClick={() => openDesktopModule(tab)}
-                    className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+              {/* Every report the data can make (16 Dec, Sagor) — native
+                  pages, grouped by side of the madrasa, not only money. */}
+              {([
+                ['হাজিরা ও উপস্থিতি', [
+                  ['mobile_attendance_reports', 'হাজিরা রিপোর্ট'],
+                  ['mobile_monthly_attendance', 'মাসিক হাজিরা শিট'],
+                  ['mobile_absent', 'আজকের অনুপস্থিত তালিকা'],
+                  ['staff_attendance', 'স্টাফ হাজিরা'],
+                ]],
+                ['একাডেমিক ও পরীক্ষা', [
+                  ['mobile_results', 'ফলাফল ও মেধা তালিকা'],
+                  ['mobile_exam_analytics', 'ফলাফল অ্যানালিটিক্স'],
+                  ['mobile_tabulation', 'ট্যাবুলেশন শিট'],
+                  ['mobile_exams', 'পরীক্ষা ও নম্বর এন্ট্রি'],
+                  ['mobile_routine', 'ক্লাস রুটিন'],
+                  ['mobile_syllabus', 'সিলেবাস ও পাঠ পরিকল্পনা'],
+                ]],
+                ['শিক্ষার্থী ও মানুষ', [
+                  ['mobile_student_reports', 'শিক্ষার্থী রিপোর্ট'],
+                  ['mobile_staff_analytics', 'জনবল অ্যানালিটিক্স'],
+                  ['mobile_admissions', 'ভর্তির আবেদন'],
+                  ['mobile_guardians', 'অভিভাবকের তথ্য'],
+                  ['mobile_former', 'সাবেক শিক্ষার্থী'],
+                  ['mobile_leaves', 'ছুটির রেকর্ড'],
+                ]],
+                ['অর্থ', [
+                  ['mobile_finance_reports', 'আর্থিক রিপোর্ট'],
+                  ['mobile_dues', 'বকেয়া আদায়'],
+                  ['mobile_finance', 'হিসাব ও ফি'],
+                  ['mobile_payroll', 'বেতন ও পে-রোল'],
+                  ['mobile_welfare', 'ইসলামিক কল্যাণ'],
+                ]],
+              ] as const).map(([group, rows]) => (
+              <section key={group} className={`${premiumCardCls} p-5 space-y-2`}>
+                <h3 className={premiumSectionLabelCls}>{group}</h3>
+                {rows.map(([tab, label]) => (
+                  <button key={tab} type="button" onClick={() => handleOpenModule(tab)}
+                    className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150">
                     <span className="text-[13px] font-bold">{label}</span>
                     <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
                   </button>
                 ))}
               </section>
+              ))}
             </div>
           )}
 
@@ -6382,7 +6552,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     ))}
                   </div>
                 </div>
-                <button type="button" onClick={() => handleOpenModule('user_settings')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                <button type="button" onClick={() => handleOpenModule('user_settings')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   আরও সেটিংস
                 </button>
               </section>
@@ -6394,19 +6564,19 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   ['system_diagnostics', 'সিস্টেম ডায়াগনস্টিকস'],
                 ] as const).map(([tab, label]) => (
                   <button key={tab} type="button" onClick={() => openDesktopModule(tab)}
-                    className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+                    className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150">
                     <span className="text-[13px] font-bold">{label}</span>
                     <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
                   </button>
                 ))}
                 <button type="button" onClick={() => openDesktopModule('backup_recovery')}
-                  className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+                  className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   <span className="text-[13px] font-bold">ব্যাকআপ কেন্দ্র</span>
                   <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
                 </button>
                 {(isAdmin || isSuperAdmin) && (
                   <button type="button" onClick={() => openDesktopModule('recycle_bin')}
-                    className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+                    className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150">
                     <span className="text-[13px] font-bold">রিসাইকেল বিন</span>
                     <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
                   </button>
@@ -6423,14 +6593,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <section className={`${premiumCardCls} p-5 space-y-3`}>
                   <h3 className={premiumSectionLabelCls}>অভিভাবক পোর্টাল</h3>
                   <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">অভিভাবক ছাত্রের আইডি ও PIN দিয়ে ঢুকে ফলাফল, হাজিরা ও ফি দেখেন।</p>
-                  <button type="button" onClick={() => openDesktopModule('guardian_portal')} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                  <button type="button" onClick={() => openDesktopModule('guardian_portal')} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                     অফিস প্রিভিউ — অভিভাবক এটা দেখে না
                   </button>
                 </section>
                 <section className={`${premiumCardCls} p-5 space-y-3`}>
                   <h3 className={premiumSectionLabelCls}>অনলাইন ভর্তি</h3>
                   <p className="text-[13px] font-bold">অপেক্ষমাণ আবেদন: <span className={premiumNumberCls}>{toBn(pendingApps)}টি</span></p>
-                  <button type="button" onClick={() => handleOpenModule('mobile_admissions')} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                  <button type="button" onClick={() => handleOpenModule('mobile_admissions')} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                     ভর্তি আবেদন দেখুন
                   </button>
                 </section>
@@ -6443,7 +6613,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     ['islamic_welfare', 'ইসলামিক কল্যাণ'],
                   ] as const).map(([tab, label]) => (
                     <button key={tab} type="button" onClick={() => openDesktopModule(tab)}
-                      className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all">
+                      className="w-full min-h-[48px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150">
                       <span className="text-[13px] font-bold">{label}</span>
                       <ChevronRight size={15} className="text-[#7a847e] shrink-0" />
                     </button>
@@ -6487,12 +6657,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </p>
                     {(a.status === 'pending' || a.status === 'interview_called') && (
                       <div className="grid grid-cols-2 gap-2 pt-1">
-                        <button type="button" onClick={() => decide(a.id, 'approved')} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">অনুমোদন</button>
-                        <button type="button" onClick={() => setPendingReject({ kind: 'admission', id: a.id, label: a.applicantNameBn || a.applicantName })} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">বাতিল</button>
+                        <button type="button" onClick={() => decide(a.id, 'approved')} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">অনুমোদন</button>
+                        <button type="button" onClick={() => setPendingReject({ kind: 'admission', id: a.id, label: a.applicantNameBn || a.applicantName })} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">বাতিল</button>
                       </div>
                     )}
                     {a.status === 'approved' && (
-                      <button type="button" onClick={() => openDesktopModule('admission_applications')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                      <button type="button" onClick={() => openDesktopModule('admission_applications')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                         ভর্তি সম্পন্ন করুন · ডেস্কটপে সম্পাদনা
                       </button>
                     )}
@@ -6578,7 +6748,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     আইডি স্বয়ংক্রিয় হবে ({toBn(new Date().getFullYear())} + রোল)। ছাড়/ফান্ডসহ বিস্তারিত তথ্য পরে ডেস্কটপে সম্পাদনা করা যাবে।
                   </p>
                   <button type="button" disabled={admSaving || !!pendingAdmissionSave} onClick={() => void handleMobileAdmissionSubmit()}
-                    className="w-full min-h-[52px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                    className="w-full min-h-[52px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
                     {admSaving ? 'ভর্তি হচ্ছে…' : 'ভর্তি সম্পন্ন করুন'}
                   </button>
                 </section>
@@ -6643,7 +6813,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   কর্মী কোড স্বয়ংক্রিয় হবে ({nextEmployeeCode(teachers, trashBin as any)})। বিষয় বণ্টন পরে ডেস্কটপে করা যাবে।
                 </p>
                 <button type="button" disabled={tchSaving} onClick={() => void handleMobileTeacherSubmit()}
-                  className="w-full min-h-[52px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                  className="w-full min-h-[52px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
                   {tchSaving ? 'যোগ হচ্ছে…' : 'শিক্ষক যোগ করুন'}
                 </button>
               </section>
@@ -6673,7 +6843,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">{st.classLevel} · রোল {toBn(st.roll || st.rollNumber || '—')}{st.guardianName ? ` · ${st.guardianName}` : ''}</p>
                     </div>
                     {st.guardianPhone ? (
-                      <a href={`tel:${st.guardianPhone}`} aria-label="কল করুন" className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}><Phone size={15} /></a>
+                      <a href={`tel:${st.guardianPhone}`} aria-label="কল করুন" className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 ${premiumIconChipCls}`}><Phone size={15} /></a>
                     ) : (
                       <span className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400 shrink-0">ফোন নেই</span>
                     )}
@@ -6721,7 +6891,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       </p>
                     </div>
                     {g.phone && (
-                      <a href={`tel:${g.phone}`} aria-label="কল করুন" className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${premiumIconChipCls}`}><Phone size={15} /></a>
+                      <a href={`tel:${g.phone}`} aria-label="কল করুন" className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 ${premiumIconChipCls}`}><Phone size={15} /></a>
                     )}
                   </article>
                 ))}
@@ -6747,7 +6917,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </article>
                 ))}
                 {rows.length === 0 && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">কোনো সাবেক শিক্ষার্থী নেই।</p>}
-                <button type="button" onClick={() => openDesktopModule('former_students')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                <button type="button" onClick={() => openDesktopModule('former_students')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   ফিরিয়ে আনা/সম্পাদনা · ডেস্কটপে সম্পাদনা
                 </button>
               </div>
@@ -6772,7 +6942,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <p className={premiumSectionLabelCls}>{active} · {toBn(rows.length)} জন</p>
                 {rows.map(st => (
                   <button key={st.id} type="button" onClick={() => { setSelectedMobileStudent(st); handleOpenModule('students'); }}
-                    className={`${premiumCardCls} w-full p-4 flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-all`}>
+                    className={`${premiumCardCls} w-full p-4 flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}>
                     <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-[13px] shrink-0">{toBn(st.roll || st.rollNumber || '—')}</span>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-black truncate">{st.nameBn || st.name}</p>
@@ -6806,7 +6976,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {rows.map(st => (
                   <button key={st.id} type="button"
                     onClick={() => { const id = st.studentId || st.id; if (onOpenStudentProfile && id) { onOpenStudentProfile(String(id)); setActiveSubModule('student_profile'); } }}
-                    className={`${premiumCardCls} w-full p-4 flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-all`}>
+                    className={`${premiumCardCls} w-full p-4 flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}>
                     <span className="w-11 h-11 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">{(st.nameBn || st.name || 'শ').charAt(0)}</span>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-black truncate">{st.nameBn || st.name}</p>
@@ -6840,7 +7010,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </article>
                 ))}
               {!showClassForm ? (
-                <button type="button" onClick={() => setShowClassForm(true)} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all">
+                <button type="button" onClick={() => setShowClassForm(true)} className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   + নতুন শ্রেণি যোগ করুন
                 </button>
               ) : (
@@ -6855,14 +7025,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <input value={clsNameBn} onChange={e => setClsNameBn(e.target.value)} className={mobileInputCls} placeholder="যেমন: ষষ্ঠ শ্রেণি" />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <button type="button" disabled={clsSaving} onClick={() => void handleMobileClassSubmit()} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50">
+                    <button type="button" disabled={clsSaving} onClick={() => void handleMobileClassSubmit()} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
                       {clsSaving ? 'সংরক্ষণ হচ্ছে…' : 'শ্রেণি যোগ করুন'}
                     </button>
-                    <button type="button" onClick={() => setShowClassForm(false)} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-all">বন্ধ করুন</button>
+                    <button type="button" onClick={() => setShowClassForm(false)} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">বন্ধ করুন</button>
                   </div>
                 </section>
               )}
-              <button type="button" onClick={() => openDesktopModule('class_section_setup')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+              <button type="button" onClick={() => openDesktopModule('class_section_setup')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                 শাখা সমন্বয় · ডেস্কটপে সম্পাদনা
               </button>
             </div>
@@ -6888,7 +7058,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 </div>
               </section>
               <AverageTuitionFeeCard students={students} feeStructures={feeStructures} feeTypes={feeTypes} />
-              <button type="button" onClick={() => openDesktopModule('finance_reports')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+              <button type="button" onClick={() => openDesktopModule('finance_reports')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                 বিস্তারিত আর্থিক রিপোর্ট · ডেস্কটপে
               </button>
             </div>
@@ -6935,7 +7105,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     )}
                   </article>
                 ))}
-                <button type="button" onClick={() => openDesktopModule('results')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                <button type="button" onClick={() => openDesktopModule('results')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   মার্কশিট ছাপানো · ডেস্কটপে
                 </button>
               </div>
@@ -6960,7 +7130,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </article>
                 ))}
                 {rows.length === 0 && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">ক্যালেন্ডারে কোনো ঘটনা নেই।</p>}
-                <button type="button" onClick={() => openDesktopModule('academic_calendar')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-all">
+                <button type="button" onClick={() => openDesktopModule('academic_calendar')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   ঘটনা যোগ/সম্পাদনা · ডেস্কটপে সম্পাদনা
                 </button>
               </div>
@@ -7057,7 +7227,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3 flex items-center justify-between`}>
           <button
             onClick={goHome}
-            className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#14201d] dark:text-slate-200 text-xs font-bold cursor-pointer active:scale-95 transition-all"
+            className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#14201d] dark:text-slate-200 text-xs font-bold cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150"
           >
             <ArrowLeft size={15} />
             <span>হোম</span>
@@ -7071,13 +7241,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             onClick={() => { setShowAllModules(false); window.scrollTo(0, 0); setShowProfile(true); }}
             aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
             title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-            className="w-11 h-11 rounded-2xl brand-flat text-white font-bold flex items-center justify-center text-sm cursor-pointer active:scale-95 transition-all shrink-0"
+            className="w-11 h-11 rounded-2xl brand-flat text-white font-bold flex items-center justify-center text-sm cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 shrink-0"
           >
             {initialLetter}
           </button>
         </header>
 
-        <main className="flex-1 px-5 py-6 space-y-8 anim-stagger">
+        <main className="flex-1 px-5 py-6 space-y-8 anim-fade">
           <div className="relative">
             <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#8a93a8]" />
             <input
@@ -7108,7 +7278,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         key={item.tab}
                         type="button"
                         onClick={() => item.tab === 'dashboard' ? goHome() : handleOpenModule(item.tab)}
-                        className={`relative flex items-center gap-3 p-4 ${premiumCardCls} min-h-[68px] text-left cursor-pointer active:scale-[0.98] transition-all ${isLastOdd ? 'col-span-2' : ''}`}
+                        className={`relative flex items-center gap-3 p-4 ${premiumCardCls} min-h-[68px] text-left cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 ${isLastOdd ? 'col-span-2' : ''}`}
                       >
                         <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${premiumIconChipCls}`}>
                           <ItemIcon size={19} />
@@ -7230,7 +7400,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <button
                   type="button"
                   onClick={startProfileEdit}
-                  className="w-full py-3 rounded-2xl text-xs font-bold brand-flat text-white active:scale-[0.98] transition-all cursor-pointer"
+                  className="w-full py-3 rounded-2xl text-xs font-bold brand-flat text-white active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                 >
                   {isEn ? 'Edit' : 'সম্পাদনা করুন'}
                 </button>
@@ -7268,14 +7438,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <button
                     type="button"
                     onClick={handleSaveProfileEdit}
-                    className="py-3 rounded-2xl text-xs font-bold brand-flat text-white active:scale-[0.98] transition-all cursor-pointer"
+                    className="py-3 rounded-2xl text-xs font-bold brand-flat text-white active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                   >
                     {isEn ? 'Save' : 'সংরক্ষণ করুন'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingProfile(false)}
-                    className="py-3 rounded-2xl text-xs font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#5b6478] dark:text-slate-300 active:scale-[0.98] transition-all cursor-pointer"
+                    className="py-3 rounded-2xl text-xs font-bold bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#5b6478] dark:text-slate-300 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                   >
                     {isEn ? 'Cancel' : 'বাতিল'}
                   </button>
@@ -7294,13 +7464,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => setDarkMode(false)}
-                  className={`py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] ${!darkMode ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
+                  className={`py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-[0.98] ${!darkMode ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
                 >
                   <Sun size={15} /> {isEn ? 'Light' : 'লাইট'}
                 </button>
                 <button
                   onClick={() => setDarkMode(true)}
-                  className={`py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] ${darkMode ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
+                  className={`py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-[0.98] ${darkMode ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
                 >
                   <Moon size={15} /> {isEn ? 'Dark' : 'ডার্ক'}
                 </button>
@@ -7318,7 +7488,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     aria-label={t.nameEn}
                   >
                     <span
-                      className={`w-10 h-10 rounded-full flex items-center justify-center text-white transition-all ${accentTheme === t.id ? 'ring-4 ring-offset-2 ring-offset-white dark:ring-offset-[#161d1a] scale-105' : ''}`}
+                      className={`w-10 h-10 rounded-full flex items-center justify-center text-white transition-[transform,background-color,border-color,color,opacity] duration-150 ${accentTheme === t.id ? 'ring-4 ring-offset-2 ring-offset-white dark:ring-offset-[#161d1a] scale-105' : ''}`}
                       style={{ backgroundColor: t.primary, ['--tw-ring-color' as any]: t.ring }}
                     >
                       {accentTheme === t.id && <Check size={16} />}
@@ -7346,13 +7516,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => setLanguage('bn')}
-                  className={`py-3 rounded-2xl text-xs font-bold cursor-pointer transition-all active:scale-[0.98] ${!isEn ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
+                  className={`py-3 rounded-2xl text-xs font-bold cursor-pointer transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-[0.98] ${!isEn ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
                 >
                   বাংলা
                 </button>
                 <button
                   onClick={() => setLanguage('en')}
-                  className={`py-3 rounded-2xl text-xs font-bold cursor-pointer transition-all active:scale-[0.98] ${isEn ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
+                  className={`py-3 rounded-2xl text-xs font-bold cursor-pointer transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-[0.98] ${isEn ? 'brand-flat text-white' : `${softBg} text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10`}`}
                 >
                   English
                 </button>
@@ -7403,7 +7573,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
           <button
             onClick={() => (onLogout ? onLogout() : logoutAdmin())}
-            className="w-full py-3.5 rounded-[20px] bg-[#fee2e2] dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-[#dc2626] dark:text-rose-300 text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
+            className="w-full py-3.5 rounded-[20px] bg-[#fee2e2] dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-[#dc2626] dark:text-rose-300 text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
           >
             <LogOut size={16} />
             <span>লগআউট / একাউন্ট পরিবর্তন</span>
@@ -7500,7 +7670,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <button
                 type="submit"
                 disabled={leaveSubmitting}
-                className="w-full py-3.5 rounded-[20px] brand-flat text-white text-sm font-bold active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
+                className="w-full py-3.5 rounded-[20px] brand-flat text-white text-sm font-bold active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer disabled:opacity-50"
               >
                 {leaveSubmitting ? (isEn ? 'Submitting…' : 'জমা হচ্ছে…') : (isEn ? 'Submit leave request' : 'ছুটির আবেদন জমা দিন')}
               </button>
@@ -7614,7 +7784,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             onClick={() => setShowThemePicker(o => !o)}
             aria-label={isEn ? 'Accent color and mode' : 'অ্যাকসেন্ট কালার ও মোড'}
             title={isEn ? 'Accent color and mode' : 'অ্যাকসেন্ট কালার ও মোড'}
-            className="w-11 h-11 rounded-full bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] flex items-center justify-center text-[#5b6478] dark:text-slate-300 cursor-pointer active:scale-95 transition-all shrink-0"
+            className="w-11 h-11 rounded-full bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] flex items-center justify-center text-[#5b6478] dark:text-slate-300 cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 shrink-0"
           >
             <Palette size={19} />
           </button>
@@ -7682,7 +7852,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           onClick={() => { window.scrollTo(0, 0); setActiveSubModule(null); setShowProfile(true); }}
           aria-label={isEn ? 'My profile' : 'আমার প্রোফাইল'}
           title={isEn ? 'My profile' : 'আমার প্রোফাইল'}
-          className="w-11 h-11 rounded-full brand-flat text-white font-black flex items-center justify-center text-[15px] cursor-pointer active:scale-95 transition-all shrink-0"
+          className="w-11 h-11 rounded-full brand-flat text-white font-black flex items-center justify-center text-[15px] cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 shrink-0"
         >
           {initialLetter}
         </button>
@@ -7691,7 +7861,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       {successToast}
       {attendanceCloudFailureToast}
 
-      <main className="flex-1 px-5 py-4 space-y-5 anim-stagger">
+      <main className="flex-1 px-5 py-4 space-y-5 anim-fade">
         <ServerDataGate dataNameBn="ড্যাশবোর্ড তথ্য" dataNameEn="Dashboard data">
         {mobileVisibleSections.includes('hero') && (
         <div data-dashboard-section="hero" style={{ order: mobileVisibleSections.indexOf('hero') }}>
@@ -7720,7 +7890,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       key={h}
                       onClick={() => { setHomeOverride(h); goHome(); }}
-                      className={`flex-1 px-3 py-2 min-h-[40px] rounded-full text-xs font-bold transition-all cursor-pointer ${
+                      className={`flex-1 px-3 py-2 min-h-[40px] rounded-full text-xs font-bold transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer ${
                         isActive ? 'bg-white text-[var(--color-brand)]' : 'text-white/85 active:bg-white/10'
                       }`}
                     >
@@ -7764,7 +7934,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       }
                       handleOpenModule(a.moduleKey);
                     }}
-                    className={`flex flex-col items-center justify-center gap-2 py-3.5 px-1 min-h-[76px] ${premiumCardCls} active:scale-95 transition-all cursor-pointer`}
+                    className={`flex flex-col items-center justify-center gap-2 py-3.5 px-1 min-h-[76px] ${premiumCardCls} active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer`}
                   >
                     <span className={`w-11 h-11 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}><TileIcon size={22} className="text-[var(--color-brand)]" /></span>
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 leading-tight text-center">
@@ -7784,7 +7954,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           <button
             type="button"
             onClick={() => handleOpenModule('user_roles')}
-            className="w-full text-left rounded-2xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-4 min-h-[56px] flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-all"
+            className="w-full text-left rounded-2xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-4 min-h-[56px] flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150"
           >
             <span className="flex-1 min-w-0">
               <span className="block text-sm font-black">{isEn ? `${pendingMembers.length} awaiting approval` : `অনুমোদনের অপেক্ষায় ${toBn(pendingMembers.length)} জন`}</span>
@@ -7843,7 +8013,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <ListChecks size={16} className="text-teal-600 dark:text-teal-400" />
                   {isEn ? "Today's tasks" : 'আজকের করণীয়'}
                 </h3>
-                <button type="button" onClick={() => handleOpenModule('principal_diary')} className="min-h-[36px] px-3 rounded-full brand-soft text-[11px] font-black cursor-pointer active:scale-[0.98] transition-all flex items-center gap-1">
+                <button type="button" onClick={() => handleOpenModule('principal_diary')} className="min-h-[36px] px-3 rounded-full brand-soft text-[11px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 flex items-center gap-1">
                   <ClipboardList size={13} /> অধ্যক্ষ ডায়েরি
                 </button>
               </div>
@@ -7928,7 +8098,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       key={child.id}
                       onClick={() => { setPortalTabHint('results'); handleOpenModule('guardian_portal'); }}
-                      className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 text-left active:scale-[0.98] transition-all cursor-pointer"
+                      className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 text-left active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                     >
                       <span className="w-10 h-10 rounded-xl brand-soft flex items-center justify-center font-black text-sm shrink-0">
                         {(child.nameBn || child.name || 'শ')[0]}
@@ -7982,14 +8152,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </p>
             </div>
             <div className="h-2.5 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
-              <div className="h-full rounded-full bg-teal-500 transition-all" style={{ width: `${attendanceTakenPct}%` }} />
+              <div className="h-full rounded-full bg-teal-500 transition-[transform,background-color,border-color,color,opacity] duration-150" style={{ width: `${attendanceTakenPct}%` }} />
             </div>
             <p className="text-[11px] text-[#5b6478] dark:text-slate-400 font-medium">
               {isEn ? 'Present' : 'উপস্থিত'} {toBn(attendanceStats.present)} • {isEn ? 'Absent' : 'অনুপস্থিত'} {toBn(attendanceStats.absent)} • {isEn ? 'Late' : 'দেরি'} {toBn(attendanceStats.late)} • {isEn ? 'Leave' : 'ছুটি'} {toBn(attendanceStats.leave)}
             </p>
             <button
               onClick={() => handleOpenModule('teacher_attendance')}
-              className="w-full py-3.5 rounded-2xl brand-flat text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
+              className="w-full py-3.5 rounded-2xl brand-flat text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
             >
               <CheckSquare size={16} />
               <span>{attendanceStats.takenCount >= attendanceStats.total && attendanceStats.total > 0 ? (isEn ? 'Attendance done — review' : 'হাজিরা সম্পন্ন ✓ — আবার দেখুন') : (isEn ? 'Take attendance' : 'হাজিরা নিতে যান')}</span>
@@ -8027,7 +8197,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <button
                     key={item.id}
                     onClick={() => handleOpenModule('teacher_routine')}
-                    className="w-full flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-all"
+                    className="w-full flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150"
                   >
                     <span className="text-[11px] font-black brand-soft px-2 py-1.5 rounded-lg shrink-0 w-[86px] text-center leading-tight">
                       {toBn(item.startTime)}
@@ -8055,7 +8225,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             the three report screens (attendance / result / fee) already
             exist as destination modules. */}
         {userRole === 'teacher' && (
-          <button onClick={() => handleOpenModule('teacher_report_attendance')} className={`w-full text-left ${cardCls} p-4 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-all`}>
+          <button onClick={() => handleOpenModule('teacher_report_attendance')} className={`w-full text-left ${cardCls} p-4 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}>
             <span className="w-9 h-9 rounded-2xl bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300 flex items-center justify-center shrink-0">
               <BarChart3 size={17} />
             </span>
@@ -8139,7 +8309,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             full aging buckets + student rows live on the destination
             screen (teacher_students_dues). */}
         {userRole === 'teacher' && (
-          <button onClick={() => handleOpenModule('teacher_students_dues')} className={`w-full text-left ${cardCls} p-4 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-all`}>
+          <button onClick={() => handleOpenModule('teacher_students_dues')} className={`w-full text-left ${cardCls} p-4 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}>
             <span className="w-9 h-9 rounded-2xl bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300 flex items-center justify-center shrink-0">
               <Wallet size={17} />
             </span>
@@ -8169,7 +8339,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <button
                   key={c.className}
                   onClick={() => handleOpenModule('teacher_report_attendance')}
-                  className="w-full text-left cursor-pointer active:scale-[0.99] transition-all"
+                  className="w-full text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150"
                 >
                   <div className="flex items-center justify-between text-[12px] font-semibold mb-1.5">
                     <span>{c.className}</span>
@@ -8280,7 +8450,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <button
                   key={r.child.id}
                   onClick={() => { setPortalTabHint('results'); handleOpenModule('guardian_portal'); }}
-                  className={`${cardCls} p-5 w-full text-left space-y-3 cursor-pointer active:scale-[0.99] transition-all`}
+                  className={`${cardCls} p-5 w-full text-left space-y-3 cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}
                 >
                   <div className="flex items-center gap-3">
                     <span className="w-10 h-10 rounded-xl brand-soft flex items-center justify-center font-black text-sm shrink-0">
@@ -8341,7 +8511,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       key={c.className}
                       onClick={() => handleOpenModule('mobile_students')}
-                      className="w-full text-left cursor-pointer active:scale-[0.99] transition-all"
+                      className="w-full text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150"
                     >
                       <div className="flex items-center justify-between text-[12px] font-semibold mb-1">
                         <span>{c.className}</span>
@@ -8381,7 +8551,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <button
                       key={n.id}
                       onClick={() => handleOpenModule('notice_board')}
-                      className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 text-left active:scale-[0.98] transition-all cursor-pointer"
+                      className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 text-left active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                     >
                       <span className="w-9 h-9 rounded-xl bg-[#fef3c7] dark:bg-amber-500/15 text-[#d97706] dark:text-amber-300 flex items-center justify-center shrink-0">
                         <Bell size={14} />
@@ -8419,19 +8589,39 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
               </button>
             </div>
+            {/* Today's picture is people, not money (16 Dec, Sagor:
+                dashboard was mostly finance; money lives in the
+                compact finance cards below, once). */}
             <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
-                <p className={premiumSectionLabelCls}>{isEn ? 'Collected' : 'আদায়'}</p>
-                <p className="text-[15px] font-black tabular-nums text-[#059669] dark:text-emerald-300 mt-1">৳{toBn(cashierFigures.todayIncome.toLocaleString())}</p>
-              </div>
-              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
-                <p className={premiumSectionLabelCls}>{isEn ? 'Expense' : 'খরচ'}</p>
-                <p className="text-[15px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(todayExpense.toLocaleString())}</p>
-              </div>
-              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
-                <p className={premiumSectionLabelCls}>{isEn ? 'Net' : 'নিট'}</p>
-                <p className="text-[15px] font-black tabular-nums mt-1">৳{toBn(cashierNet.toLocaleString())}</p>
-              </div>
+              <button type="button" onClick={() => handleOpenModule('mobile_absent')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Absent today' : 'আজ অনুপস্থিত'}</p>
+                <p className="text-[15px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 mt-1">{principalTodayAttendance.total === 0 ? '—' : `${toBn(principalReportExtras.absentToday)} ${isEn ? '' : 'জন'}`}</p>
+              </button>
+              <button type="button" onClick={() => handleOpenModule('staff_attendance')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Staff present' : 'শিক্ষক উপস্থিত'}</p>
+                <p className="text-[15px] font-black tabular-nums text-[#059669] dark:text-emerald-300 mt-1">{principalReportExtras.staffRecordedToday === 0 ? '—' : `${toBn(principalReportExtras.staffPresentToday)}/${toBn(principalReportExtras.staffRecordedToday)}`}</p>
+              </button>
+              <button type="button" onClick={() => handleOpenModule('mobile_routine')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Classes today' : 'আজকের ক্লাস'}</p>
+                <p className="text-[15px] font-black tabular-nums mt-1">{principalReportExtras.routineTodayCount === 0 ? '—' : `${toBn(principalReportExtras.routineTodayCount)} ${isEn ? '' : 'টি'}`}</p>
+              </button>
+            </div>
+            {/* 7-day attendance trend — recorded days only, honest gaps. */}
+            <div data-dashboard-section="attendanceTrend" className="space-y-2 pt-1">
+              <p className={premiumSectionLabelCls}>{isEn ? 'Attendance — last 7 days' : 'হাজিরা — শেষ ৭ দিন'}</p>
+              {principalReportExtras.trend7.every(d => d.rate === null) ? (
+                <p className="text-xs font-semibold text-[#8a93a8] py-1">{isEn ? 'No attendance recorded in the last 7 days.' : 'শেষ ৭ দিনে হাজিরা রেকর্ড নেই।'}</p>
+              ) : (
+                <div className="flex items-end gap-2 h-[72px]">
+                  {principalReportExtras.trend7.map(d => (
+                    <div key={d.date} className="flex-1 flex flex-col items-center justify-end gap-1 h-full">
+                      <span className="text-[10px] font-black tabular-nums">{d.rate === null ? '—' : `${toBn(d.rate)}%`}</span>
+                      <div className="w-full max-w-[28px] rounded-t-lg bg-[var(--color-brand)] opacity-80" style={{ height: `${d.rate === null ? 4 : Math.max(8, d.rate * 0.45)}px` }} />
+                      <span className="text-[10px] font-bold text-[#7a847e] dark:text-slate-400">{d.label}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             {/* Class-wise today (desktop attendance report) — the total
                 % already lives in hero + stat card, not repeated here. */}
@@ -8607,21 +8797,42 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               {principalDashboard.classCounts.length === 0 ? (
                 <p className="text-xs font-semibold text-[#8a93a8] py-1">{isEn ? 'No active students yet.' : 'এখনো কোনো সক্রিয় শিক্ষার্থী নেই।'}</p>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  {principalDashboard.classCounts.map(c => (
-                    <div key={c.name} className="flex items-center justify-between rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-2.5">
-                      <span className="text-[12px] font-bold truncate">{c.name}</span>
-                      <span className="text-[12px] font-black shrink-0">{toBn(c.count)} {isEn ? '' : 'জন'}</span>
+                <div data-dashboard-section="academicBars" className="space-y-1.5">
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Students by class' : 'শ্রেণি অনুযায়ী শিক্ষার্থী'}{principalReportExtras.genderSplit.male + principalReportExtras.genderSplit.female > 0 ? ` · ${isEn ? 'Boys' : 'ছাত্র'} ${toBn(principalReportExtras.genderSplit.male)} · ${isEn ? 'Girls' : 'ছাত্রী'} ${toBn(principalReportExtras.genderSplit.female)}` : ''}</p>
+                  {principalDashboard.classCounts.map(c => {
+                    const max = Math.max(...principalDashboard.classCounts.map(x => x.count), 1);
+                    return (
+                      <div key={c.name} className="flex items-center gap-2">
+                        <span className="w-[86px] shrink-0 text-[11px] font-bold truncate">{c.name}</span>
+                        <div className="flex-1 h-2.5 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                          <div className="h-full rounded-full bg-[var(--color-brand)] opacity-80" style={{ width: `${Math.round((c.count / max) * 100)}%` }} />
+                        </div>
+                        <span className="w-10 shrink-0 text-right text-[11px] font-black tabular-nums">{toBn(c.count)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {principalReportExtras.marksStudents > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Latest exam — merit & attention' : 'সর্বশেষ পরীক্ষা — মেধা ও নজর'}</p>
+                  {principalReportExtras.meritTop.map((m, i) => (
+                    <div key={`${m.name}-${i}`} className="flex items-center justify-between text-[12px]">
+                      <span className="font-bold truncate">{toBn(i + 1)}. {m.name} <span className="text-[#7a847e] dark:text-slate-400 font-semibold">· {m.classLevel}</span></span>
+                      <span className="font-black tabular-nums shrink-0">GPA {toBn(m.gpa.toFixed(2))}</span>
                     </div>
                   ))}
+                  <p className="text-[11px] font-semibold text-[#8a93a8]">
+                    {isEn ? `Marks for ${principalReportExtras.marksStudents} students · ${principalReportExtras.atRiskCount} need attention (fail / GPA < 2)` : `${toBn(principalReportExtras.marksStudents)} জনের নম্বর উঠেছে · ${toBn(principalReportExtras.atRiskCount)} জনের দিকে নজর দরকার (অকৃতকার্য / GPA ২-এর নিচে)`}
+                  </p>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => handleOpenModule('results')} className="flex items-center gap-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-all">
+                <button type="button" onClick={() => handleOpenModule('results')} className="flex items-center gap-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   <Award size={17} className="text-teal-600 dark:text-teal-400 shrink-0" />
                   <span className="text-[12px] font-bold leading-tight">{isEn ? 'Merit list' : 'মেধা তালিকা'}</span>
                 </button>
-                <button type="button" onClick={() => handleOpenModule('academic_reports')} className="flex items-center gap-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-all">
+                <button type="button" onClick={() => handleOpenModule('academic_reports')} className="flex items-center gap-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                   <ListChecks size={17} className="text-teal-600 dark:text-teal-400 shrink-0" />
                   <span className="text-[12px] font-bold leading-tight">{isEn ? 'Needs attention' : 'নজর দেওয়ার তালিকা'}</span>
                 </button>
@@ -8639,10 +8850,112 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           </div>
         )}
 
+        {/* PRINCIPAL people & admissions — the human side of the
+            madrasa, not money (16 Dec, Sagor). */}
+        {userRole === 'principal' && (
+          <div data-dashboard-section="peopleToday">
+            <section className={`${premiumCardCls} p-5 space-y-3`}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
+                    <Users size={15} />
+                  </span>
+                  {isEn ? 'People & admissions' : 'মানুষ ও ভর্তি'}
+                </h3>
+                <button onClick={() => handleOpenModule('mobile_staff')} className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]">
+                  {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => handleOpenModule('mobile_staff')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Teachers & staff' : 'শিক্ষক ও কর্মী'}</p>
+                  <p className="text-[15px] font-black tabular-nums mt-1">{toBn(principalReportExtras.staffTotal)} {isEn ? '' : 'জন'}</p>
+                  <p className="text-[11px] font-semibold text-[#8a93a8] mt-0.5">{principalReportExtras.staffRecordedToday === 0 ? (isEn ? 'Staff attendance not taken today' : 'আজ স্টাফ হাজিরা নেওয়া হয়নি') : `${isEn ? 'Present' : 'উপস্থিত'} ${toBn(principalReportExtras.staffPresentToday)} · ${isEn ? 'Leave' : 'ছুটি'} ${toBn(principalReportExtras.staffLeaveToday)}`}</p>
+                </button>
+                <button type="button" onClick={() => handleOpenModule('mobile_admissions')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Admission applications' : 'ভর্তির আবেদন'}</p>
+                  <p className="text-[15px] font-black tabular-nums mt-1">{toBn(principalReportExtras.admissionsThisMonth)} {isEn ? 'this month' : 'টি এই মাসে'}</p>
+                  <p className="text-[11px] font-semibold text-[#8a93a8] mt-0.5">{principalReportExtras.admissionsPending > 0 ? `${toBn(principalReportExtras.admissionsPending)} ${isEn ? 'waiting for decision' : 'টি সিদ্ধান্তের অপেক্ষায়'}` : (isEn ? 'None waiting' : 'অপেক্ষায় নেই')}</p>
+                </button>
+                <button type="button" onClick={() => handleOpenModule('mobile_routine')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                  <p className={premiumSectionLabelCls}>{isEn ? "Today's routine" : 'আজকের রুটিন'}</p>
+                  <p className="text-[15px] font-black tabular-nums mt-1">{principalReportExtras.routineTodayCount === 0 ? '—' : `${toBn(principalReportExtras.routineTodayCount)} ${isEn ? 'periods' : 'টি ঘণ্টা'}`}</p>
+                  <p className="text-[11px] font-semibold text-[#8a93a8] mt-0.5">{principalReportExtras.routineClassesToday > 0 ? `${toBn(principalReportExtras.routineClassesToday)} ${isEn ? 'classes' : 'টি শ্রেণিতে'}` : (isEn ? 'No routine today' : 'আজ রুটিন নেই')}</p>
+                </button>
+                <button type="button" onClick={() => handleOpenModule('mobile_notices')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Notices this month' : 'এই মাসের নোটিশ'}</p>
+                  <p className="text-[15px] font-black tabular-nums mt-1">{toBn(principalReportExtras.noticesThisMonth)} {isEn ? '' : 'টি'}</p>
+                  <p className="text-[11px] font-semibold text-[#8a93a8] mt-0.5 truncate">{principalReportExtras.latestNoticeTitle || (isEn ? 'No notice yet' : 'এখনো নোটিশ নেই')}</p>
+                </button>
+              </div>
+              {principalReportExtras.phoneMissing > 0 && (
+                <button type="button" onClick={() => handleOpenModule('mobile_students')} className="w-full text-left text-[11px] font-semibold text-[#d97706] dark:text-amber-300 cursor-pointer min-h-[44px]">
+                  {isEn ? `${principalReportExtras.phoneMissing} students have no guardian phone — tap to fix` : `${toBn(principalReportExtras.phoneMissing)} জন শিক্ষার্থীর অভিভাবকের ফোন নম্বর নেই — ঠিক করতে চাপ দিন`}
+                </button>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* PRINCIPAL forward look — direction from real records, no
+            fake prediction precision (16 Dec, Sagor). */}
+        {userRole === 'principal' && (
+          <div data-dashboard-section="forwardLook">
+            <section className={`${premiumCardCls} p-5 space-y-3`}>
+              <h3 className="text-sm font-black flex items-center gap-2">
+                <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
+                  <BarChart3 size={15} />
+                </span>
+                {isEn ? 'Looking ahead' : 'সামনের দিকে'}
+              </h3>
+              <div className="space-y-2.5 text-[12px] font-semibold">
+                <button type="button" onClick={() => handleOpenModule('mobile_attendance_reports')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                  <span>{isEn ? 'Chronic absentees this month (5+ days)' : 'এই মাসে বেশি অনুপস্থিত (৫+ দিন)'}{principalReportExtras.chronicTopName ? <span className="block text-[11px] text-[#8a93a8]">{principalReportExtras.chronicTopName}</span> : null}</span>
+                  <span className="font-black tabular-nums shrink-0">{toBn(principalReportExtras.chronicAbsentees)} {isEn ? '' : 'জন'}</span>
+                </button>
+                {principalReportExtras.gpaDelta !== null && (
+                  <button type="button" onClick={() => handleOpenModule('mobile_exam_analytics')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                    <span>{isEn ? 'Average GPA change vs previous exam' : 'আগের পরীক্ষার তুলনায় গড় GPA'}<span className="block text-[11px] text-[#8a93a8]">{toBn(principalReportExtras.gpaCompared)} {isEn ? 'students compared' : 'জন মিলিয়ে দেখা'}</span></span>
+                    <span className={`font-black tabular-nums shrink-0 ${principalReportExtras.gpaDelta >= 0 ? 'text-[#059669] dark:text-emerald-300' : 'text-[#dc2626] dark:text-rose-300'}`}>{principalReportExtras.gpaDelta >= 0 ? '+' : ''}{toBn(principalReportExtras.gpaDelta.toFixed(2))}</span>
+                  </button>
+                )}
+                {principalReportExtras.examReadiness !== null && (
+                  <button type="button" onClick={() => handleOpenModule('mobile_exams')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                    <span>{isEn ? 'Latest exam marks coverage' : 'সর্বশেষ পরীক্ষায় নম্বর ওঠার হার'}</span>
+                    <span className="font-black tabular-nums shrink-0">{toBn(principalReportExtras.examReadiness)}%</span>
+                  </button>
+                )}
+                <button type="button" onClick={() => handleOpenModule('mobile_promotion')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                  <span>{isEn ? 'Next year after Class 10 leaves (estimate)' : 'Class 10 বিদায়ের পর আগামী বছর (ধারণা)'}<span className="block text-[11px] text-[#8a93a8]">{toBn(principalReportExtras.leavingClass10)} {isEn ? 'leaving' : 'জন বিদায় নেবে'}</span></span>
+                  <span className="font-black tabular-nums shrink-0">≈{toBn(principalReportExtras.nextYearEstimate)} {isEn ? '' : 'জন'}</span>
+                </button>
+                {principalReportExtras.collectionProjected !== null && (
+                  <button type="button" onClick={() => handleOpenModule('mobile_finance_reports')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                    <span>{isEn ? 'This month collection at current pace (estimate)' : 'এই গতিতে মাস শেষে আদায় (ধারণা)'}</span>
+                    <span className="font-black tabular-nums shrink-0">≈৳{toBn(principalReportExtras.collectionProjected.toLocaleString())}</span>
+                  </button>
+                )}
+                {principalReportExtras.teacherLoadMax > 0 && (
+                  <button type="button" onClick={() => handleOpenModule('mobile_staff_analytics')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                    <span>{isEn ? 'Teacher load — busiest vs lightest (periods/week)' : 'শিক্ষকের চাপ — সবচেয়ে বেশি বনাম কম (সপ্তাহে ঘণ্টা)'}<span className="block text-[11px] text-[#8a93a8]">{principalReportExtras.teacherLoadName}</span></span>
+                    <span className="font-black tabular-nums shrink-0">{toBn(principalReportExtras.teacherLoadMax)} / {toBn(principalReportExtras.teacherLoadMin)}</span>
+                  </button>
+                )}
+                {principalReportExtras.dataHealth !== null && (
+                  <button type="button" onClick={() => handleOpenModule('mobile_students')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                    <span>{isEn ? 'Student data completeness (phone, guardian, roll, birth date)' : 'শিক্ষার্থীর তথ্য পূর্ণতা (ফোন, অভিভাবক, রোল, জন্ম তারিখ)'}</span>
+                    <span className="font-black tabular-nums shrink-0">{toBn(principalReportExtras.dataHealth)}%</span>
+                  </button>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
         {/* PRINCIPAL reports + report doors (desktop counterparts). */}
         {userRole === 'principal' && mobileVisibleSections.includes('reports') && (
           <div data-dashboard-section="reports">
-            <button type="button" onClick={() => handleOpenModule('admin_reports')} className={`w-full text-left ${premiumCardCls} p-4 min-h-[56px] flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-all`}>
+            <button type="button" onClick={() => handleOpenModule('admin_reports')} className={`w-full text-left ${premiumCardCls} p-4 min-h-[56px] flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}>
               <span className="w-10 h-10 rounded-xl brand-soft flex items-center justify-center shrink-0"><BarChart3 size={17} /></span>
               <span className="flex-1 text-sm font-black">{isEn ? 'Madrasa reports' : 'মাদ্রাসা রিপোর্ট'}</span>
               <ChevronRight size={16} className="text-[#c3c9d9] shrink-0" />
@@ -8662,7 +8975,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 ].map(r => {
                   const RIcon = r.icon;
                   return (
-                    <button key={r.tab} type="button" onClick={() => handleOpenModule(r.tab)} className="flex items-center gap-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-all">
+                    <button key={r.tab} type="button" onClick={() => handleOpenModule(r.tab)} className="flex items-center gap-2 rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-3 min-h-[52px] text-left cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
                       <RIcon size={17} className="text-teal-600 dark:text-teal-400 shrink-0" />
                       <span className="text-[12px] font-bold leading-tight">{r.label}</span>
                     </button>
@@ -8678,7 +8991,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             type="button"
             data-home-all-modules
             onClick={() => { window.scrollTo(0, 0); setShowAllModules(true); }}
-            className="w-full py-4 min-h-[56px] rounded-2xl brand-flat text-white text-sm font-black flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
+            className="w-full py-4 min-h-[56px] rounded-2xl brand-flat text-white text-sm font-black flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
           >
             <LayoutGrid size={17} />
             {isEn ? 'All modules' : 'সব মডিউল'}
