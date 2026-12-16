@@ -22,12 +22,14 @@ import {
   calculateTotalDues, localMonthStr, type TotalDuesSummary,
 } from './studentDuesService';
 import { toBengali } from './utils';
+import { upcomingItems, holidayOnDate, bnDateLong } from './academicCalendarGrid';
+import type { AcademicCalendarEvent } from '../types/academic';
 
 /** Navigation keys the coordinator maps to mobile modules. */
 export type PrincipalDiaryDoor =
   | 'attendance' | 'leaves' | 'admissions' | 'staff' | 'exams'
   | 'marks' | 'dues' | 'finance' | 'students' | 'teachers'
-  | 'seatplan' | 'notices' | 'routine' | 'evaluation';
+  | 'seatplan' | 'notices' | 'routine' | 'evaluation' | 'calendar';
 
 export type PrincipalDiaryPriority = 'urgent' | 'high' | 'normal' | 'low';
 
@@ -90,6 +92,8 @@ export interface PrincipalDiaryInput {
   agingFallbackStartMonth?: string;
   /** শিক্ষক মূল্যায়ন রেকর্ড — চুক্তি নবায়নের মনে করানো। undefined = নীরব। */
   teacherEvaluations?: { teacherId: string; contractEnd?: string; academicYear?: string }[];
+  /** Academic calendar events — approaching exam/holiday/event todos. */
+  calendarEvents?: AcademicCalendarEvent[];
 }
 
 const PRIORITY_RANK: Record<PrincipalDiaryPriority, number> = {
@@ -130,7 +134,7 @@ export function buildPrincipalDiary(input: PrincipalDiaryInput): PrincipalDiary 
 
   // --- আজকের হাজিরা বাকি -------------------------------------------
   const todayRecords = (input.attendanceRecords || []).filter(r => r.date === today);
-  if (input.attendanceRecords && students.length > 0 && !isFriday(today)) {
+  if (input.attendanceRecords && students.length > 0 && !isFriday(today) && !holidayOnDate(input.calendarEvents || [], input.notices || [], today)) {
     const recordedClasses = new Set(todayRecords.map(r => r.classLevel));
     const classLevels = [...new Set(students.map(s => s.classLevel).filter(Boolean))];
     const pendingClasses = classLevels.filter(cl => !recordedClasses.has(cl));
@@ -393,6 +397,18 @@ export function buildPrincipalDiary(input: PrincipalDiaryInput): PrincipalDiary 
         detailBn: latest
           ? `শেষ নোটিশ দেওয়া হয়েছে ${bn(age ?? 0)} দিন আগে। পরীক্ষা/ছুটি/ফি নিয়ে একটি হালনাগাদ নোটিশ দেওয়া যেতে পারে।`
           : 'এখনো কোনো নোটিশ দেওয়া হয়নি। অভিভাবকদের জন্য একটি নোটিশ দিয়ে শুরু করা যেতে পারে।',
+      });
+    }
+  }
+
+  // --- ক্যালেন্ডার: সামনে আসা পরীক্ষা/ছুটি/অনুষ্ঠান (৭ দিন) ----------
+  if (input.calendarEvents || input.exams) {
+    for (const item of upcomingItems(input.calendarEvents || [], input.exams || [], input.notices || [], today, 7).slice(0, 3)) {
+      const when = item.daysLeft === 0 ? 'আজ' : item.daysLeft === 1 ? 'আগামীকাল' : `${bn(item.daysLeft)} দিন পর`;
+      todos.push({
+        id: `calendar-${item.id}`, priority: item.daysLeft <= 1 ? 'high' : 'normal', door: 'calendar',
+        titleBn: `${item.title} — ${when}`,
+        detailBn: `${bnDateLong(item.startDate)}${item.startDate !== item.endDate ? ` থেকে ${bnDateLong(item.endDate)}` : ''}। প্রস্তুতি ও নোটিশ ঠিক আছে কিনা দেখে নিন।`,
       });
     }
   }

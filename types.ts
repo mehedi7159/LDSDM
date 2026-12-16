@@ -490,7 +490,7 @@ export interface ModuleDependencyRule {
 
 export interface TrashItem {
   id: string;
-  type: 'student' | 'subject' | 'exam' | 'class' | 'transaction' | 'section' | 'teacher' | 'user' | 'notice' | 'member_application';
+  type: 'student' | 'subject' | 'exam' | 'class' | 'transaction' | 'section' | 'teacher' | 'user' | 'notice' | 'member_application' | 'calendar_event';
   data: any;
   deletedAt: string;
   // Phase 2: who deleted it + why (staff/user/notice deletes record

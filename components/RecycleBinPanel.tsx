@@ -166,7 +166,7 @@ export const RecycleBinPanel: React.FC<{ onClose?: () => void }> = ({ onClose })
           </div>
         ) : (
           filteredItems.map(item => {
-            const itemName = item.data?.name || item.data?.nameBn || item.data?.title || item.data?.description || `আইটেম #${item.id.slice(0, 6)}`;
+            const itemName = item.data?.titleBn || item.data?.name || item.data?.nameBn || item.data?.title || item.data?.description || `আইটেম #${item.id.slice(0, 6)}`;
             // Phase 2: every type gets its own label — previously
             // 'section' (and any new type) fell through to 'লেনদেন'.
             const typeLabel =
@@ -178,7 +178,8 @@ export const RecycleBinPanel: React.FC<{ onClose?: () => void }> = ({ onClose })
               item.type === 'teacher' ? 'শিক্ষক/কর্মী' :
               item.type === 'user' ? 'অ্যাকাউন্ট' :
               item.type === 'notice' ? 'নোটিশ' :
-              item.type === 'member_application' ? 'বাতিল আবেদন' : 'লেনদেন';
+              item.type === 'member_application' ? 'বাতিল আবেদন' :
+              item.type === 'calendar_event' ? 'ক্যালেন্ডার ঘটনা' : 'লেনদেন';
 
             const typeBg =
               item.type === 'student' ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800' :
