@@ -24,6 +24,7 @@ import { SegmentedControl } from './ui/SegmentedControl';
 import { dailyAttendanceService, filterStudentRecordsByDateAndClass, calculateStudentAttendanceForExamFromRecords, getStudentMonthlySummaryFromRecords, isFridayDate, DailyStudentAttendanceRecord, DailyStaffAttendanceRecord, AttendanceStatus } from '../services/dailyAttendanceService';
 import { attCardCls, attAvatarTint, attInitials, RosterCard, RosterQuickActions, RosterSummaryChips } from './attendance/RosterCard';
 import { AverageTuitionFeeCard } from './finance/AverageTuitionFeeCard';
+import { averageTuitionFee } from '../services/averageTuitionFee';
 import { PrincipalDiary } from './mobile/PrincipalDiary';
 import { buildPrincipalDiary } from '../services/principalDiary';
 import { readSeatPlanCache } from '../services/seatPlanStore';
@@ -181,6 +182,26 @@ function DuesAgingBar({ current, one, twoPlus, isEn, toBn }: { current: number; 
         ))}
       </p>
     </div>
+  );
+}
+
+// Generic present-data bar rows for report hub sections.
+function ReportBars({ title, rows, max, toBn }: { title: string; rows: { label: string; value: number; display: string }[]; max?: number; toBn: (n: number | string) => string }) {
+  if (!rows.length) return null;
+  const cap = max ?? Math.max(...rows.map(r => r.value), 1);
+  return (
+    <section className={`${premiumCardCls} p-5 space-y-2.5`}>
+      <h3 className={premiumSectionLabelCls}>{title}</h3>
+      {rows.slice(0, 8).map(row => (
+        <div key={row.label} className="flex items-center gap-2 text-[12px] font-semibold">
+          <span className="w-28 shrink-0 truncate">{row.label}</span>
+          <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+            <span className="block h-full rounded-full brand-flat" style={{ width: `${Math.min(100, Math.round((row.value / cap) * 100))}%` }} />
+          </span>
+          <span className="shrink-0 font-black tabular-nums whitespace-nowrap">{toBn(row.display)}</span>
+        </div>
+      ))}
+    </section>
   );
 }
 const premiumHeaderCls = 'bg-[#f7f5f0]/95 dark:bg-[#0d1210]/95 backdrop-blur-md border-b border-[#e7e2d9] dark:border-white/[0.07]';
@@ -452,6 +473,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     notices = [],
     classRoutines = [],
     calendarEvents = [],
+    syllabusItems = [],
     teachers = [],
     dailyStudentAttendance = [],
     dailyStaffAttendance = [],
@@ -2979,6 +3001,34 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         );
         examRes = { gpa: res.gpa, isFail: res.isFail, has };
       }
+      // Child-scoped extras (16 Dec, Sagor): month trend, GPA across
+      // past terms, subject strength, today's routine — own child only.
+      const monthTrend = Array.from({ length: 6 }, (_, i) => {
+        const d = new Date(); d.setMonth(d.getMonth() - (5 - i));
+        const prefix = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const recs = (dailyStudentAttendance || []).filter(r => r && r.studentId === child.id && String(r.date).startsWith(prefix));
+        const present = recs.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length;
+        return { month: prefix, rate: recs.length ? Math.round((present / recs.length) * 100) : null };
+      });
+      const childSubjects = subjects.filter(s2 => s2.classLevel === child.classLevel || (s2 as any).classId === child.classLevel);
+      const gpaTrend = exams
+        .filter(ex => marks.some(m => m.studentId === child.id && m.examId === ex.id))
+        .map(ex => {
+          const res = calculateTotalGPA(childSubjects, marks, child.id, ex.id, child.group, exams);
+          return { label: ex.nameBn || ex.name || '', gpa: res.gpa, isFail: res.isFail };
+        });
+      const subjectBars = exam ? marks
+        .filter(m => m.studentId === child.id && m.examId === exam.id && (m.total || m.fullMarks))
+        .map(m => {
+          const sub = subjects.find(s2 => s2.id === m.subjectId);
+          const full = m.total || m.fullMarks || 0;
+          return { name: sub?.nameBn || sub?.name || '', pct: full > 0 ? Math.round(((m.obtained || 0) / full) * 100) : 0 };
+        }).filter(x => x.name).sort((a, b) => b.pct - a.pct) : [];
+      const dayNames: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const routineToday = (classRoutines || [])
+        .filter(r => r && (!r.status || r.status === 'ACTIVE') && r.classLevel === child.classLevel && r.dayOfWeek === dayNames[new Date().getDay()])
+        .sort((a, b) => a.periodNumber - b.periodNumber)
+        .map(r => ({ time: r.startTime, subject: r.subjectName || subjects.find(s2 => s2.id === r.subjectId)?.nameBn || subjects.find(s2 => s2.id === r.subjectId)?.name || '' }));
       return {
         child,
         attendanceRate: att.workingDays > 0 ? Math.round((att.totalPresent / att.workingDays) * 100) : 0,
@@ -2986,10 +3036,302 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         due,
         aging,
         exam,
-        examRes
+        examRes,
+        monthTrend,
+        gpaTrend,
+        subjectBars,
+        routineToday
       };
     });
-  }, [guardianChildren, exams, marks, subjects, feeStructures, transactions, agingByStudent, dailyStudentAttendance, feeTypes]);
+  }, [guardianChildren, exams, marks, subjects, feeStructures, transactions, agingByStudent, dailyStudentAttendance, feeTypes, classRoutines]);
+
+  // Role report extras (16 Dec, Sagor): every role's home shows the
+  // reports that role needs to understand students and develop the
+  // madrasa — teacher own classes, cashier money picture, staff
+  // today's office picture. Present records only, honest empty.
+  const roleReportExtras = useMemo(() => {
+    const dayStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const today = new Date();
+    const todayStr = dayStr(today);
+    const monthPrefix = todayStr.slice(0, 7);
+    const bnDays = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'];
+    const active = students.filter(st => st.status === 'Active' && !st.isFormer);
+
+    // TEACHER — own assigned classes; merit/at-risk on selected class.
+    const myClassSet = new Set(teacherClasses);
+    const teacherTrend7 = userRole !== 'teacher' ? [] : Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(today); d.setDate(today.getDate() - (6 - i));
+      const ds = dayStr(d);
+      const recs = (dailyStudentAttendance || []).filter(r => r && r.date === ds && myClassSet.has(r.classLevel));
+      const present = recs.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length;
+      return { label: bnDays[d.getDay()], rate: recs.length ? Math.round((present / recs.length) * 100) : null };
+    });
+    const teacherTodayRecs = userRole !== 'teacher' ? [] : (dailyStudentAttendance || []).filter(r => r && r.date === todayStr && myClassSet.has(r.classLevel));
+    const teacherTodayRate = teacherTodayRecs.length
+      ? Math.round((teacherTodayRecs.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length / teacherTodayRecs.length) * 100)
+      : null;
+    const teacherSeatRows = userRole !== 'teacher' ? [] : teacherClasses.map(name => ({
+      name, count: active.filter(st => st.classLevel === name).length, aim: 30,
+    }));
+    const latestExam = exams.length > 0 ? exams[exams.length - 1] : null;
+    const teacherScored = userRole !== 'teacher' || !latestExam ? [] : classStudents
+      .filter(st => marks.some(m => m.studentId === st.id && m.examId === latestExam.id))
+      .map(st => {
+        const res = calculateTotalGPA(classSubjects, marks, st.id, latestExam.id, st.group, exams);
+        return { name: st.nameBn || st.name, gpa: res.gpa, isFail: res.isFail };
+      });
+    const teacherGpaBands = [
+      { label: 'GPA ৫.০০', count: teacherScored.filter(x => !x.isFail && x.gpa >= 5).length },
+      { label: 'GPA ৪–৪.৯৯', count: teacherScored.filter(x => !x.isFail && x.gpa >= 4 && x.gpa < 5).length },
+      { label: 'GPA ৩–৩.৯৯', count: teacherScored.filter(x => !x.isFail && x.gpa >= 3 && x.gpa < 4).length },
+      { label: 'GPA ২–২.৯৯', count: teacherScored.filter(x => !x.isFail && x.gpa >= 2 && x.gpa < 3).length },
+      { label: 'নজর দরকার', count: teacherScored.filter(x => x.isFail || x.gpa < 2).length },
+    ];
+    const teacherMeritTop = [...teacherScored].sort((a, b) => b.gpa - a.gpa).slice(0, 3);
+    const teacherAtRisk = teacherScored.filter(x => x.isFail || x.gpa < 2);
+    const teacherChronic = (() => {
+      if (userRole !== 'teacher') return [] as { name: string; days: number }[];
+      const ids = new Set(classStudents.map(st => st.id));
+      const by = new Map<string, number>();
+      (dailyStudentAttendance || [])
+        .filter(r => r && ids.has(r.studentId) && r.status === 'ABSENT' && String(r.date).startsWith(monthPrefix))
+        .forEach(r => by.set(r.studentId, (by.get(r.studentId) || 0) + 1));
+      return [...by.entries()].filter(([, n]) => n >= 5).sort((a, b) => b[1] - a[1]).slice(0, 3)
+        .map(([id, days]) => ({ name: classStudents.find(st => st.id === id)?.nameBn || classStudents.find(st => st.id === id)?.name || '', days }));
+    })();
+    const teacherMarksPending = (() => {
+      if (userRole !== 'teacher' || !latestExam || classStudents.length === 0) return [] as string[];
+      const scheduled = scheduledExamSubjectIds(latestExam.id, examSubjectAssignments, subjects);
+      return classSubjects
+        .filter(sub => scheduled.has(sub.id))
+        .filter(sub => marks.filter(m => m.examId === latestExam.id && m.subjectId === sub.id && classStudents.some(st => st.id === m.studentId)).length < classStudents.length)
+        .map(sub => sub.nameBn || sub.name);
+    })();
+
+    // CASHIER — collection picture from real INCOME rows.
+    const cashierWeek = userRole !== 'cashier' ? [] : Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(today); d.setDate(today.getDate() - (6 - i));
+      const ds = dayStr(d);
+      const amount = transactions.filter(t => t.type === 'INCOME' && String(t.date || '').slice(0, 10) === ds)
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      return { label: bnDays[d.getDay()], amount };
+    });
+    const cashierMethods = (() => {
+      if (userRole !== 'cashier') return [] as { label: string; amount: number }[];
+      const by = new Map<string, number>();
+      transactions.filter(t => t.type === 'INCOME' && String(t.date || '').startsWith(monthPrefix))
+        .forEach(t => by.set(String(t.paymentMethod || 'CASH'), (by.get(String(t.paymentMethod || 'CASH')) || 0) + (Number(t.amount) || 0)));
+      const labels: Record<string, string> = { CASH: 'নগদ', BKASH: 'বিকাশ', NAGAD: 'নগদ (Nagad)', BANK: 'ব্যাংক', CHEQUE: 'চেক' };
+      return [...by.entries()].map(([k, amount]) => ({ label: labels[k] || k, amount })).sort((a, b) => b.amount - a.amount);
+    })();
+    const cashierZeroFee = userRole !== 'cashier' ? null : averageTuitionFee(students, feeStructures, feeTypes, classes);
+
+    // STAFF — today's office picture: approvals waiting + attendance.
+    const staffPendingLeaves = (staffLeaves || []).filter(l => l && l.status === 'PENDING').length;
+    let staffPendingAdmissions = 0;
+    try {
+      staffPendingAdmissions = getAdmissionApplications().filter(a => a.status === 'pending' || a.status === 'interview_called').length;
+    } catch { staffPendingAdmissions = 0; }
+    const staffAttToday = (() => {
+      const recs = (dailyStudentAttendance || []).filter(r => r && r.date === todayStr);
+      const present = recs.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length;
+      return {
+        recordedClasses: new Set(recs.map(r => r.classLevel)).size,
+        totalClasses: (classes || []).filter(c => c && c.status !== 'INACTIVE').length,
+        rate: recs.length ? Math.round((present / recs.length) * 100) : null,
+        absent: recs.filter(r => r.status === 'ABSENT').length,
+      };
+    })();
+
+    return {
+      teacherTrend7, teacherTodayRate, teacherSeatRows, teacherGpaBands,
+      teacherMeritTop, teacherAtRisk, teacherChronic, teacherMarksPending,
+      teacherScoredCount: teacherScored.length,
+      cashierWeek, cashierMethods, cashierZeroFee,
+      staffPendingLeaves, staffPendingAdmissions, staffAttToday,
+      staffPendingMembers: (pendingMembers || []).length,
+    };
+  }, [userRole, teacherClasses, classStudents, classSubjects, students, classes, subjects, exams, marks, examSubjectAssignments, transactions, feeStructures, feeTypes, dailyStudentAttendance, staffLeaves, pendingMembers]);
+
+  // Every-data reports (16 Dec, Sagor): inventory of all input types —
+  // attendance, marks, fees, routine, admission, notices, leave,
+  // syllabus, calendar — as present-state representations. Home keeps
+  // the best; the report hub carries the rest, role-scoped.
+  const moreReports = useMemo(() => {
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const monthPrefix = todayStr.slice(0, 7);
+    const active = students.filter(st => st.status === 'Active' && !st.isFormer);
+    const latestExam = exams.length > 0 ? exams[exams.length - 1] : null;
+    const scopeStudents = userRole === 'teacher' ? classStudents : active;
+    const scopeClassNames = userRole === 'teacher' ? teacherClasses
+      : (classes || []).filter(c => c && c.status !== 'INACTIVE').map(c => c.name);
+
+    // Marks: subject-wise average % in latest exam (scoped subjects).
+    const scopeSubjects = userRole === 'teacher' ? classSubjects : subjects;
+    const subjectAverages = !latestExam ? [] : scopeSubjects
+      .map(sub => {
+        const rows = marks.filter(m => m.examId === latestExam.id && m.subjectId === sub.id && (m.total || m.fullMarks)
+          && (userRole !== 'teacher' || classStudents.some(st => st.id === m.studentId)));
+        if (!rows.length) return null;
+        const pct = Math.round(rows.reduce((sum, m) => sum + ((m.obtained || 0) / (m.total || m.fullMarks || 1)) * 100, 0) / rows.length);
+        return { label: sub.nameBn || sub.name, value: pct, display: `${pct}% · ${rows.length} জন` };
+      })
+      .filter(Boolean)
+      .sort((a: any, b: any) => b.value - a.value) as { label: string; value: number; display: string }[];
+
+    // Class comparison: this-month attendance + seat fill per class.
+    const classComparison = scopeClassNames.map(name => {
+      const recs = (dailyStudentAttendance || []).filter(r => r && r.classLevel === name && String(r.date).startsWith(monthPrefix));
+      const present = recs.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length;
+      const count = active.filter(st => st.classLevel === name).length;
+      return {
+        label: name,
+        value: recs.length ? Math.round((present / recs.length) * 100) : 0,
+        display: recs.length ? `${Math.round((present / recs.length) * 100)}% হাজিরা · ${count}/৩০ আসন` : `রেকর্ড নেই · ${count}/৩০ আসন`,
+      };
+    });
+
+    // Money: income/expense categories + collection/dues by class.
+    const byCategory = (type: string) => {
+      const by = new Map<string, number>();
+      transactions.filter(t => t.type === type && String(t.date || '').startsWith(monthPrefix))
+        .forEach(t => by.set(t.categoryName || String(t.category || 'অন্যান্য'), (by.get(t.categoryName || String(t.category || 'অন্যান্য')) || 0) + (Number(t.amount) || 0)));
+      return [...by.entries()].map(([label, value]) => ({ label, value, display: `৳${value.toLocaleString()}` })).sort((a, b) => b.value - a.value);
+    };
+    const expenseCategories = byCategory('EXPENSE');
+    const incomeCategories = byCategory('INCOME');
+    const collectionByClass = (() => {
+      const by = new Map<string, number>();
+      transactions.filter(t => t.type === 'INCOME' && String(t.date || '').startsWith(monthPrefix) && t.classLevel)
+        .forEach(t => by.set(t.classLevel!, (by.get(t.classLevel!) || 0) + (Number(t.amount) || 0)));
+      return [...by.entries()].map(([label, value]) => ({ label, value, display: `৳${value.toLocaleString()}` })).sort((a, b) => b.value - a.value);
+    })();
+    const duesByClass = (() => {
+      const by = new Map<string, { paid: number; due: number }>();
+      (allDuesSummary.profiles || []).forEach(pr => {
+        const cur = by.get(pr.classLevel) || { paid: 0, due: 0 };
+        cur.paid += pr.paidThisMonth; cur.due += pr.dueThisMonth;
+        by.set(pr.classLevel, cur);
+      });
+      return [...by.entries()]
+        .map(([label, v]) => ({ label, value: v.paid + v.due > 0 ? Math.round((v.paid / (v.paid + v.due)) * 100) : 0, display: `আদায় ${v.paid + v.due > 0 ? Math.round((v.paid / (v.paid + v.due)) * 100) : 0}% · বাকি ৳${v.due.toLocaleString()}` }))
+        .sort((a, b) => a.value - b.value);
+    })();
+
+    // Leave: this month by status + type (own leaves for teacher).
+    const leaveScope = userRole === 'teacher'
+      ? (staffLeaves || []).filter(l => l && l.teacherId === (myTeacherRecord?.id || currentUser?.id || ''))
+      : (staffLeaves || []);
+    const leaveSummary = {
+      pending: leaveScope.filter(l => l.status === 'PENDING').length,
+      approved: leaveScope.filter(l => l.status === 'APPROVED' && String((l as any).startDate || '').startsWith(monthPrefix)).length,
+      rejected: leaveScope.filter(l => l.status === 'REJECTED' && String((l as any).startDate || '').startsWith(monthPrefix)).length,
+    };
+
+    // Syllabus: completed periods / total, scoped classes.
+    const syllabusScope = (syllabusItems || []).filter(it => it && (userRole !== 'teacher' || teacherClasses.includes(it.classLevel)));
+    const syllabusProgress = (() => {
+      const by = new Map<string, { done: number; total: number; items: number; completed: number }>();
+      syllabusScope.forEach(it => {
+        const key = `${it.classLevel} · ${it.subjectName || subjects.find(s2 => s2.id === it.subjectId)?.nameBn || ''}`;
+        const cur = by.get(key) || { done: 0, total: 0, items: 0, completed: 0 };
+        cur.done += Number(it.completedPeriods) || 0;
+        cur.total += Number(it.totalPeriods) || 0;
+        cur.items++;
+        if (it.status === 'COMPLETED') cur.completed++;
+        by.set(key, cur);
+      });
+      return [...by.entries()].map(([label, v]) => ({
+        label,
+        value: v.total > 0 ? Math.round((v.done / v.total) * 100) : (v.items ? Math.round((v.completed / v.items) * 100) : 0),
+        display: v.total > 0 ? `${Math.round((v.done / v.total) * 100)}% · ${v.done}/${v.total} ঘণ্টা` : `${v.completed}/${v.items} সম্পন্ন`,
+      })).sort((a, b) => a.value - b.value);
+    })();
+    const guardianSyllabus = (guardianChildren || []).map(child => {
+      const items = (syllabusItems || []).filter(it => it && it.classLevel === child.classLevel);
+      const done = items.reduce((sum, it) => sum + (Number(it.completedPeriods) || 0), 0);
+      const total = items.reduce((sum, it) => sum + (Number(it.totalPeriods) || 0), 0);
+      return { childId: child.id, pct: total > 0 ? Math.round((done / total) * 100) : null, done, total };
+    });
+
+    // Exam readiness: marks-entry coverage of latest exam (scoped).
+    const examReadiness = (() => {
+      if (!latestExam || scopeStudents.length === 0) return null;
+      const withMarks = scopeStudents.filter(st => marks.some(m => m.studentId === st.id && m.examId === latestExam.id)).length;
+      const scheduled = scheduledExamSubjectIds(latestExam.id, examSubjectAssignments, subjects);
+      const enteredSubjects = [...scheduled].filter(id => marks.some(m => m.examId === latestExam.id && m.subjectId === id)).length;
+      return {
+        examName: latestExam.nameBn || latestExam.name || '',
+        studentsPct: Math.round((withMarks / scopeStudents.length) * 100),
+        withMarks, totalStudents: scopeStudents.length,
+        enteredSubjects, scheduledSubjects: scheduled.size,
+      };
+    })();
+
+    // Incomplete info in scope.
+    const incompleteInfo = {
+      phone: scopeStudents.filter(st => !String(st.guardianPhone || (st as any).phone || '').trim()).length,
+      guardian: scopeStudents.filter(st => !String((st as any).guardianName || st.fatherName || '').trim()).length,
+      roll: scopeStudents.filter(st => !(Number(st.roll) > 0)).length,
+      dob: scopeStudents.filter(st => !String((st as any).dateOfBirth || (st as any).dob || '').trim()).length,
+      total: scopeStudents.length,
+    };
+
+    // Chronic absentees this month (whole school for principal/staff).
+    const chronicAll = (() => {
+      const by = new Map<string, number>();
+      (dailyStudentAttendance || []).filter(r => r && r.status === 'ABSENT' && String(r.date).startsWith(monthPrefix))
+        .forEach(r => by.set(r.studentId, (by.get(r.studentId) || 0) + 1));
+      return [...by.entries()].filter(([, n]) => n >= 5).sort((a, b) => b[1] - a[1]).slice(0, 5)
+        .map(([id, days]) => {
+          const st = active.find(x => x.id === id);
+          return { label: st ? `${st.nameBn || st.name} · ${st.classLevel}` : id, value: days, display: `${days} দিন` };
+        });
+    })();
+
+    const noticeSummary = {
+      thisMonth: (notices || []).filter(n => n && n.isActive !== false && String(n.date || n.createdAt || '').startsWith(monthPrefix)).length,
+      urgent: (notices || []).filter(n => n && n.isActive !== false && (n.priority === 'urgent' || n.category === 'urgent')).length,
+      latest: [...(notices || [])].filter(n => n && n.isActive !== false)
+        .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')))[0]?.titleBn
+        || [...(notices || [])].filter(n => n && n.isActive !== false)
+          .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')))[0]?.title || '',
+    };
+
+    const calendarUpcoming = (calendarEvents || [])
+      .filter(ev => ev && String(ev.endDate || ev.startDate || '') >= todayStr)
+      .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
+      .slice(0, 3)
+      .map(ev => ({ label: ev.titleBn || ev.title, display: `${String(ev.startDate).slice(0, 10)}${ev.isHoliday ? ' · ছুটি' : ''}` }));
+
+    const admissionFunnelRows = (() => {
+      try {
+        const apps = getAdmissionApplications().filter(a => (a as any).status !== 'deleted');
+        return [
+          { label: 'মোট আবেদন', value: apps.length, display: `${apps.length}টি` },
+          { label: 'ভর্তি/অনুমোদিত', value: apps.filter(a => a.status === 'admitted' || a.status === 'approved').length, display: `${apps.filter(a => a.status === 'admitted' || a.status === 'approved').length}টি` },
+          { label: 'অপেক্ষায়', value: apps.filter(a => a.status === 'pending' || a.status === 'interview_called').length, display: `${apps.filter(a => a.status === 'pending' || a.status === 'interview_called').length}টি` },
+          { label: 'বাতিল', value: apps.filter(a => a.status === 'rejected').length, display: `${apps.filter(a => a.status === 'rejected').length}টি` },
+        ];
+      } catch { return [] as { label: string; value: number; display: string }[]; }
+    })();
+
+    const dayNames: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const routineTodayByClass = (() => {
+      const by = new Map<string, number>();
+      (classRoutines || []).filter(r => r && (!r.status || r.status === 'ACTIVE') && r.dayOfWeek === dayNames[today.getDay()])
+        .forEach(r => by.set(r.classLevel, (by.get(r.classLevel) || 0) + 1));
+      return [...by.entries()].map(([label, value]) => ({ label, value, display: `${value} ঘণ্টা` })).sort((a, b) => b.value - a.value);
+    })();
+
+    return {
+      subjectAverages, classComparison, expenseCategories, incomeCategories,
+      collectionByClass, duesByClass, leaveSummary, syllabusProgress, guardianSyllabus,
+      examReadiness, incompleteInfo, chronicAll, noticeSummary, calendarUpcoming,
+      admissionFunnelRows, routineTodayByClass,
+    };
+  }, [userRole, teacherClasses, classStudents, classSubjects, students, classes, subjects, exams, marks, examSubjectAssignments, transactions, allDuesSummary, staffLeaves, syllabusItems, guardianChildren, dailyStudentAttendance, notices, calendarEvents, classRoutines, myTeacherRecord, currentUser]);
 
   // -------------------------------------------------------------
   // Phase 4 additions: teacher class routine + native cashier fee entry
@@ -6518,6 +6860,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           {/* ============ BATCH 3: REPORTS HUB ============ */}
           {activeSubModule === 'mobile_reports' && (
             <div className="space-y-4">
+              {userRole === 'principal' && (
               <section className={`${premiumCardCls} p-5 space-y-3`}>
                 <h3 className={premiumSectionLabelCls}>প্রধান সংখ্যা</h3>
                 <div className="grid grid-cols-2 gap-3">
@@ -6535,6 +6878,72 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <p className={`text-[22px] font-black ${premiumNumberCls}`}>{toBn(exams.length)}টি</p></div>
                 </div>
               </section>
+              )}
+              {/* Role report hub (16 Dec, Sagor): every representation
+                  the data can make, scoped to what this role may see.
+                  Guardian sees own child only — no school aggregates. */}
+              <div data-report-hub={userRole} className="space-y-4">
+                {userRole !== 'parent' && userRole !== 'cashier' && (
+                  <ReportBars title="বিষয় অনুযায়ী গড় নম্বর — সর্বশেষ পরীক্ষা" rows={moreReports.subjectAverages} max={100} toBn={toBn} />
+                )}
+                {userRole !== 'parent' && userRole !== 'cashier' && (
+                  <ReportBars title="শ্রেণি তুলনা — এই মাসের হাজিরা ও আসন" rows={moreReports.classComparison} max={100} toBn={toBn} />
+                )}
+                {(userRole === 'principal' || userRole === 'cashier') && (
+                  <ReportBars title="শ্রেণি অনুযায়ী আদায় — এই মাস" rows={moreReports.collectionByClass} toBn={toBn} />
+                )}
+                {(userRole === 'principal' || userRole === 'cashier') && (
+                  <ReportBars title="শ্রেণি অনুযায়ী আদায়ের হার — এই মাস" rows={moreReports.duesByClass} max={100} toBn={toBn} />
+                )}
+                {(userRole === 'principal' || userRole === 'cashier') && (
+                  <ReportBars title="আয়ের খাত — এই মাস" rows={moreReports.incomeCategories} toBn={toBn} />
+                )}
+                {(userRole === 'principal' || userRole === 'cashier') && (
+                  <ReportBars title="ব্যয়ের খাত — এই মাস" rows={moreReports.expenseCategories} toBn={toBn} />
+                )}
+                {userRole !== 'parent' && userRole !== 'cashier' && (
+                  <ReportBars title="সিলেবাস অগ্রগতি" rows={moreReports.syllabusProgress} max={100} toBn={toBn} />
+                )}
+                {(userRole === 'principal' || userRole === 'staff') && (
+                  <ReportBars title="ভর্তির ধাপ" rows={moreReports.admissionFunnelRows} toBn={toBn} />
+                )}
+                {(userRole === 'principal' || userRole === 'staff') && (
+                  <ReportBars title="আজকের রুটিন — শ্রেণি অনুযায়ী ঘণ্টা" rows={moreReports.routineTodayByClass} toBn={toBn} />
+                )}
+                {(userRole === 'principal' || userRole === 'staff') && moreReports.chronicAll.length > 0 && (
+                  <ReportBars title="এই মাসে ৫+ দিন অনুপস্থিত" rows={moreReports.chronicAll} toBn={toBn} />
+                )}
+                {userRole !== 'parent' && (
+                  <section className={`${premiumCardCls} p-5 space-y-2`}>
+                    <h3 className={premiumSectionLabelCls}>অবস্থা এক নজরে</h3>
+                    {moreReports.examReadiness && userRole !== 'cashier' && (
+                      <p className="text-[12px] font-semibold">পরীক্ষা প্রস্তুতি ({moreReports.examReadiness.examName}): নম্বর উঠেছে {toBn(moreReports.examReadiness.withMarks)}/{toBn(moreReports.examReadiness.totalStudents)} জন ({toBn(moreReports.examReadiness.studentsPct)}%) · বিষয় {toBn(moreReports.examReadiness.enteredSubjects)}/{toBn(moreReports.examReadiness.scheduledSubjects)}</p>
+                    )}
+                    <p className="text-[12px] font-semibold">ছুটি: অপেক্ষায় {toBn(moreReports.leaveSummary.pending)}টি · এই মাসে অনুমোদিত {toBn(moreReports.leaveSummary.approved)}টি · বাতিল {toBn(moreReports.leaveSummary.rejected)}টি</p>
+                    <p className="text-[12px] font-semibold">নোটিশ: এই মাসে {toBn(moreReports.noticeSummary.thisMonth)}টি{moreReports.noticeSummary.urgent > 0 ? ` · জরুরি ${toBn(moreReports.noticeSummary.urgent)}টি` : ''}{moreReports.noticeSummary.latest ? ` · সর্বশেষ: ${moreReports.noticeSummary.latest}` : ''}</p>
+                    {userRole !== 'cashier' && (
+                      <p className="text-[12px] font-semibold">অসম্পূর্ণ তথ্য ({toBn(moreReports.incompleteInfo.total)} জনের মধ্যে): ফোন নেই {toBn(moreReports.incompleteInfo.phone)} · অভিভাবক নেই {toBn(moreReports.incompleteInfo.guardian)} · রোল নেই {toBn(moreReports.incompleteInfo.roll)} · জন্ম তারিখ নেই {toBn(moreReports.incompleteInfo.dob)}</p>
+                    )}
+                    {moreReports.calendarUpcoming.length > 0 && (
+                      <p className="text-[12px] font-semibold">সামনের দিন: {moreReports.calendarUpcoming.map(ev => `${ev.label} (${toBn(ev.display)})`).join(' · ')}</p>
+                    )}
+                  </section>
+                )}
+                {userRole === 'parent' && (
+                  <section className={`${premiumCardCls} p-5 space-y-2`}>
+                    <h3 className={premiumSectionLabelCls}>সন্তানের অবস্থা</h3>
+                    {moreReports.guardianSyllabus.map(g => (
+                      <p key={g.childId} className="text-[12px] font-semibold">
+                        সিলেবাস অগ্রগতি: {g.pct === null ? 'রেকর্ড নেই' : `${toBn(g.pct)}% (${toBn(g.done)}/${toBn(g.total)} ঘণ্টা)`}
+                      </p>
+                    ))}
+                    <p className="text-[12px] font-semibold">নোটিশ: এই মাসে {toBn(moreReports.noticeSummary.thisMonth)}টি{moreReports.noticeSummary.latest ? ` · সর্বশেষ: ${moreReports.noticeSummary.latest}` : ''}</p>
+                    {moreReports.calendarUpcoming.length > 0 && (
+                      <p className="text-[12px] font-semibold">সামনের দিন: {moreReports.calendarUpcoming.map(ev => `${ev.label} (${toBn(ev.display)})`).join(' · ')}</p>
+                    )}
+                  </section>
+                )}
+              </div>
               {/* Every report the data can make (16 Dec, Sagor) — native
                   pages, grouped by side of the madrasa, not only money. */}
               {([
@@ -8506,6 +8915,202 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           </section>
         )}
 
+        {/* TEACHER: my-class reports (16 Dec, Sagor) — own classes
+            only: 7-day trend, seat aim, GPA bands, merit/at-risk,
+            chronic absentees, pending marks entry. */}
+        {userRole === 'teacher' && (
+          <section data-role-report="teacher" className={`${cardCls} p-5 space-y-4`}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black flex items-center gap-2">
+                <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
+                  <BarChart3 size={15} />
+                </span>
+                {isEn ? 'My class reports' : 'আমার ক্লাসের রিপোর্ট'}
+              </h3>
+              <button onClick={() => handleOpenModule('teacher_report_result')} className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]">
+                {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
+              </button>
+            </div>
+            <div className="flex items-center gap-4">
+              <span data-ring="teacher-attendance">
+                <Ring pct={roleReportExtras.teacherTodayRate}>
+                  <span className="text-[13px] font-black">{roleReportExtras.teacherTodayRate === null ? '—' : `${toBn(roleReportExtras.teacherTodayRate)}%`}</span>
+                  <span className="text-[9px] font-bold text-[#8a93a8]">{isEn ? 'today' : 'আজ'}</span>
+                </Ring>
+              </span>
+              <div className="flex-1 min-w-0">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Attendance — last 7 days' : 'হাজিরা — শেষ ৭ দিন'}</p>
+                <div className="flex items-end gap-1.5 h-12 mt-2">
+                  {roleReportExtras.teacherTrend7.map((d, i) => (
+                    <span key={i} className="flex-1 flex flex-col items-center gap-1 min-w-0">
+                      <span className="text-[9px] font-bold text-[#8a93a8]">{d.rate === null ? '—' : `${toBn(d.rate)}%`}</span>
+                      <span className="w-full rounded-t-md brand-flat" style={{ height: `${d.rate === null ? 3 : Math.max(4, Math.round(d.rate * 0.32))}px`, opacity: d.rate === null ? 0.25 : 1 }} />
+                      <span className="text-[9px] font-semibold text-[#8a93a8]">{d.label}</span>
+                    </span>
+                  ))}
+                </div>
+                {roleReportExtras.teacherTodayRate === null && (
+                  <p className="text-[11px] font-semibold text-[#8a93a8] mt-1">{isEn ? 'Attendance not taken today yet' : 'আজ এখনো হাজিরা নেওয়া হয়নি'}</p>
+                )}
+              </div>
+            </div>
+            {roleReportExtras.teacherSeatRows.length > 0 && (
+              <div className="space-y-2">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Seat fill — aim 30 per class' : 'আসন পূরণ — ক্লাসে লক্ষ্য ৩০'}</p>
+                {roleReportExtras.teacherSeatRows.map(row => (
+                  <div key={row.name}>
+                    <div className="flex items-center justify-between text-[12px] font-semibold mb-1">
+                      <span className="truncate">{row.name}</span>
+                      <span className={row.count >= row.aim ? 'text-[#059669] dark:text-emerald-300 font-black' : 'text-[#d97706] dark:text-amber-300 font-black'}>
+                        {toBn(row.count)}/{toBn(row.aim)}{row.count > row.aim ? ` (+${toBn(row.count - row.aim)})` : row.count < row.aim ? ` · ${isEn ? 'empty' : 'খালি'} ${toBn(row.aim - row.count)}` : ''}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                      <div className={`h-full rounded-full ${row.count >= row.aim ? 'bg-[#059669]' : 'brand-flat'}`} style={{ width: `${Math.min(100, Math.round((row.count / row.aim) * 100))}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="space-y-2">
+              <p className={premiumSectionLabelCls}>{isEn ? `Result picture — ${selectedClass}` : `ফলাফলের ছবি — ${selectedClass}`}</p>
+              {roleReportExtras.teacherScoredCount === 0 ? (
+                <p className="text-xs text-[#8a93a8] font-medium">{isEn ? 'No marks yet for the latest exam.' : 'সর্বশেষ পরীক্ষার নম্বর এখনো ওঠেনি।'}</p>
+              ) : (
+                <>
+                  {roleReportExtras.teacherGpaBands.map(band => (
+                    <div key={band.label} className="flex items-center gap-2 text-[12px] font-semibold">
+                      <span className="w-24 shrink-0 truncate">{band.label}</span>
+                      <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                        <span className={`block h-full rounded-full ${band.label === 'নজর দরকার' ? 'bg-[#dc2626]' : 'brand-flat'}`} style={{ width: `${Math.round((band.count / Math.max(1, roleReportExtras.teacherScoredCount)) * 100)}%` }} />
+                      </span>
+                      <span className="w-8 text-right font-black tabular-nums">{toBn(band.count)}</span>
+                    </div>
+                  ))}
+                  {roleReportExtras.teacherMeritTop.length > 0 && (
+                    <p className="text-[12px] font-semibold pt-1">
+                      <Award size={13} className="inline -mt-0.5 mr-1 brand-text" />
+                      {isEn ? 'Top' : 'মেধা শীর্ষ'}: {roleReportExtras.teacherMeritTop.map(x => `${x.name} (${toBn(x.gpa.toFixed(2))})`).join(' · ')}
+                    </p>
+                  )}
+                  {roleReportExtras.teacherAtRisk.length > 0 && (
+                    <p className="text-[12px] font-semibold text-[#dc2626] dark:text-rose-300">
+                      {isEn ? 'Needs attention' : 'নজর দরকার'} {toBn(roleReportExtras.teacherAtRisk.length)} {isEn ? 'students' : 'জন'}: {roleReportExtras.teacherAtRisk.slice(0, 3).map(x => x.name).join(', ')}
+                    </p>
+                  )}
+                </>
+              )}
+              {roleReportExtras.teacherChronic.length > 0 && (
+                <p className="text-[12px] font-semibold text-[#d97706] dark:text-amber-300">
+                  {isEn ? 'Absent 5+ days this month' : 'এই মাসে ৫+ দিন অনুপস্থিত'}: {roleReportExtras.teacherChronic.map(x => `${x.name} (${toBn(x.days)} ${isEn ? 'days' : 'দিন'})`).join(' · ')}
+                </p>
+              )}
+              {moreReports.subjectAverages.length > 0 && (
+                <p className="text-[12px] font-semibold">
+                  {isEn ? 'Subject averages' : 'বিষয়ে গড়'}: {moreReports.subjectAverages.slice(0, 3).map(x => `${x.label} ${toBn(x.value)}%`).join(' · ')}
+                  {moreReports.subjectAverages.length > 3 ? ` · ${isEn ? 'lowest' : 'সবচেয়ে কম'} ${moreReports.subjectAverages[moreReports.subjectAverages.length - 1].label} ${toBn(moreReports.subjectAverages[moreReports.subjectAverages.length - 1].value)}%` : ''}
+                </p>
+              )}
+              {(moreReports.incompleteInfo.phone > 0 || moreReports.incompleteInfo.roll > 0) && (
+                <p className="text-[12px] font-semibold text-[#8a93a8]">
+                  {isEn ? 'Incomplete info in my class' : 'আমার ক্লাসে অসম্পূর্ণ তথ্য'}: {isEn ? 'phone missing' : 'ফোন নেই'} {toBn(moreReports.incompleteInfo.phone)} · {isEn ? 'roll missing' : 'রোল নেই'} {toBn(moreReports.incompleteInfo.roll)}
+                </p>
+              )}
+              <button onClick={() => handleOpenModule('teacher_marks')} className="w-full flex items-center justify-between gap-2 pt-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10 cursor-pointer text-left">
+                <span className="text-xs font-bold">{isEn ? 'Marks entry pending' : 'নম্বর এন্ট্রি বাকি'}</span>
+                <span className={`text-xs font-black ${roleReportExtras.teacherMarksPending.length > 0 ? 'text-[#d97706] dark:text-amber-300' : 'text-[#059669] dark:text-emerald-300'}`}>
+                  {roleReportExtras.teacherMarksPending.length > 0
+                    ? `${toBn(roleReportExtras.teacherMarksPending.length)} ${isEn ? 'subjects' : 'টি বিষয়'}: ${roleReportExtras.teacherMarksPending.slice(0, 2).join(', ')}`
+                    : (isEn ? 'Complete ✓' : 'সম্পন্ন ✓')}
+                </span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* CASHIER: collection picture (16 Dec, Sagor) — progress vs
+            expected, week bars, payment split, top debtors, zero-fee. */}
+        {mobileVisibleSections.includes('feeCollection') && userRole === 'cashier' && (
+          <section data-role-report="cashier" className={`${cardCls} p-5 space-y-4`}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black flex items-center gap-2">
+                <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
+                  <TrendingUp size={15} />
+                </span>
+                {isEn ? 'Collection picture' : 'আদায়ের ছবি'}
+              </h3>
+              <button onClick={() => handleOpenModule('mobile_finance')} className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]">
+                {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
+              </button>
+            </div>
+            <div data-bar="cashier-progress" className="space-y-1.5">
+              <div className="flex items-center justify-between text-[12px] font-semibold gap-2">
+                <span>{isEn ? 'This month collected' : 'এই মাসে আদায় হয়েছে'}</span>
+                <span className="font-black tabular-nums whitespace-nowrap">
+                  ৳{toBn(monthlyCollectionTrend.thisMonthPaid.toLocaleString())} / ৳{toBn(monthlyCollectionTrend.thisMonthExpected.toLocaleString())}
+                  {monthlyCollectionTrend.thisMonthExpected > 0 ? ` (${toBn(Math.round((monthlyCollectionTrend.thisMonthPaid / monthlyCollectionTrend.thisMonthExpected) * 100))}%)` : ''}
+                </span>
+              </div>
+              <div className="h-2.5 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                <div className="h-full rounded-full brand-flat" style={{ width: `${monthlyCollectionTrend.thisMonthExpected > 0 ? Math.min(100, Math.round((monthlyCollectionTrend.thisMonthPaid / monthlyCollectionTrend.thisMonthExpected) * 100)) : 0}%` }} />
+              </div>
+            </div>
+            <div data-bar="cashier-week">
+              <p className={premiumSectionLabelCls}>{isEn ? 'Collection — last 7 days' : 'আদায় — শেষ ৭ দিন'}</p>
+              <div className="flex items-end gap-1.5 h-14 mt-2">
+                {roleReportExtras.cashierWeek.map((d, i) => {
+                  const max = Math.max(...roleReportExtras.cashierWeek.map(x => x.amount), 1);
+                  return (
+                    <span key={i} className="flex-1 flex flex-col items-center gap-1 min-w-0">
+                      <span className="text-[9px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis max-w-full">{d.amount > 0 ? `৳${toBn(d.amount.toLocaleString())}` : '—'}</span>
+                      <span className="w-full rounded-t-md brand-flat" style={{ height: `${d.amount > 0 ? Math.max(4, Math.round((d.amount / max) * 30)) : 3}px`, opacity: d.amount > 0 ? 1 : 0.25 }} />
+                      <span className="text-[9px] font-semibold text-[#8a93a8]">{d.label}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+            {roleReportExtras.cashierMethods.length > 0 && (
+              <div className="space-y-1.5">
+                <p className={premiumSectionLabelCls}>{isEn ? 'How money came — this month' : 'টাকা এসেছে যেভাবে — এই মাস'}</p>
+                <StackedBar segments={roleReportExtras.cashierMethods.map((m, i) => ({ value: m.amount, color: ['var(--color-brand)', '#059669', '#d97706', '#2563eb', '#be123c'][i % 5] }))} />
+                <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-semibold text-[#8a93a8]">
+                  {roleReportExtras.cashierMethods.map((m, i) => (
+                    <span key={m.label} className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: ['var(--color-brand)', '#059669', '#d97706', '#2563eb', '#be123c'][i % 5] }} />
+                      {m.label} ৳{toBn(m.amount.toLocaleString())}
+                    </span>
+                  ))}
+                </p>
+              </div>
+            )}
+            {cashierAging.agedRows.length > 0 && (
+              <div className="space-y-1.5">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Highest dues' : 'সবচেয়ে বেশি বকেয়া'}</p>
+                {cashierAging.agedRows.slice(0, 3).map(r => (
+                  <button key={r.student.id} onClick={() => handleOpenModule('mobile_dues')} className="w-full flex items-center justify-between gap-2 text-[12px] font-semibold cursor-pointer text-left">
+                    <span className="truncate">{r.student.nameBn || r.student.name} · {r.student.classLevel}</span>
+                    <span className="font-black tabular-nums whitespace-nowrap text-[#dc2626] dark:text-rose-300">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {(moreReports.collectionByClass.length > 0 || moreReports.expenseCategories.length > 0) && (
+              <p className="text-[12px] font-semibold text-[#8a93a8]">
+                {moreReports.collectionByClass.length > 0 ? `${isEn ? 'Top collection class' : 'সবচেয়ে বেশি আদায়'}: ${moreReports.collectionByClass[0].label} ${toBn(moreReports.collectionByClass[0].display)}` : ''}
+                {moreReports.collectionByClass.length > 0 && moreReports.expenseCategories.length > 0 ? ' · ' : ''}
+                {moreReports.expenseCategories.length > 0 ? `${isEn ? 'Top expense' : 'বড় ব্যয়ের খাত'}: ${moreReports.expenseCategories[0].label} ${toBn(moreReports.expenseCategories[0].display)}` : ''}
+              </p>
+            )}
+            {roleReportExtras.cashierZeroFee && (roleReportExtras.cashierZeroFee.waivedStudents > 0 || roleReportExtras.cashierZeroFee.unsetStudents > 0) && (
+              <p className="text-[12px] font-semibold text-[#8a93a8] pt-1 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
+                {isEn ? 'Full waiver' : 'সম্পূর্ণ ছাড়'} {toBn(roleReportExtras.cashierZeroFee.waivedStudents)} {isEn ? 'students' : 'জন'}
+                {' · '}{isEn ? 'Fee not set' : 'ফি ঠিক করা হয়নি'} {toBn(roleReportExtras.cashierZeroFee.unsetStudents)} {isEn ? 'students' : 'জন'}
+              </p>
+            )}
+          </section>
+        )}
+
         {/* GUARDIAN: per-child report cards — own children ONLY. The
             no-link state above stays exactly as it is. */}
         {userRole === 'parent' && guardianChildReports && guardianChildReports.length > 0 && (
@@ -8557,6 +9162,71 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       </p>
                     </div>
                   </div>
+                  {/* Child picture (16 Dec, Sagor): attendance ring +
+                      month trend, GPA across terms, subject strength,
+                      today's routine — this child only. */}
+                  <div className="flex items-center gap-4 pt-1">
+                    <span data-ring="guardian-attendance">
+                      <Ring pct={r.recordedDays > 0 ? r.attendanceRate : null} size={56}>
+                        <span className="text-[12px] font-black">{r.recordedDays > 0 ? `${toBn(r.attendanceRate)}%` : '—'}</span>
+                        <span className="text-[8px] font-bold text-[#8a93a8]">{isEn ? 'attendance' : 'হাজিরা'}</span>
+                      </Ring>
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <p className={premiumSectionLabelCls}>{isEn ? 'Attendance — last 6 months' : 'হাজিরা — শেষ ৬ মাস'}</p>
+                      <div className="flex items-end gap-1.5 h-11 mt-1.5">
+                        {r.monthTrend.map((m, i) => (
+                          <span key={i} className="flex-1 flex flex-col items-center gap-1 min-w-0">
+                            <span className="text-[9px] font-bold text-[#8a93a8]">{m.rate === null ? '—' : `${toBn(m.rate)}%`}</span>
+                            <span className="w-full rounded-t-md brand-flat" style={{ height: `${m.rate === null ? 3 : Math.max(4, Math.round(m.rate * 0.24))}px`, opacity: m.rate === null ? 0.25 : 1 }} />
+                            <span className="text-[9px] font-semibold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis max-w-full">{toBn(bnMonthLabel(m.month))}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  {r.gpaTrend.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className={premiumSectionLabelCls}>{isEn ? 'GPA by term' : 'পরীক্ষা অনুযায়ী GPA'}</p>
+                      <div className="flex items-end gap-2">
+                        {r.gpaTrend.map((g, i) => (
+                          <span key={i} className="flex-1 min-w-0 flex flex-col items-center gap-1">
+                            <span className={`text-[11px] font-black tabular-nums ${g.isFail ? 'text-[#dc2626] dark:text-rose-300' : ''}`}>{toBn(g.gpa.toFixed(2))}</span>
+                            <span className={`w-full rounded-t-md ${g.isFail ? 'bg-[#dc2626]' : 'brand-flat'}`} style={{ height: `${Math.max(4, Math.round((g.gpa / 5) * 28))}px` }} />
+                            <span className="text-[9px] font-semibold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis max-w-full">{g.label}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {r.subjectBars.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className={premiumSectionLabelCls}>{isEn ? 'Subject strength — latest exam' : 'বিষয়ে শক্তি-দুর্বলতা — সর্বশেষ পরীক্ষা'}</p>
+                      {r.subjectBars.slice(0, 5).map(sub => (
+                        <div key={sub.name} className="flex items-center gap-2 text-[12px] font-semibold">
+                          <span className="w-24 shrink-0 truncate">{sub.name}</span>
+                          <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                            <span className={`block h-full rounded-full ${sub.pct < 40 ? 'bg-[#dc2626]' : sub.pct < 60 ? 'bg-[#d97706]' : 'brand-flat'}`} style={{ width: `${sub.pct}%` }} />
+                          </span>
+                          <span className="w-10 text-right font-black tabular-nums">{toBn(sub.pct)}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-[12px] font-semibold text-[#5b6478] dark:text-slate-400 pt-1 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
+                    {isEn ? "Today's routine" : 'আজকের রুটিন'}:{' '}
+                    {r.routineToday.length === 0
+                      ? (isEn ? 'no class today / not set' : 'আজ ক্লাস নেই / রুটিন দেওয়া হয়নি')
+                      : r.routineToday.slice(0, 4).map(x => `${toBn(x.time)} ${x.subject}`).join(' · ')}
+                  </p>
+                  {(() => {
+                    const g = moreReports.guardianSyllabus.find(x => x.childId === r.child.id);
+                    return g && g.pct !== null ? (
+                      <p className="text-[12px] font-semibold text-[#5b6478] dark:text-slate-400">
+                        {isEn ? 'Syllabus progress' : 'সিলেবাস অগ্রগতি'}: {toBn(g.pct)}% ({toBn(g.done)}/{toBn(g.total)} {isEn ? 'periods' : 'ঘণ্টা'})
+                      </p>
+                    ) : null;
+                  })()}
                 </button>
               );
             })}
@@ -8566,6 +9236,46 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {/* STAFF: students by class + notices as report cards. */}
         {userRole === 'staff' && (
           <>
+            {/* STAFF: today's office picture (16 Dec, Sagor) — approvals
+                waiting + attendance summary; counts only, doors to the
+                own pages. */}
+            <section data-role-report="staff" className={`${cardCls} p-5 space-y-3`}>
+              <h3 className="text-sm font-black flex items-center gap-2">
+                <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
+                  <ClipboardList size={15} />
+                </span>
+                {isEn ? "Today's office" : 'আজকের অফিস'}
+              </h3>
+              <div className="grid grid-cols-3 gap-2">
+                <button onClick={() => handleOpenModule('mobile_leaves')} className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3 text-left cursor-pointer">
+                  <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? 'Leave waiting' : 'ছুটি অপেক্ষায়'}</p>
+                  <p className={`${premiumAmountCls} ${roleReportExtras.staffPendingLeaves > 0 ? 'text-[#d97706] dark:text-amber-300' : ''}`}>{toBn(roleReportExtras.staffPendingLeaves)} {isEn ? '' : 'টি'}</p>
+                </button>
+                <button onClick={() => handleOpenModule('mobile_admissions')} className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3 text-left cursor-pointer">
+                  <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? 'Admission waiting' : 'ভর্তি অপেক্ষায়'}</p>
+                  <p className={`${premiumAmountCls} ${roleReportExtras.staffPendingAdmissions > 0 ? 'text-[#d97706] dark:text-amber-300' : ''}`}>{toBn(roleReportExtras.staffPendingAdmissions)} {isEn ? '' : 'টি'}</p>
+                </button>
+                <button onClick={() => handleOpenModule('mobile_staff')} className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3 text-left cursor-pointer">
+                  <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? 'Member waiting' : 'সদস্য অপেক্ষায়'}</p>
+                  <p className={`${premiumAmountCls} ${roleReportExtras.staffPendingMembers > 0 ? 'text-[#d97706] dark:text-amber-300' : ''}`}>{toBn(roleReportExtras.staffPendingMembers)} {isEn ? '' : 'জন'}</p>
+                </button>
+              </div>
+              <button onClick={() => handleOpenModule('mobile_absent')} className="w-full flex items-center justify-between gap-2 pt-1 cursor-pointer text-left">
+                <span className="text-xs font-bold">{isEn ? "Today's attendance" : 'আজকের হাজিরা'}</span>
+                <span className="text-xs font-black tabular-nums whitespace-nowrap">
+                  {roleReportExtras.staffAttToday.rate === null
+                    ? (isEn ? 'Not taken yet' : 'এখনো নেওয়া হয়নি')
+                    : `${toBn(roleReportExtras.staffAttToday.rate)}% · ${isEn ? 'absent' : 'অনুপস্থিত'} ${toBn(roleReportExtras.staffAttToday.absent)} ${isEn ? '' : 'জন'} · ${toBn(roleReportExtras.staffAttToday.recordedClasses)}/${toBn(roleReportExtras.staffAttToday.totalClasses)} ${isEn ? 'classes' : 'শ্রেণি'}`}
+                </span>
+              </button>
+              <p className="text-[12px] font-semibold text-[#8a93a8]">
+                {isEn ? 'Admissions' : 'ভর্তি'}: {moreReports.admissionFunnelRows.map(x => `${x.label} ${toBn(x.value)}`).join(' · ')}
+              </p>
+              <p className="text-[12px] font-semibold text-[#8a93a8]">
+                {isEn ? 'Incomplete info' : 'অসম্পূর্ণ তথ্য'}: {isEn ? 'phone' : 'ফোন'} {toBn(moreReports.incompleteInfo.phone)} · {isEn ? 'guardian' : 'অভিভাবক'} {toBn(moreReports.incompleteInfo.guardian)} · {isEn ? 'roll' : 'রোল'} {toBn(moreReports.incompleteInfo.roll)}
+                {moreReports.calendarUpcoming.length > 0 ? ` · ${isEn ? 'Next' : 'সামনে'}: ${moreReports.calendarUpcoming[0].label} (${toBn(moreReports.calendarUpcoming[0].display)})` : ''}
+              </p>
+            </section>
             <section className={`${cardCls} p-5 space-y-3`}>
               <h3 className="text-sm font-black flex items-center gap-2">
                 <span className="w-8 h-8 rounded-xl bg-[#dbeafe] dark:bg-blue-500/15 text-[#2563eb] dark:text-blue-300 flex items-center justify-center">
@@ -9106,6 +9816,102 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <span className="font-black tabular-nums shrink-0">{toBn(principalReportExtras.dataHealth)}%</span>
                   </button>
                 )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* PRINCIPAL deep reports (16 Dec, Sagor): curated additions,
+            no repeat with cards above — subject averages, class
+            comparison, money by class/category, syllabus, leave,
+            incomplete info. Full lists live in the report hub. */}
+        {userRole === 'principal' && (
+          <div data-dashboard-section="deepReports">
+            <section className={`${premiumCardCls} p-5 space-y-4`}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}>
+                    <PieChart size={15} />
+                  </span>
+                  {isEn ? 'Deep reports' : 'গভীর রিপোর্ট'}
+                </h3>
+                <button type="button" onClick={() => handleOpenModule('admin_reports')} className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]">
+                  {isEn ? 'All reports' : 'সব রিপোর্ট'} <ChevronRight size={12} />
+                </button>
+              </div>
+              {moreReports.subjectAverages.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Subject averages — latest exam' : 'বিষয়ে গড় নম্বর — সর্বশেষ পরীক্ষা'}</p>
+                  {[...moreReports.subjectAverages.slice(0, 3), ...(moreReports.subjectAverages.length > 3 ? [moreReports.subjectAverages[moreReports.subjectAverages.length - 1]] : [])].map(row => (
+                    <div key={row.label} className="flex items-center gap-2 text-[12px] font-semibold">
+                      <span className="w-28 shrink-0 truncate">{row.label}</span>
+                      <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                        <span className={`block h-full rounded-full ${row.value < 40 ? 'bg-[#dc2626]' : 'brand-flat'}`} style={{ width: `${row.value}%` }} />
+                      </span>
+                      <span className="shrink-0 font-black tabular-nums whitespace-nowrap">{toBn(row.display)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {moreReports.classComparison.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Class comparison — attendance this month' : 'শ্রেণি তুলনা — এই মাসের হাজিরা'}</p>
+                  {[...moreReports.classComparison].sort((a, b) => b.value - a.value).slice(0, 4).map(row => (
+                    <div key={row.label} className="flex items-center gap-2 text-[12px] font-semibold">
+                      <span className="w-28 shrink-0 truncate">{row.label}</span>
+                      <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                        <span className="block h-full rounded-full brand-flat" style={{ width: `${row.value}%` }} />
+                      </span>
+                      <span className="shrink-0 font-black tabular-nums whitespace-nowrap">{toBn(row.display)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {(moreReports.collectionByClass.length > 0 || moreReports.expenseCategories.length > 0) && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <p className={premiumSectionLabelCls}>{isEn ? 'Collection by class' : 'শ্রেণি অনুযায়ী আদায়'}</p>
+                    {moreReports.collectionByClass.slice(0, 3).map(row => (
+                      <p key={row.label} className="text-[12px] font-semibold flex justify-between gap-2">
+                        <span className="truncate">{row.label}</span>
+                        <span className="font-black tabular-nums whitespace-nowrap">{toBn(row.display)}</span>
+                      </p>
+                    ))}
+                    {moreReports.collectionByClass.length === 0 && <p className="text-[12px] text-[#8a93a8] font-semibold">{isEn ? 'No record' : 'রেকর্ড নেই'}</p>}
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <p className={premiumSectionLabelCls}>{isEn ? 'Expense categories' : 'ব্যয়ের খাত'}</p>
+                    {moreReports.expenseCategories.slice(0, 3).map(row => (
+                      <p key={row.label} className="text-[12px] font-semibold flex justify-between gap-2">
+                        <span className="truncate">{row.label}</span>
+                        <span className="font-black tabular-nums whitespace-nowrap">{toBn(row.display)}</span>
+                      </p>
+                    ))}
+                    {moreReports.expenseCategories.length === 0 && <p className="text-[12px] text-[#8a93a8] font-semibold">{isEn ? 'No expense this month' : 'এই মাসে ব্যয় নেই'}</p>}
+                  </div>
+                </div>
+              )}
+              <div className="text-[12px] font-semibold divide-y divide-[#f0ece3] dark:divide-white/5">
+                {moreReports.syllabusProgress.length > 0 && (
+                  <button type="button" onClick={() => handleOpenModule('mobile_syllabus')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                    <span>{isEn ? 'Syllabus progress — slowest' : 'সিলেবাস অগ্রগতি — সবচেয়ে পিছিয়ে'}<span className="block text-[11px] text-[#8a93a8] truncate">{moreReports.syllabusProgress[0].label}</span></span>
+                    <span className="font-black tabular-nums shrink-0">{toBn(moreReports.syllabusProgress[0].display)}</span>
+                  </button>
+                )}
+                {moreReports.examReadiness && (
+                  <button type="button" onClick={() => handleOpenModule('mobile_exams')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                    <span>{isEn ? 'Marks entry by subject' : 'বিষয় অনুযায়ী নম্বর এন্ট্রি'}<span className="block text-[11px] text-[#8a93a8]">{moreReports.examReadiness.examName}</span></span>
+                    <span className="font-black tabular-nums shrink-0">{toBn(moreReports.examReadiness.enteredSubjects)}/{toBn(moreReports.examReadiness.scheduledSubjects)} {isEn ? 'subjects' : 'বিষয়'}</span>
+                  </button>
+                )}
+                <button type="button" onClick={() => handleOpenModule('mobile_leaves')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                  <span>{isEn ? 'Leave status' : 'ছুটির অবস্থা'}</span>
+                  <span className="font-black tabular-nums shrink-0">{isEn ? 'waiting' : 'অপেক্ষায়'} {toBn(moreReports.leaveSummary.pending)} · {isEn ? 'approved' : 'অনুমোদিত'} {toBn(moreReports.leaveSummary.approved)}</span>
+                </button>
+                <button type="button" onClick={() => handleOpenModule('mobile_students')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
+                  <span>{isEn ? 'Incomplete info' : 'অসম্পূর্ণ তথ্য'}<span className="block text-[11px] text-[#8a93a8]">{isEn ? 'phone / guardian / roll / birth date missing' : 'ফোন / অভিভাবক / রোল / জন্ম তারিখ নেই'}</span></span>
+                  <span className="font-black tabular-nums shrink-0">{toBn(moreReports.incompleteInfo.phone)} / {toBn(moreReports.incompleteInfo.guardian)} / {toBn(moreReports.incompleteInfo.roll)} / {toBn(moreReports.incompleteInfo.dob)}</span>
+                </button>
               </div>
             </section>
           </div>
