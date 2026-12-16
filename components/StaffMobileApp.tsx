@@ -15,6 +15,7 @@ import {
 import { resolveGuardianChildren } from '../services/guardianScope';
 import { getAdmissionApplications, updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
 import { scheduledExamSubjectIds } from '../services/examService';
+import { componentSpecs, componentTotal, examMarksProgress, type ComponentKey } from '../services/examProgress';
 import { PWAInstallButton } from './ui/PWAInstallButton';
 import { ServerDataGate } from './ui/ServerDataGate';
 import { OfflineIndicator } from './ui/OfflineIndicator';
@@ -1316,9 +1317,24 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const [mobileSubjectsClass, setMobileSubjectsClass] = useState<string>('');
   const [mobileRoutineClass, setMobileRoutineClass] = useState<string>('');
   const [admissionsVersion, setAdmissionsVersion] = useState(0);
+  // নিজের বণ্টিত বিষয় আগে (16 Dec 2026): শিক্ষক ফোন খুললেই নিজের
+  // বিষয়টা সবার উপরে, বাকিগুলো পরে — তালিকা থেকে কিছু বাদ যায় না।
+  const myAssignedSubjectKeys = useMemo(() => {
+    const uid = authUser?.uid;
+    const email = (authUser?.email || currentUser?.email || '').toLowerCase();
+    const me = teachers.find(t => uid && t.userId && t.userId === uid)
+      || teachers.find(t => currentUser?.id && t.id === currentUser.id)
+      || teachers.find(t => email && t.email && t.email.toLowerCase() === email);
+    return new Set(me?.assignedSubjects || []);
+  }, [teachers, authUser, currentUser]);
+  const isMySubject = (sub: Subject) =>
+    myAssignedSubjectKeys.has(sub.id) || myAssignedSubjectKeys.has(sub.name) || (!!sub.nameBn && myAssignedSubjectKeys.has(sub.nameBn));
   const classSubjects = useMemo(() => {
-    return subjects.filter(sub => sub.classLevel === selectedClass || sub.classId === selectedClass);
-  }, [subjects, selectedClass]);
+    return subjects
+      .filter(sub => sub.classLevel === selectedClass || sub.classId === selectedClass)
+      .sort((a, b) => Number(isMySubject(b)) - Number(isMySubject(a)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subjects, selectedClass, myAssignedSubjectKeys]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(() => classSubjects[0]?.id || '');
 
   // The selected subject's own scale — the exam assignment first (the
@@ -1333,6 +1349,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   );
   const selectedFullMarks = selectedSubjectAssignment?.fullMarks ?? selectedSubject?.fullMarks ?? 100;
   const selectedPassMarks = selectedSubjectAssignment?.passMarks ?? selectedSubject?.passMarks ?? 33;
+  // অংশভিত্তিক নম্বর (16 Dec 2026): CQ/MCQ/ব্যবহারিক আলাদা ঘর, ডেস্কটপের
+  // একই পূর্ণমান। অংশ না থাকলে আগের মোট নম্বরের এক ঘরই।
+  const selectedComponentSpecs = useMemo(
+    () => componentSpecs(selectedSubject, selectedSubjectAssignment),
+    [selectedSubject, selectedSubjectAssignment],
+  );
+  const [componentInputMap, setComponentInputMap] = useState<Record<string, Partial<Record<ComponentKey, string>>>>({});
 
   useEffect(() => {
     if (classSubjects.length > 0 && !classSubjects.some(s => s.id === selectedSubjectId)) {
@@ -1359,6 +1382,18 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       }
     });
     setMarksInputMap(initialMap);
+    const initialComponents: Record<string, Partial<Record<ComponentKey, string>>> = {};
+    selectedClassStudents.forEach(st => {
+      const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+      if (existing && (existing.obtainedCQ !== undefined || existing.obtainedMCQ !== undefined || existing.obtainedPractical !== undefined)) {
+        initialComponents[st.id] = {
+          cq: existing.obtainedCQ !== undefined ? String(existing.obtainedCQ) : '',
+          mcq: existing.obtainedMCQ !== undefined ? String(existing.obtainedMCQ) : '',
+          practical: existing.obtainedPractical !== undefined ? String(existing.obtainedPractical) : '',
+        };
+      }
+    });
+    setComponentInputMap(initialComponents);
   }, [selectedExamId, selectedSubjectId, selectedClassStudents, marks]);
 
   // 7 Nov 2026 Job 7 (instant save): the local marks apply at once and
@@ -1390,6 +1425,32 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const rejected: string[] = [];
 
     selectedClassStudents.forEach(st => {
+      // অংশ থাকলে অংশ দিয়েই সেভ: অর্ধেক ভরা সারি বাতিল (নামসহ),
+      // পূর্ণমানের বেশি অংশও বাতিল — clamp কখনো নয়।
+      if (selectedComponentSpecs.length > 0) {
+        const comp = componentTotal(componentInputMap[st.id] || {}, selectedComponentSpecs);
+        if (comp.untouched) return;
+        if (comp.error || comp.incomplete) {
+          rejected.push(`${st.name} (${comp.error || 'সব অংশের নম্বর দিন'})`);
+          return;
+        }
+        const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+        const vals = componentInputMap[st.id] || {};
+        markRecordsToUpdate.push({
+          id: existing?.id,
+          studentId: st.id,
+          subjectId: selectedSubjectId,
+          examId: selectedExamId,
+          obtained: comp.total,
+          ...(selectedComponentSpecs.some(x => x.key === 'cq') ? { obtainedCQ: Number(vals.cq) } : {}),
+          ...(selectedComponentSpecs.some(x => x.key === 'mcq') ? { obtainedMCQ: Number(vals.mcq) } : {}),
+          ...(selectedComponentSpecs.some(x => x.key === 'practical') ? { obtainedPractical: Number(vals.practical) } : {}),
+          total: fullMarks,
+          fullMarks,
+          passMarks,
+        });
+        return;
+      }
       const val = marksInputMap[st.id];
       if (val !== undefined && val !== '') {
         const numVal = Number(val);
@@ -4502,7 +4563,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           <button
                             onClick={handleSaveAttendance}
                             disabled={attendanceSaving}
-                            className="w-full py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer disabled:opacity-50"
+                            className="flex-1 py-3.5 px-4 rounded-[20px] brand-flat text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer disabled:opacity-50"
                           >
                             <Save size={17} />
                             <span>{attendanceSaving ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Save attendance' : 'হাজিরা সংরক্ষণ করুন')}</span>
@@ -5257,7 +5318,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       className={`w-full ${softBg} border border-[#e7e2d9] dark:border-white/10 rounded-2xl px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] dark:[color-scheme:dark]`}
                     >
                       {classSubjects.map(s => (
-                        <option key={s.id} value={s.id}>{s.nameBn || s.name}</option>
+                        <option key={s.id} value={s.id}>{s.nameBn || s.name}{isMySubject(s) ? ' (নিজের বিষয়)' : ''}</option>
                       ))}
                     </select>
                   </div>
@@ -5340,16 +5401,37 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-bold text-[#5b6478] dark:text-slate-400">শিক্ষার্থী ({toBn(selectedClassStudents.length)} জন)</span>
-                  <span className="text-[11px] text-[#8a93a8]">পূর্ণমান: {toBn(selectedFullMarks)}</span>
+                  <span className="text-[11px] text-[#8a93a8]">
+                    পূর্ণমান: {toBn(selectedFullMarks)}
+                    {selectedComponentSpecs.length > 0 && ` (${selectedComponentSpecs.map(x => `${x.label} ${toBn(x.full)}`).join(' + ')})`}
+                    {' · '}সংরক্ষণ বাকি: {toBn(selectedClassStudents.filter(st => {
+                      const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+                      if (selectedComponentSpecs.length > 0) {
+                        const vals = componentInputMap[st.id] || {};
+                        const comp = componentTotal(vals, selectedComponentSpecs);
+                        if (comp.untouched) return false;
+                        return !existing || existing.obtained !== comp.total
+                          || String(existing.obtainedCQ ?? '') !== (vals.cq ?? '')
+                          || String(existing.obtainedMCQ ?? '') !== (vals.mcq ?? '')
+                          || String(existing.obtainedPractical ?? '') !== (vals.practical ?? '');
+                      }
+                      const val = marksInputMap[st.id];
+                      return val !== undefined && val !== '' && (!existing || existing.obtained !== Number(val));
+                    }).length)} জন
+                  </span>
                 </div>
 
                 {selectedClassStudents.map(st => {
                   const currentVal = marksInputMap[st.id] ?? '';
                   const numVal = Number(currentVal);
                   const existingMark = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
-                  const grade = currentVal !== ''
-                    ? calculateSubjectGrade(numVal, selectedFullMarks, undefined, false, selectedPassMarks)
-                    : '—';
+                  const compVals = componentInputMap[st.id] || {};
+                  const comp = selectedComponentSpecs.length > 0 ? componentTotal(compVals, selectedComponentSpecs) : null;
+                  const grade = comp
+                    ? (comp.untouched ? '—' : calculateSubjectGrade(comp.total, selectedFullMarks, undefined, false, selectedPassMarks))
+                    : currentVal !== ''
+                      ? calculateSubjectGrade(numVal, selectedFullMarks, undefined, false, selectedPassMarks)
+                      : '—';
                   return (
                     <div key={st.id} className={`${cardCls} p-3.5 flex items-center justify-between gap-3`}>
                       <div className="flex items-center gap-3 overflow-hidden">
@@ -5364,12 +5446,35 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           {existingMark && isRecordUnconfirmed('marks', existingMark.id) && <UnconfirmedBadge isBn={!isEn} />}
                         </div>
                       </div>
-                      {canEnterMarksForExam ? (
+                      {canEnterMarksForExam && selectedComponentSpecs.length > 0 ? (
+                        <div className="flex items-end gap-1.5 shrink-0">
+                          {selectedComponentSpecs.map(spec => (
+                            <label key={spec.key} className="block">
+                              <span className="block text-[10px] font-bold text-[#8a93a8] text-center mb-0.5">{spec.label} {toBn(spec.full)}</span>
+                              <input
+                                type="number"
+                                min="0"
+                                max={spec.full}
+                                inputMode="numeric"
+                                data-marks-input="1"
+                                value={compVals[spec.key] ?? ''}
+                                onChange={e => setComponentInputMap(prev => ({ ...prev, [st.id]: { ...(prev[st.id] || {}), [spec.key]: e.target.value } }))}
+                                placeholder="০"
+                                className="w-16 h-11 px-1 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-center text-sm font-black focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                              />
+                            </label>
+                          ))}
+                          <span className="w-12 h-11 rounded-2xl brand-soft flex items-center justify-center text-sm font-black" title="মোট">
+                            {comp && !comp.untouched ? toBn(comp.total) : '—'}
+                          </span>
+                        </div>
+                      ) : canEnterMarksForExam ? (
                         <input
                           type="number"
                           min="0"
-                          max="100"
+                          max={selectedFullMarks}
                           inputMode="numeric"
+                          data-marks-input="1"
                           value={currentVal}
                           onChange={e => setMarksInputMap(prev => ({ ...prev, [st.id]: e.target.value }))}
                           placeholder="০"
@@ -5377,7 +5482,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         />
                       ) : (
                         <div className="w-20 h-11 px-2 bg-[#faf8f4] dark:bg-white/5 border border-dashed border-[#e7e2d9] dark:border-white/10 rounded-2xl text-center text-sm font-black text-[#5b6478] dark:text-slate-300 shrink-0 flex items-center justify-center">
-                          {currentVal !== '' ? toBn(currentVal) : '—'}
+                          {comp && !comp.untouched ? toBn(comp.total) : currentVal !== '' ? toBn(currentVal) : '—'}
                         </div>
                       )}
                     </div>
@@ -5411,7 +5516,20 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               )}
 
               {canEnterMarksForExam && selectedClassStudents.length > 0 && (
-                <div className="sticky bottom-[84px] z-30 pt-1">
+                <div className="sticky bottom-[84px] z-30 pt-1 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-marks-input="1"]'));
+                      const idx = inputs.indexOf(document.activeElement as HTMLInputElement);
+                      const next = inputs[idx + 1] || inputs.find(i => i.value === '') || inputs[0];
+                      next?.focus();
+                      next?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    }}
+                    className="px-5 py-3.5 rounded-[20px] bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 font-bold text-sm active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer shrink-0"
+                  >
+                    পরের
+                  </button>
                   <button
                     onClick={handleSaveMarks}
                     disabled={marksSaving}
@@ -6845,6 +6963,23 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <button type="button" onClick={() => openDesktopModule('tabulation_sheet')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">ট্যাবুলেশন শিট · ডেস্কটপে</button>
                     </div>
                   </section>
+                  {(() => {
+                    const prog = examMarksProgress(selected, examSubjectAssignments, subjects, students, marks, teachers);
+                    const pendingRows = prog.rows.filter(r => r.pending > 0);
+                    return (
+                      <section className={`${premiumCardCls} p-5 space-y-2`}>
+                        <h3 className={premiumSectionLabelCls}>নম্বর বাকি {toBn(prog.pendingPct)}% · {prog.statusLabel}</h3>
+                        {pendingRows.length === 0
+                          ? <p className="text-[13px] font-bold text-[#059669] dark:text-emerald-300">সব বিষয়ে নম্বর উঠেছে।</p>
+                          : pendingRows.slice(0, 30).map(r => (
+                            <div key={r.subjectId} className="flex items-center justify-between gap-3 text-[13px]">
+                              <span className="font-bold truncate">{r.classLevel} · {r.subjectName}{r.teacherNames.length ? ` · ${r.teacherNames.join(', ')}` : ''}</span>
+                              <span className="font-black shrink-0 text-[#d97706] dark:text-amber-300">বাকি {toBn(r.pending)}/{toBn(r.expected)}</span>
+                            </div>
+                          ))}
+                      </section>
+                    );
+                  })()}
                   {byClass.map(g => (
                     <section key={g.name} className={`${premiumCardCls} p-5 space-y-2`}>
                       <h3 className={premiumSectionLabelCls}>{g.name} · {toBn(g.list.length)}টি</h3>
@@ -6866,6 +7001,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {exams.map(e => {
                   const count = scheduledExamSubjectIds(e.id, examSubjectAssignments, subjects).size;
                   const open = isMarkEntryAllowedForExam(e, markEntryEnabled);
+                  const prog = examMarksProgress(e, examSubjectAssignments, subjects, students, marks, teachers);
                   return (
                     <button key={e.id} type="button" onClick={() => { setMobileExamId(e.id); window.scrollTo(0, 0); }}
                       className={`${premiumCardCls} w-full p-5 text-left cursor-pointer active:scale-[0.99] transition-[transform,background-color,border-color,color,opacity] duration-150`}>
@@ -6875,6 +7011,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       </div>
                       <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400 mt-1">
                         {e.startDate || '—'} — {e.endDate || '—'} · {toBn(count)}টি বিষয় · নম্বর এন্ট্রি {open ? 'খোলা' : 'বন্ধ'}
+                      </p>
+                      <p className="text-[12px] font-black mt-1.5">
+                        <span className={prog.pending > 0 ? 'text-[#d97706] dark:text-amber-300' : 'text-[#059669] dark:text-emerald-300'}>
+                          নম্বর বাকি {toBn(prog.pendingPct)}% ({toBn(prog.pending)}/{toBn(prog.expected)})
+                        </span>
+                        <span className="ml-2 px-2 py-0.5 rounded-full brand-soft text-[11px]">{prog.statusLabel}</span>
                       </p>
                     </button>
                   );

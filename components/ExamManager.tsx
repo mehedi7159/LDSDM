@@ -27,6 +27,7 @@ import { EmptyState } from './ui/EmptyState';
 import { useTheme } from '../context/ThemeContext';
 import { validateExamFinalization } from '../services/examValidation';
 import { examSubjectComponentMarks, scheduledExamSubjectIds } from '../services/examService';
+import { examMarksProgress, validateExamWeights } from '../services/examProgress';
 import { amountFor, isFeeTypeEnabled } from '../services/feeTypes';
 
 export const ExamManager = () => {
@@ -50,6 +51,7 @@ export const ExamManager = () => {
     isRecordUnconfirmed,
     marks,
     students,
+    teachers = [],
     feeTypes = [],
     feeStructures = [],
     t,
@@ -72,6 +74,38 @@ export const ExamManager = () => {
   const [schedulingExam, setSchedulingExam] = useState<Exam | null>(null);
   const [examToFinalize, setExamToFinalize] = useState<Exam | null>(null);
   const [examToDelete, setExamToDelete] = useState<Exam | null>(null);
+  const [expandedExamId, setExpandedExamId] = useState<string | null>(null);
+  // ওজন সেটিংস (16 Dec 2026): তিন সাময়িক মিলিয়ে বার্ষিক ফল। ডিফল্ট
+  // বন্ধ — অধ্যক্ষ চালু করে ওজন না বসালে হিসাব আগের মতোই।
+  const [weightExamId, setWeightExamId] = useState<string>('');
+  const [weightEnabled, setWeightEnabled] = useState(false);
+  const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
+  const [weightError, setWeightError] = useState<string | null>(null);
+  const weightExam = exams.find(e => e.id === weightExamId) || null;
+  const openWeightSettings = (examId: string) => {
+    const exam = exams.find(e => e.id === examId);
+    setWeightExamId(examId);
+    setWeightEnabled(!!exam?.enableContributions);
+    setWeightInputs(Object.fromEntries((exam?.contributions || []).map(c => [c.examId, String(c.percentage)])));
+    setWeightError(null);
+  };
+  const saveWeightSettings = () => {
+    if (!weightExam) return;
+    const contributions = Object.entries(weightInputs)
+      .map(([examId, v]) => ({ examId, percentage: Number(v) || 0 }))
+      .filter(c => c.percentage > 0);
+    const check = validateExamWeights(contributions);
+    if (weightEnabled && !check.ok) { setWeightError(check.error || 'ওজন ঠিক নেই'); return; }
+    const saved = updateExam({
+      ...weightExam,
+      enableContributions: weightEnabled && contributions.length > 0,
+      contributions: weightEnabled ? contributions : [],
+    });
+    if (saved.error || !saved.exam) { setWeightError(saved.error || 'সংরক্ষণ হয়নি'); return; }
+    setWeightError(null);
+    confirmExamsInBackground(saved.exams, saved.exam.id);
+    showToast({ type: 'success', title: 'ওজন সেটিংস সংরক্ষিত', message: 'ডিভাইসে সংরক্ষিত — cloud-এ যাচ্ছে…' });
+  };
 
   // 7 Nov 2026 Job 2 (instant save): background-confirm state. The
   // pending list is what Retry re-confirms; the banner hides once
@@ -630,6 +664,7 @@ export const ExamManager = () => {
                 const isFinalized = exam.status === 'FINALIZED';
                 const isArchived = exam.status === 'ARCHIVED';
                 const scheduledCount = scheduledExamSubjectIds(exam.id, examSubjectAssignments, subjects).size;
+                const prog = examMarksProgress(exam, examSubjectAssignments, subjects, students, marks, teachers);
 
                 return (
                   <div 
@@ -675,7 +710,26 @@ export const ExamManager = () => {
                               <span>তারিখ: {exam.startDate} {exam.endDate ? `- ${exam.endDate}` : ''}</span>
                             </>
                           )}
+                          <span>•</span>
+                          <button type="button" onClick={() => setExpandedExamId(expandedExamId === exam.id ? null : exam.id)} className="font-bold cursor-pointer">
+                            <span className={prog.pending > 0 ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-300'}>
+                              নম্বর বাকি {prog.pendingPct}% ({prog.pending}/{prog.expected})
+                            </span>
+                            <span className="ml-2 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300">{prog.statusLabel}</span>
+                          </button>
                         </div>
+                        {expandedExamId === exam.id && (
+                          <div className="mt-3 space-y-1 text-xs">
+                            {prog.rows.filter(r => r.pending > 0).length === 0
+                              ? <p className="font-bold text-emerald-600 dark:text-emerald-300">সব বিষয়ে নম্বর উঠেছে।</p>
+                              : prog.rows.filter(r => r.pending > 0).map(r => (
+                                <div key={r.subjectId} className="flex justify-between gap-3">
+                                  <span className="font-semibold">{r.classLevel} · {r.subjectName}{r.teacherNames.length ? ` · ${r.teacherNames.join(', ')}` : ''}</span>
+                                  <span className="font-bold text-amber-600 dark:text-amber-300 shrink-0">বাকি {r.pending}/{r.expected}</span>
+                                </div>
+                              ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -758,6 +812,63 @@ export const ExamManager = () => {
             )}
           </div>
         </div>
+
+        {/* ওজন সেটিংস: তিন সাময়িক মিলিয়ে বার্ষিক */}
+        <SectionCard className="h-fit mt-4" icon={Layers} iconTone="blue" title="ওজন সেটিংস — সাময়িক মিলিয়ে বার্ষিক ফল">
+          <div className="space-y-3 text-sm">
+            <p className="text-xs text-gray-500 dark:text-slate-400">
+              {weightExam?.enableContributions
+                ? 'চালু আছে — এই পরীক্ষার ফলে অন্য পরীক্ষার ওজন যোগ হয়।'
+                : 'বন্ধ আছে — অধ্যক্ষ চালু করে ওজন না বসালে ফলাফলের হিসাব আগের মতোই থাকবে।'}
+            </p>
+            <select
+              className="w-full border border-gray-300 dark:border-slate-600 rounded-lg px-2.5 py-2 text-sm font-semibold bg-white dark:bg-slate-900"
+              value={weightExamId}
+              onChange={e => openWeightSettings(e.target.value)}
+            >
+              <option value="">বার্ষিক পরীক্ষা বাছুন…</option>
+              {exams.filter(e => e.status !== 'ARCHIVED').map(e => (
+                <option key={e.id} value={e.id}>{e.nameBn || e.name}</option>
+              ))}
+            </select>
+            {weightExam && (
+              <>
+                <label className="flex items-center gap-2 font-bold text-xs cursor-pointer">
+                  <input type="checkbox" checked={weightEnabled} onChange={e => setWeightEnabled(e.target.checked)} />
+                  ওজন মিলিয়ে ফল চালু করুন
+                </label>
+                {weightEnabled && exams.filter(e => e.id !== weightExam.id && e.status !== 'ARCHIVED').map(e => (
+                  <div key={e.id} className="flex items-center justify-between gap-3">
+                    <span className="font-semibold text-xs">{e.nameBn || e.name}</span>
+                    <span className="flex items-center gap-1">
+                      <input
+                        type="number" min="0" max="100" inputMode="numeric"
+                        className="w-20 border border-gray-300 dark:border-slate-600 rounded-lg px-2 py-1.5 text-sm font-bold text-center bg-white dark:bg-slate-900"
+                        value={weightInputs[e.id] ?? ''}
+                        onChange={ev => setWeightInputs(prev => ({ ...prev, [e.id]: ev.target.value }))}
+                        placeholder="০"
+                      />
+                      <span className="font-bold">%</span>
+                    </span>
+                  </div>
+                ))}
+                {weightEnabled && (() => {
+                  const check = validateExamWeights(Object.entries(weightInputs).map(([examId, v]) => ({ examId, percentage: Number(v) || 0 })));
+                  return (
+                    <p className={`text-xs font-bold ${check.ok ? 'text-emerald-600 dark:text-emerald-300' : 'text-red-600 dark:text-red-300'}`}>
+                      এই পরীক্ষার নিজের ওজন: {check.ownWeight}% · মোট ১০০% হতে হবে
+                      {check.error ? ` — ${check.error}` : ''}
+                    </p>
+                  );
+                })()}
+                {weightError && <p className="text-xs font-bold text-red-600 dark:text-red-300">{weightError}</p>}
+                <button type="button" onClick={saveWeightSettings} className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-bold cursor-pointer">
+                  ওজন সংরক্ষণ করুন
+                </button>
+              </>
+            )}
+          </div>
+        </SectionCard>
 
         {/* Create / Edit Exam Form */}
         <SectionCard
