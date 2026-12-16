@@ -189,6 +189,7 @@ import {
   serializeFieldConfirm,
   type CloudConfirmResult,
 } from '../services/cloudConfirm';
+import { diffChangedRecords } from '../services/deltaRecords';
 import { migrateNoticesToCollection, migrateFieldToCollection, trashCollectionTakeoverList, migrateSettingsToCollection, attendanceRecordKey } from '../services/migrationSplit';
 import { startAdmissionApplicationsCloudSync } from '../services/admissionApplicationsService';
 import { startGuardianMessagesCloudSync } from '../services/guardianMessagesService';
@@ -7150,13 +7151,6 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   /** Records in `current` that are new or changed vs `confirmed`. */
   const diffRecords = (field: string, confirmed: any[] | undefined, current: any[]): any[] => {
-    const keyFn = fieldKeyFn(field);
-    const byKey = new Map<string, any>();
-    (confirmed || []).forEach((r) => {
-      const k = keyFn(r);
-      if (k) byKey.set(k, r);
-    });
-
     // Anti-resurrection guard (A6): any record present in trashBin must NEVER be
     // diffed as a new delta and pushed back to the cloud.
     const trashedIds = new Set<string>();
@@ -7164,17 +7158,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       if (t?.id) trashedIds.add(String(t.id));
       if (t?.data?.id) trashedIds.add(String(t.data.id));
     });
-
-    return (current || []).filter((r) => {
-      const k = keyFn(r);
-      // Key-less records can never be confirmed; the writer rejects
-      // them loudly, so the diff never silently carries them.
-      if (!k) return false;
-      if (trashedIds.has(k)) return false;
-      const prev = byKey.get(k);
-      if (!prev) return true;
-      return stableStringify(prev) !== stableStringify(r);
-    });
+    return diffChangedRecords(confirmed, current, fieldKeyFn(field), trashedIds);
   };
 
   const confirmUpsertSuccess = (field: string, list: any[], legacyKind?: string) => {
@@ -7573,15 +7557,22 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const records = dailyAttendanceService.getAllStudentRecords();
     setDailyStudentAttendance(records);
     if (queueOnlyWhileCached('dailyStudentAttendance', records)) return { success: true };
-    const result = await confirmCloudWrite(
-      () => writeAttendanceFieldToCloud(records, confirmActorName()),
-      ATTENDANCE_CLOUD_FAILURE_MESSAGE,
-      // 7 Nov 2026 Job 7: the background confirm must SHOW the real reason
-      // (timeout vs refusal) — same as the student/staff/fee fixes.
-      { includeRawError: true }
+    // Instant save (16 Dec 2026): write only the delta vs the last
+    // cloud-confirmed baseline, pre-queued synchronously so a reload
+    // mid-confirm replays it. The full history never re-writes.
+    const delta = diffRecords('dailyStudentAttendance', lastConfirmedRef.current['dailyStudentAttendance'], records);
+    if (delta.length === 0) return { success: true };
+    queuePendingPayload({ field: 'dailyStudentAttendance', op: 'upsert', records: delta, updatedBy: confirmActorName() });
+    refreshPendingPayloads();
+    const result = await serializeFieldConfirm('dailyStudentAttendance', () =>
+      confirmCloudWrite(
+        () => writeAttendanceFieldToCloud(delta as any, confirmActorName()),
+        ATTENDANCE_CLOUD_FAILURE_MESSAGE,
+        { includeRawError: true }
+      )
     );
     if (result.success) {
-      confirmUpsertSuccess('dailyStudentAttendance', records, 'attendance');
+      confirmUpsertSuccess('dailyStudentAttendance', delta, 'attendance');
     } else {
       confirmUpsertFailure('dailyStudentAttendance', records);
     }
@@ -7592,15 +7583,22 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const records = dailyAttendanceService.getAllStaffRecords();
     setDailyStaffAttendance(records);
     if (queueOnlyWhileCached('dailyStaffAttendance', records)) return { success: true };
-    const result = await confirmCloudWrite(
-      () => writeStaffAttendanceFieldToCloud(records, confirmActorName()),
-      ATTENDANCE_CLOUD_FAILURE_MESSAGE,
-      // 7 Nov 2026 Job 7: the background confirm must SHOW the real reason
-      // (timeout vs refusal) — same as the student/staff/fee fixes.
-      { includeRawError: true }
+    // Instant save (16 Dec 2026): write only the delta vs the last
+    // cloud-confirmed baseline, pre-queued synchronously so a reload
+    // mid-confirm replays it. The full history never re-writes.
+    const delta = diffRecords('dailyStaffAttendance', lastConfirmedRef.current['dailyStaffAttendance'], records);
+    if (delta.length === 0) return { success: true };
+    queuePendingPayload({ field: 'dailyStaffAttendance', op: 'upsert', records: delta, updatedBy: confirmActorName() });
+    refreshPendingPayloads();
+    const result = await serializeFieldConfirm('dailyStaffAttendance', () =>
+      confirmCloudWrite(
+        () => writeStaffAttendanceFieldToCloud(delta as any, confirmActorName()),
+        ATTENDANCE_CLOUD_FAILURE_MESSAGE,
+        { includeRawError: true }
+      )
     );
     if (result.success) {
-      confirmUpsertSuccess('dailyStaffAttendance', records, 'staffAttendance');
+      confirmUpsertSuccess('dailyStaffAttendance', delta, 'staffAttendance');
     } else {
       confirmUpsertFailure('dailyStaffAttendance', records);
     }
@@ -7611,26 +7609,27 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     nextTransactions?: FinanceTransaction[],
     failureMessage?: string
   ): Promise<CloudConfirmResult> => {
-    // Callers pass the post-add list ([created, ...prev]) because the
-    // setState from addTransaction has not landed yet at save time.
-    // The no-arg retry path reads through transactionsRef instead.
     const list = nextTransactions ?? transactionsRef.current;
     if (queueOnlyWhileCached('transactions', list)) return { success: true };
-    const result = await confirmCloudWrite(
-      () => writeTransactionsFieldToCloud(list, confirmActorName()),
-      failureMessage || FEE_CLOUD_FAILURE_MESSAGE,
-      // 7 Nov 2026 (teacher-salary fix): the salary form must SHOW the
-      // real reason (timeout vs refusal) — a swallowed generic message
-      // looks exactly like a dead Save button. Same as the student fix.
-      { includeRawError: true }
+    // Instant save (16 Dec 2026): delta only, pre-queued (see attendance).
+    const delta = diffRecords('transactions', lastConfirmedRef.current['transactions'], list);
+    if (delta.length === 0) return { success: true };
+    queuePendingPayload({ field: 'transactions', op: 'upsert', records: delta, updatedBy: confirmActorName() });
+    refreshPendingPayloads();
+    const result = await serializeFieldConfirm('transactions', () =>
+      confirmCloudWrite(
+        () => writeTransactionsFieldToCloud(delta as any, confirmActorName()),
+        failureMessage || FEE_CLOUD_FAILURE_MESSAGE,
+        { includeRawError: true }
+      )
     );
     if (result.success) {
-      confirmUpsertSuccess('transactions', list, 'fee');
+      confirmUpsertSuccess('transactions', delta, 'fee');
     } else {
       confirmUpsertFailure('transactions', list);
     }
     return result;
-  };
+  };;
 
   // Truthful-save Step 2 (25 Oct 2026): the same pattern for marks,
   // students, student delete, staff, notices, and schedule. Save-time
@@ -7642,15 +7641,22 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   ): Promise<CloudConfirmResult> => {
     const list = nextMarks ?? marksRef.current;
     if (queueOnlyWhileCached('marks', list)) return { success: true };
-    const result = await confirmCloudWrite(
-      () => writeMarksFieldToCloud(list, confirmActorName()),
-      MARKS_CLOUD_FAILURE_MESSAGE,
-      // 7 Nov 2026 Job 7: the background confirm must SHOW the real reason
-      // (timeout vs refusal) — same as the student/staff/fee fixes.
-      { includeRawError: true }
+    // Instant save (16 Dec 2026): write only the delta vs the last
+    // cloud-confirmed baseline, pre-queued synchronously so a reload
+    // mid-confirm replays it. The full history never re-writes.
+    const delta = diffRecords('marks', lastConfirmedRef.current['marks'], list);
+    if (delta.length === 0) return { success: true };
+    queuePendingPayload({ field: 'marks', op: 'upsert', records: delta, updatedBy: confirmActorName() });
+    refreshPendingPayloads();
+    const result = await serializeFieldConfirm('marks', () =>
+      confirmCloudWrite(
+        () => writeMarksFieldToCloud(delta as any, confirmActorName()),
+        MARKS_CLOUD_FAILURE_MESSAGE,
+        { includeRawError: true }
+      )
     );
     if (result.success) {
-      confirmUpsertSuccess('marks', list, 'marks');
+      confirmUpsertSuccess('marks', delta, 'marks');
     } else {
       confirmUpsertFailure('marks', list);
     }
@@ -7680,9 +7686,11 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // The chain makes the newest list commit last; the delta queued
     // above stays queued until its own write lands.
     if (!cloudHydratedRef.current) return { success: true };
+    if (delta.length === 0) return { success: true };
     const result = await serializeFieldConfirm('students', () =>
       confirmCloudWrite(
-        () => writeStudentsFieldToCloud(list, confirmActorName()),
+        // Instant save: delta only, never the full 173-student list.
+        () => writeStudentsFieldToCloud(delta as any, confirmActorName()),
         STUDENTS_CLOUD_FAILURE_MESSAGE,
         // 7 Nov 2026 emergency: the student form must SHOW the real reason
         // (timeout vs refusal) — a swallowed generic message looks exactly
@@ -7691,7 +7699,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       )
     );
     if (result.success) {
-      confirmUpsertSuccess('students', list, 'students');
+      confirmUpsertSuccess('students', delta, 'students');
     } else {
       confirmUpsertFailure('students', list);
     }
@@ -7772,9 +7780,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // the students confirm — the teachers+users write goes out as one
     // call, so one 'staff' chain orders it against other staff saves.
     if (!cloudHydratedRef.current) return { success: true };
+    if (teacherDelta.length === 0 && userDelta.length === 0) return { success: true };
     const result = await serializeFieldConfirm('staff', () =>
       confirmCloudWrite(
-        () => writeStaffFieldsToCloud(teacherList, userList, confirmActorName()),
+        () => writeStaffFieldsToCloud(teacherDelta as any, userDelta as any, confirmActorName()),
         STAFF_CLOUD_FAILURE_MESSAGE,
         // 7 Nov 2026 Job 3 (staff instant save): the background confirm
         // must SHOW the real reason (timeout vs refusal) — a swallowed
@@ -7784,8 +7793,8 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       )
     );
     if (result.success) {
-      confirmUpsertSuccess('teachers', teacherList, 'staff');
-      confirmUpsertSuccess('users', userList, 'staff');
+      confirmUpsertSuccess('teachers', teacherDelta, 'staff');
+      confirmUpsertSuccess('users', userDelta, 'staff');
     } else {
       confirmUpsertFailure('teachers', teacherList);
       confirmUpsertFailure('users', userList);

@@ -348,6 +348,36 @@ async function writeFieldToCloud(
   await writeFieldsToCloud({ [field]: localRecords }, updatedBy, keyFn ? { [field]: keyFn } : undefined);
 }
 
+
+/**
+ * Instant save (16 Dec 2026): every collection writer goes through
+ * writeBatch (500/commit) — a sequential setDoc loop made attendance
+ * saves take 10-20s on the phone. Same merge-by-id semantics.
+ */
+async function writeRecordsBatched(
+  col: ReturnType<typeof collection>,
+  records: any[],
+  keyFn: (r: any) => string = (r) => (r && r.id ? String(r.id) : ''),
+): Promise<void> {
+  const docs = (records || []).filter((r) => r && keyFn(r));
+  for (let i = 0; i < docs.length; i += 500) {
+    const batch = writeBatch(db);
+    for (const r of docs.slice(i, i + 500)) {
+      batch.set(doc(col, keyFn(r)), stripUndefinedRecord(r), { merge: true });
+    }
+    await batch.commit();
+  }
+}
+
+async function deleteRecordsBatched(col: ReturnType<typeof collection>, ids: string[]): Promise<void> {
+  const list = (ids || []).filter(Boolean);
+  for (let i = 0; i < list.length; i += 500) {
+    const batch = writeBatch(db);
+    for (const id of list.slice(i, i + 500)) batch.delete(doc(col, String(id)));
+    await batch.commit();
+  }
+}
+
 /**
  * Job 9 (attendance split): the new home of daily student + staff
  * attendance. One collection per field, paths built from
@@ -371,11 +401,7 @@ export function dailyStaffAttendanceCollectionRef() {
 
 /** Write attendance records into their new collection (setDoc merge by id). */
 export async function writeAttendanceRecordsToCollection(field: AttendanceSplitField, records: any[]): Promise<void> {
-  const col = attendanceCollectionRef(field);
-  for (const r of records || []) {
-    if (!r || !r.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(r.id)), stripUndefinedRecord(r), { merge: true });
-  }
+  await writeRecordsBatched(attendanceCollectionRef(field), records as any[]);
 }
 
 /** Read all docs of one attendance field from its new collection (empty array when none). */
@@ -448,20 +474,12 @@ export async function readTransactionsFromCollection(): Promise<FinanceTransacti
 
 /** Write transaction docs into the new collection (setDoc merge by id). */
 export async function writeTransactionsToCollection(transactions: FinanceTransaction[]): Promise<void> {
-  const col = transactionsCollectionRef();
-  for (const t of transactions || []) {
-    if (!t || !t.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(t.id)), stripUndefinedRecord(t), { merge: true });
-  }
+  await writeRecordsBatched(transactionsCollectionRef(), transactions as any[]);
 }
 
 /** Delete transaction docs from the new collection (missing docs are a no-op). */
 export async function deleteTransactionsFromCollection(ids: string[]): Promise<void> {
-  const col = transactionsCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(transactionsCollectionRef(), ids);
 }
 
 export async function writeTransactionsFieldToCloud(
@@ -532,11 +550,7 @@ export async function writeMarksToCollection(marks: MarkRecord[]): Promise<void>
 
 /** Delete mark docs from the new collection (missing docs are a no-op). */
 export async function deleteMarksFromCollection(ids: string[]): Promise<void> {
-  const col = marksCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(marksCollectionRef(), ids);
 }
 
 export async function writeMarksFieldToCloud(
@@ -646,11 +660,7 @@ export async function writeStudentsToCollection(students: Student[]): Promise<vo
 
 /** Delete student docs from the new collection (missing docs are a no-op). */
 export async function deleteStudentsFromCollection(ids: string[]): Promise<void> {
-  const col = studentsCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(studentsCollectionRef(), ids);
 }
 
 /**
@@ -807,20 +817,12 @@ export async function writeUsersToCollection(users: AppUser[]): Promise<void> {
 
 /** Delete teacher docs from the new collection (missing docs are a no-op). */
 export async function deleteTeachersFromCollection(ids: string[]): Promise<void> {
-  const col = teachersCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(teachersCollectionRef(), ids);
 }
 
 /** Delete user docs from the new collection (missing docs are a no-op). */
 export async function deleteUsersFromCollection(ids: string[]): Promise<void> {
-  const col = usersCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(usersCollectionRef(), ids);
 }
 
 /** Staff create/edit touches teachers + users at once (deleteTeacher template) — one write carries both. */
@@ -871,20 +873,12 @@ export async function readNoticesFromCollection(): Promise<NoticeItem[]> {
 
 /** Write notice docs into the new collection (setDoc merge by id). */
 export async function writeNoticesToCollection(notices: NoticeItem[]): Promise<void> {
-  const col = noticesCollectionRef();
-  for (const n of notices || []) {
-    if (!n || !n.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(n.id)), stripUndefinedRecord(n), { merge: true });
-  }
+  await writeRecordsBatched(noticesCollectionRef(), notices as any[]);
 }
 
 /** Delete notice docs from the new collection (missing docs are a no-op). */
 export async function deleteNoticesFromCollection(ids: string[]): Promise<void> {
-  const col = noticesCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(noticesCollectionRef(), ids);
 }
 
 /**
@@ -899,11 +893,7 @@ export function admissionApplicationsCollectionRef() {
 
 /** Write admission application docs into the new collection (setDoc merge by id). */
 export async function writeAdmissionApplicationsToCollection(applications: any[]): Promise<void> {
-  const col = admissionApplicationsCollectionRef();
-  for (const a of applications || []) {
-    if (!a || !a.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(a.id)), stripUndefinedRecord(a), { merge: true });
-  }
+  await writeRecordsBatched(admissionApplicationsCollectionRef(), applications as any[]);
 }
 
 /**
@@ -1009,20 +999,12 @@ export function calendarEventsCollectionRef() {
 
 /** Write schedule records into their new collection (setDoc merge by id). */
 export async function writeScheduleRecordsToCollection(field: ScheduleSplitField, records: any[]): Promise<void> {
-  const col = scheduleCollectionRef(field);
-  for (const r of records || []) {
-    if (!r || !r.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(r.id)), stripUndefinedRecord(r), { merge: true });
-  }
+  await writeRecordsBatched(scheduleCollectionRef(field), records as any[]);
 }
 
 /** Delete schedule docs from their new collection (missing docs are a no-op). */
 export async function deleteScheduleRecordsFromCollection(field: ScheduleSplitField, ids: string[]): Promise<void> {
-  const col = scheduleCollectionRef(field);
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(scheduleCollectionRef(field), ids);
 }
 
 /** Read all docs of one schedule field from its new collection (empty array when none). */
@@ -1058,22 +1040,12 @@ export function feeStructuresCollectionRef() {
 
 /** Write fee records into their new collection (setDoc merge, doc id = field key: id for feeTypes, classLevel for feeStructures). */
 export async function writeFeeRecordsToCollection(field: FeesSplitField, records: any[]): Promise<void> {
-  const col = feesCollectionRef(field);
-  const keyFn = fieldKeyFn(field);
-  for (const r of records || []) {
-    const key = r ? keyFn(r) : '';
-    if (!key) continue; // key assertion happens in the caller
-    await setDoc(doc(col, String(key)), stripUndefinedRecord(r), { merge: true });
-  }
+  await writeRecordsBatched(feesCollectionRef(field), records as any[], fieldKeyFn(field));
 }
 
 /** Delete fee docs from their new collection (missing docs are a no-op). Ids are field keys: id for feeTypes, classLevel for feeStructures. */
 export async function deleteFeeRecordsFromCollection(field: FeesSplitField, ids: string[]): Promise<void> {
-  const col = feesCollectionRef(field);
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(feesCollectionRef(field), ids);
 }
 
 /** Read all docs of one fees field from its new collection (empty array when none). */
@@ -1143,11 +1115,7 @@ export function academicYearsCollectionRef() {
 
 /** Write class/section/year records into their new collection (setDoc merge by id). */
 export async function writeClassesRecordsToCollection(field: ClassesSplitField, records: any[]): Promise<void> {
-  const col = classesCollectionRef(field);
-  for (const r of records || []) {
-    if (!r || !r.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(r.id)), stripUndefinedRecord(r), { merge: true });
-  }
+  await writeRecordsBatched(classesCollectionRef(field), records as any[]);
 }
 
 /**
@@ -1192,29 +1160,17 @@ export function classTeacherAssignmentsCollectionRef() {
 
 /** Write academic records into their new collection (setDoc merge by id). */
 export async function writeAcademicRecordsToCollection(field: AcademicSplitField, records: any[]): Promise<void> {
-  const col = academicCollectionRef(field);
-  for (const r of records || []) {
-    if (!r || !r.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(r.id)), stripUndefinedRecord(r), { merge: true });
-  }
+  await writeRecordsBatched(academicCollectionRef(field), records as any[]);
 }
 
 /** Delete class/section/year docs from their new collection (missing docs are a no-op). */
 export async function deleteClassesRecordsFromCollection(field: ClassesSplitField, ids: string[]): Promise<void> {
-  const col = classesCollectionRef(field);
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(classesCollectionRef(field), ids);
 }
 
 /** Delete academic docs from their new collection (missing docs are a no-op). */
 export async function deleteAcademicRecordsFromCollection(field: AcademicSplitField, ids: string[]): Promise<void> {
-  const col = academicCollectionRef(field);
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(academicCollectionRef(field), ids);
 }
 
 /** Read all docs of one classes field from its new collection (empty array when none). */
@@ -1254,20 +1210,12 @@ export async function readStaffLeavesFromCollection(): Promise<StaffLeaveRecord[
 
 /** Write leave docs into the new collection (setDoc merge by id). */
 export async function writeStaffLeavesToCollection(leaves: StaffLeaveRecord[]): Promise<void> {
-  const col = staffLeavesCollectionRef();
-  for (const l of leaves || []) {
-    if (!l || !l.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(l.id)), stripUndefinedRecord(l), { merge: true });
-  }
+  await writeRecordsBatched(staffLeavesCollectionRef(), leaves as any[]);
 }
 
 /** Delete leave docs from the new collection (missing docs are a no-op). */
 export async function deleteStaffLeavesFromCollection(ids: string[]): Promise<void> {
-  const col = staffLeavesCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(staffLeavesCollectionRef(), ids);
 }
 /** Step 4 (25 Oct 2026): staff leave records (staffLeaves field only). */
 export async function writeStaffLeavesFieldToCloud(
@@ -1476,20 +1424,12 @@ export async function readPromotionHistoryFromCollection(): Promise<PromotionHis
 
 /** Write promotion history docs into the new collection (setDoc merge by id). */
 export async function writePromotionHistoryToCollection(records: PromotionHistoryRecord[]): Promise<void> {
-  const col = promotionHistoryCollectionRef();
-  for (const r of records || []) {
-    if (!r || !r.id) continue; // id assertion happens in the caller
-    await setDoc(doc(col, String(r.id)), stripUndefinedRecord(r), { merge: true });
-  }
+  await writeRecordsBatched(promotionHistoryCollectionRef(), records as any[]);
 }
 
 /** Delete promotion history docs from the new collection (missing docs are a no-op). */
 export async function deletePromotionHistoryFromCollection(ids: string[]): Promise<void> {
-  const col = promotionHistoryCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(promotionHistoryCollectionRef(), ids);
 }
 
 export async function writePromotionHistoryFieldToCloud(
@@ -1535,22 +1475,12 @@ export async function readRemarksFromCollection(): Promise<RemarkRecord[]> {
 
 /** Write remark docs into the new collection (setDoc merge by studentId__examId). */
 export async function writeRemarksToCollection(remarks: RemarkRecord[]): Promise<void> {
-  const col = remarksCollectionRef();
-  const keyFn = fieldKeyFn('remarks'); // studentId__examId
-  for (const r of remarks || []) {
-    const key = r ? keyFn(r as any) : '';
-    if (!key) continue; // key assertion happens in the caller
-    await setDoc(doc(col, key), stripUndefinedRecord(r), { merge: true });
-  }
+  await writeRecordsBatched(remarksCollectionRef(), remarks as any[], fieldKeyFn('remarks'));
 }
 
 /** Delete remark docs from the new collection (missing docs are a no-op). */
 export async function deleteRemarksFromCollection(ids: string[]): Promise<void> {
-  const col = remarksCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(remarksCollectionRef(), ids);
 }
 
 export async function writeRemarksFieldToCloud(
@@ -1750,14 +1680,10 @@ export function trashCollectionRef() {
 
 /** Write trash entries into the new collection (setDoc merge by id). */
 export async function writeTrashRecordsToCollection(entries: TrashItem[]): Promise<void> {
-  const col = trashCollectionRef();
-  for (const e of entries || []) {
-    if (!e || !e.id) continue; // id assertion happens in the caller
-    // removedAt: null clears a previous removal mark when the same
-    // entry id is re-trashed (merge would otherwise keep the mark
-    // and the entry would stay hidden).
-    await setDoc(doc(col, String(e.id)), { ...stripUndefinedRecord(e), removedAt: null }, { merge: true });
-  }
+  // removedAt: null clears a previous removal mark when the same
+  // entry id is re-trashed (merge would otherwise keep the mark
+  // and the entry would stay hidden).
+  await writeRecordsBatched(trashCollectionRef(), (entries || []).map((e) => ({ ...e, removedAt: null })));
 }
 
 /**
@@ -1768,21 +1694,13 @@ export async function writeTrashRecordsToCollection(entries: TrashItem[]): Promi
  * every reader ignores — no orphan re-seeding the bin on reload.
  */
 export async function markTrashRecordsRemovedInCollection(ids: string[]): Promise<void> {
-  const col = trashCollectionRef();
   const removedAt = new Date().toISOString();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await setDoc(doc(col, String(id)), { removedAt }, { merge: true });
-  }
+  await writeRecordsBatched(trashCollectionRef(), (ids || []).filter(Boolean).map((id) => ({ id: String(id), removedAt })));
 }
 
 /** Delete trash docs from the new collection (missing docs are a no-op). */
 export async function deleteTrashRecordsFromCollection(ids: string[]): Promise<void> {
-  const col = trashCollectionRef();
-  for (const id of ids || []) {
-    if (!id) continue;
-    await deleteDoc(doc(col, String(id)));
-  }
+  await deleteRecordsBatched(trashCollectionRef(), ids);
 }
 
 /**
