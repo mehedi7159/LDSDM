@@ -1142,8 +1142,8 @@ export const Dashboard = () => {
             iconCls="bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300"
             title={language === 'bn' ? 'বকেয়া ফি অনুসরণ' : 'Fee dues follow-up'}
             detail={language === 'bn'
-              ? `মোট বকেয়া ৳${toBanglaDigits(actionData.duesSummary.totalDue.toLocaleString(), language)}`
-              : `Total due ৳${actionData.duesSummary.totalDue.toLocaleString()}`}
+              ? `মোট বকেয়া ৳${toBanglaDigits(actionData.duesSummary.totalDue.toLocaleString('en-IN'), language)}`
+              : `Total due ৳${actionData.duesSummary.totalDue.toLocaleString('en-IN')}`}
             count={actionData.duesSummary.dueStudentsCount}
             language={language}
             onClick={() => setActiveTab('finance')}
@@ -1455,7 +1455,7 @@ export const Dashboard = () => {
           bodyClassName="space-y-2"
           action={
             <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-              ৳{toBanglaDigits(actionData.duesSummary.totalDue.toLocaleString(), language)}
+              ৳{toBanglaDigits(actionData.duesSummary.totalDue.toLocaleString('en-IN'), language)}
             </span>
           }
         >
@@ -1488,7 +1488,7 @@ export const Dashboard = () => {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="font-black text-rose-600 dark:text-rose-300">
-                    ৳{toBanglaDigits(e.totalDue.toLocaleString(), language)}
+                    ৳{toBanglaDigits(e.totalDue.toLocaleString('en-IN'), language)}
                   </span>
                   {rawPhone && (
                     <a

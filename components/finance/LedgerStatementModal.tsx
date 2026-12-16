@@ -224,21 +224,21 @@ export const LedgerStatementModal: React.FC<LedgerStatementModalProps> = ({
               <div className="border border-emerald-300 bg-emerald-50/60 rounded-xl p-2.5 text-center">
                 <span className="text-[10px] uppercase font-bold text-emerald-800 block">{isBn ? 'মোট আদায় / আয়' : 'Total Inflow'}</span>
                 <span className="text-sm sm:text-base font-black text-emerald-900 font-mono">
-                  + ৳ {isBn ? formatBanglaNumber(totalIncome) : totalIncome.toLocaleString()}
+                  + ৳ {isBn ? formatBanglaNumber(totalIncome) : totalIncome.toLocaleString('en-IN')}
                 </span>
               </div>
 
               <div className="border border-rose-300 bg-rose-50/60 rounded-xl p-2.5 text-center">
                 <span className="text-[10px] uppercase font-bold text-rose-800 block">{isBn ? 'মোট খরচ / ব্যয়' : 'Total Outflow'}</span>
                 <span className="text-sm sm:text-base font-black text-rose-900 font-mono">
-                  - ৳ {isBn ? formatBanglaNumber(totalExpense) : totalExpense.toLocaleString()}
+                  - ৳ {isBn ? formatBanglaNumber(totalExpense) : totalExpense.toLocaleString('en-IN')}
                 </span>
               </div>
 
               <div className="border border-slate-800 bg-slate-900 text-white rounded-xl p-2.5 text-center">
                 <span className="text-[10px] uppercase font-bold text-slate-300 block">{isBn ? 'নিট সমাপনী স্থিতি' : 'Net Balance'}</span>
                 <span className="text-sm sm:text-base font-black text-emerald-400 font-mono">
-                  ৳ {isBn ? formatBanglaNumber(netBalance) : netBalance.toLocaleString()}
+                  ৳ {isBn ? formatBanglaNumber(netBalance) : netBalance.toLocaleString('en-IN')}
                 </span>
               </div>
             </div>
@@ -288,10 +288,10 @@ export const LedgerStatementModal: React.FC<LedgerStatementModalProps> = ({
                             {tx.classLevel && <span className="text-[10px] text-slate-500 ml-1">[{tx.classLevel}]</span>}
                           </td>
                           <td className="py-2 px-2.5 text-right font-mono font-bold text-emerald-700">
-                            {isIncome ? `৳ ${isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString()}` : '—'}
+                            {isIncome ? `৳ ${isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString('en-IN')}` : '—'}
                           </td>
                           <td className="py-2 px-2.5 text-right font-mono font-bold text-rose-700">
-                            {!isIncome ? `৳ ${isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString()}` : '—'}
+                            {!isIncome ? `৳ ${isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString('en-IN')}` : '—'}
                           </td>
                         </tr>
                       );
@@ -304,10 +304,10 @@ export const LedgerStatementModal: React.FC<LedgerStatementModalProps> = ({
                       {isBn ? 'সর্বমোট যোগফল:' : 'Total Sum:'}
                     </td>
                     <td className="py-2.5 px-2.5 text-right font-mono text-emerald-800">
-                      ৳ {isBn ? formatBanglaNumber(totalIncome) : totalIncome.toLocaleString()}
+                      ৳ {isBn ? formatBanglaNumber(totalIncome) : totalIncome.toLocaleString('en-IN')}
                     </td>
                     <td className="py-2.5 px-2.5 text-right font-mono text-rose-800">
-                      ৳ {isBn ? formatBanglaNumber(totalExpense) : totalExpense.toLocaleString()}
+                      ৳ {isBn ? formatBanglaNumber(totalExpense) : totalExpense.toLocaleString('en-IN')}
                     </td>
                   </tr>
                 </tfoot>

@@ -413,7 +413,7 @@ export async function handleAiAdvisorApi(req: IncomingMessage, res: ServerRespon
 - মোট শিক্ষার্থী: ${schoolContext.totalStudents || 450}
 - মোট শিক্ষক-কর্মী: ${schoolContext.totalTeachers || 24}
 - আজকের উপস্থিতি: ${schoolContext.todayAttendance?.rate || 90}%
-- বকেয়া ফি: ৳${schoolContext.feesSummary?.totalDue || 0}
+- বকেয়া ফি: ৳${(schoolContext.feesSummary?.totalDue || 0).toLocaleString('en-IN')}
 - বর্তমান ড্যাশবোর্ড মোড: ${schoolContext.currentDashboardMode || 'standard'}
 - বিদ্যমান শ্রেণি: ${(schoolContext.classes || []).join(', ')}
 `;

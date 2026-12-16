@@ -18,6 +18,7 @@ import { UnconfirmedBadge } from '../ui/UnconfirmedBadge';
 import { useTheme } from '../../context/ThemeContext';
 import { RETRY_LABEL, STUDENTS_CLOUD_FAILURE_MESSAGE } from '../../services/cloudConfirm';
 import { resolveUniqueStudentId, nextFreeRoll } from '../../services/studentService';
+import { autoGenderForForm } from '../../services/studentGender';
 import {
   FileText,
   Plus,
@@ -87,6 +88,7 @@ export const AdmissionApplicationManager: React.FC<{
   const [filterClass, setFilterClass] = useState('All');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [formGenderTouched, setFormGenderTouched] = useState(false);
   const [selectedApp, setSelectedApp] = useState<AdmissionApplication | null>(null);
   // 5 Dec 2026 (audit fix, Problem 3): the delete confirmation.
   const [confirmDeleteApp, setConfirmDeleteApp] = useState<AdmissionApplication | null>(null);
@@ -95,7 +97,7 @@ export const AdmissionApplicationManager: React.FC<{
   const [formData, setFormData] = useState({
     applicantName: '',
     applicantNameBn: '',
-    gender: 'male' as 'male' | 'female',
+    gender: '' as 'male' | 'female' | '',
     dateOfBirth: '',
     desiredClass: classes[0]?.name || '',
     fatherName: '',
@@ -128,6 +130,14 @@ export const AdmissionApplicationManager: React.FC<{
 
   const handleCreateApplication = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.gender) {
+      showToast({
+        type: 'error',
+        title: isBn ? 'ছেলে না মেয়ে, বাছুন' : 'Choose boy or girl',
+        message: isBn ? 'নামে দ্বিধা আছে — নিজে বেছে দিন।' : 'The name is unclear — please choose.'
+      });
+      return;
+    }
     if (!formData.applicantName.trim() || !formData.guardianPhone.trim()) {
       showToast({
         type: 'error',
@@ -164,7 +174,7 @@ export const AdmissionApplicationManager: React.FC<{
     setFormData({
       applicantName: '',
       applicantNameBn: '',
-      gender: 'male',
+      gender: '',
       dateOfBirth: '',
       desiredClass: classes[0]?.name || '',
       fatherName: '',
@@ -177,6 +187,7 @@ export const AdmissionApplicationManager: React.FC<{
       notes: '',
       referredByTeacherId: ''
     });
+    setFormGenderTouched(false);
   };
 
   // Plain-language confirm failure: a timeout (slow connection) says so
@@ -707,7 +718,7 @@ export const AdmissionApplicationManager: React.FC<{
                     type="text" 
                     required
                     value={formData.applicantNameBn}
-                    onChange={(e) => setFormData(prev => ({ ...prev, applicantNameBn: e.target.value }))}
+                    onChange={(e) => setFormData(prev => ({ ...prev, applicantNameBn: e.target.value, gender: autoGenderForForm(e.target.value, prev.applicantName, prev.gender, formGenderTouched) as any }))}
                     placeholder="আব্দুল্লাহ আল মাহমুদ"
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-teal-500"
                   />
@@ -718,7 +729,7 @@ export const AdmissionApplicationManager: React.FC<{
                     type="text" 
                     required
                     value={formData.applicantName}
-                    onChange={(e) => setFormData(prev => ({ ...prev, applicantName: e.target.value }))}
+                    onChange={(e) => setFormData(prev => ({ ...prev, applicantName: e.target.value, gender: autoGenderForForm(prev.applicantNameBn, e.target.value, prev.gender, formGenderTouched) as any }))}
                     placeholder="Abdullah Al Mahmud"
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-teal-500"
                   />
@@ -739,9 +750,10 @@ export const AdmissionApplicationManager: React.FC<{
                   <label className="text-slate-700 dark:text-slate-200 block mb-1">{isBn ? 'লিঙ্গ' : 'Gender'}</label>
                   <select
                     value={formData.gender}
-                    onChange={(e) => setFormData(prev => ({ ...prev, gender: e.target.value as any }))}
+                    onChange={(e) => { setFormGenderTouched(true); setFormData(prev => ({ ...prev, gender: e.target.value as any })); }}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-teal-500"
                   >
+                    <option value="">{isBn ? 'বাছুন (নামে দ্বিধা)' : 'Choose'}</option>
                     <option value="male">{isBn ? 'ছাত্র (Male)' : 'Male'}</option>
                     <option value="female">{isBn ? 'ছাত্রী (Female)' : 'Female'}</option>
                   </select>

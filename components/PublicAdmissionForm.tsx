@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ArrowLeft, CheckCircle2, FileText, GraduationCap, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { validateAdmissionPayload } from '../services/admissionApplicationIdentity';
+import { ONLINE_ADMISSION_ENABLED } from '../services/onlineAdmission';
+import { autoGenderForForm } from '../services/studentGender';
 
 /**
  * Public admission form (Guardian automation Flow 1, 4 Dec 2026).
@@ -23,7 +25,7 @@ export const PublicAdmissionForm: React.FC<{
   const [formData, setFormData] = useState({
     applicantName: '',
     applicantNameBn: '',
-    gender: 'male' as 'male' | 'female',
+    gender: '' as 'male' | 'female' | '',
     dateOfBirth: '',
     desiredClass: classes[0]?.name || 'Play',
     fatherName: '',
@@ -34,9 +36,46 @@ export const PublicAdmissionForm: React.FC<{
     isResidential: false,
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [genderTouched, setGenderTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<{ applicationNo: string } | null>(null);
   const [duplicateNo, setDuplicateNo] = useState<string | null>(null);
+
+  // অনলাইন ভর্তি আপাতত বন্ধ (16 Dec 2026): ফর্মের কোড রয়ে গেছে,
+  // ONLINE_ADMISSION_ENABLED true হলেই আবার চালু হবে।
+  if (!ONLINE_ADMISSION_ENABLED) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex items-center justify-center px-4 font-sans">
+        <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 text-center space-y-4">
+          <div
+            className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center font-bold text-white"
+            style={{ backgroundColor: 'var(--color-brand)' }}
+          >
+            <GraduationCap size={22} />
+          </div>
+          <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+            {isBn ? 'অনলাইন ভর্তি আপাতত বন্ধ আছে' : 'Online admission is currently closed'}
+          </h1>
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            {isBn
+              ? 'ভর্তির জন্য অনুগ্রহ করে মাদ্রাসার অফিসে যোগাযোগ করুন।'
+              : 'Please contact the madrasa office for admission.'}
+          </p>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer"
+              style={{ backgroundColor: 'var(--color-brand)' }}
+            >
+              <ArrowLeft size={14} />
+              <span>{isBn ? 'ফিরে যান' : 'Go back'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const inputCls =
     'w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-teal-500';
@@ -46,6 +85,10 @@ export const PublicAdmissionForm: React.FC<{
     e.preventDefault();
     setError(null);
     setDuplicateNo(null);
+    if (!formData.gender) {
+      setError(isBn ? 'ছেলে না মেয়ে, বাছুন।' : 'Choose boy or girl.');
+      return;
+    }
     const validation = validateAdmissionPayload(formData);
     if (!validation.ok) {
       setError(isBn ? 'অনুগ্রহ করে নাম, শ্রেণি ও সঠিক মোবাইল নম্বর দিন।' : 'Please enter the name, class and a valid mobile number.');
@@ -82,7 +125,7 @@ export const PublicAdmissionForm: React.FC<{
     setFormData({
       applicantName: '',
       applicantNameBn: '',
-      gender: 'male',
+      gender: '',
       dateOfBirth: '',
       desiredClass: classes[0]?.name || 'Play',
       fatherName: '',
@@ -187,7 +230,7 @@ export const PublicAdmissionForm: React.FC<{
                   type="text"
                   required
                   value={formData.applicantNameBn}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, applicantNameBn: e.target.value }))}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, applicantNameBn: e.target.value, gender: autoGenderForForm(e.target.value, prev.applicantName, prev.gender, genderTouched) as any }))}
                   placeholder="আব্দুল্লাহ আল মাহমুদ"
                   className={inputCls}
                 />
@@ -198,7 +241,7 @@ export const PublicAdmissionForm: React.FC<{
                   type="text"
                   required
                   value={formData.applicantName}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, applicantName: e.target.value }))}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, applicantName: e.target.value, gender: autoGenderForForm(prev.applicantNameBn, e.target.value, prev.gender, genderTouched) as any }))}
                   placeholder="Abdullah Al Mahmud"
                   className={inputCls}
                 />
@@ -219,9 +262,10 @@ export const PublicAdmissionForm: React.FC<{
                 <label className={labelCls}>{isBn ? 'লিঙ্গ' : 'Gender'}</label>
                 <select
                   value={formData.gender}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, gender: e.target.value as 'male' | 'female' }))}
+                  onChange={(e) => { setGenderTouched(true); setFormData((prev) => ({ ...prev, gender: e.target.value as 'male' | 'female' | '' })); }}
                   className={inputCls}
                 >
+                  <option value="">{isBn ? 'বাছুন (নামে দ্বিধা)' : 'Choose'}</option>
                   <option value="male">{isBn ? 'ছাত্র (Male)' : 'Male'}</option>
                   <option value="female">{isBn ? 'ছাত্রী (Female)' : 'Female'}</option>
                 </select>

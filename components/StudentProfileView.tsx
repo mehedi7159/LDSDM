@@ -627,8 +627,8 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         kind: 'dues',
         title: isBn ? '৩+ মাস বকেয়া' : 'Dues over 3 months',
         detail: isBn
-          ? `${toBn(feeAging.byMonth.length)} মাস বকেয়া · মোট ${toBn(feeAging.totalAged.toLocaleString('en-US'))} টাকা`
-          : `${feeAging.byMonth.length} months due · total ৳${feeAging.totalAged.toLocaleString('en-US')}`,
+          ? `${toBn(feeAging.byMonth.length)} মাস বকেয়া · মোট ${toBn(feeAging.totalAged.toLocaleString('en-IN'))} টাকা`
+          : `${feeAging.byMonth.length} months due · total ৳${feeAging.totalAged.toLocaleString('en-IN')}`,
       });
     }
     // Long absence: ABSENT on each of the last 7 days the class
@@ -677,7 +677,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     const phone = String(currentStudent.guardianPhone || '').replace(/[^0-9]/g, '');
     if (!phone) return null;
     const intl = phone.startsWith('880') ? phone : '880' + phone.replace(/^0/, '');
-    const text = `আসসালামু আলাইকুম। ${schoolProfile.nameBn || schoolProfile.name}-এর শিক্ষার্থী ${currentStudent.nameBn || currentStudent.name} (${currentStudent.classLevel})-এর পুরনো মাসসহ মোট ৳${feeAging.totalAged.toLocaleString()} বকেয়া রয়েছে। অনুগ্রহপূর্বক দ্রুত বকেয়া পরিশোধ করার অনুরোধ করা হলো। জাযাকাল্লাহু খাইরান।`;
+    const text = `আসসালামু আলাইকুম। ${schoolProfile.nameBn || schoolProfile.name}-এর শিক্ষার্থী ${currentStudent.nameBn || currentStudent.name} (${currentStudent.classLevel})-এর পুরনো মাসসহ মোট ৳${feeAging.totalAged.toLocaleString('en-IN')} বকেয়া রয়েছে। অনুগ্রহপূর্বক দ্রুত বকেয়া পরিশোধ করার অনুরোধ করা হলো। জাযাকাল্লাহু খাইরান।`;
     return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
   }, [currentStudent, feeAging, schoolProfile]);
 
@@ -1057,7 +1057,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     for (const tx of myTransactions.slice(0, 3)) {
       items.push({
         date: tx.date || '',
-        label: `${tx.categoryName || tx.category} · ৳${Number(tx.amount || 0).toLocaleString('en-US')}`,
+        label: `${tx.categoryName || tx.category} · ৳${Number(tx.amount || 0).toLocaleString('en-IN')}`,
       });
     }
     if (myAttendanceRecords.length > 0) {
@@ -2285,15 +2285,15 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               <div className="text-xs space-y-1.5 text-slate-700 dark:text-slate-200">
                 {/* V2 — এক লাইন সূত্র: বেস − ছাড় − ফান্ড = দেয় (আগের ৫ সারির বদলে; সংখ্যা একই) */}
                 <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-sm leading-relaxed">
-                  <span className="font-bold text-slate-900 dark:text-slate-100">৳{toBn(feeArrangement.baseAmount.toLocaleString('en-US'))}</span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100">৳{toBn(feeArrangement.baseAmount.toLocaleString('en-IN'))}</span>
                   {feeArrangement.waiverAmount > 0 && (
-                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">− {language === 'bn' ? 'ছাড়' : 'waiver'} ৳{toBn(feeArrangement.waiverAmount.toLocaleString('en-US'))}</span>
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">− {language === 'bn' ? 'ছাড়' : 'waiver'} ৳{toBn(feeArrangement.waiverAmount.toLocaleString('en-IN'))}</span>
                   )}
                   {feeArrangement.fundAmount > 0 && (
-                    <span className="font-semibold text-slate-600 dark:text-slate-300">− {language === 'bn' ? 'ফান্ড' : 'fund'} ৳{toBn(feeArrangement.fundAmount.toLocaleString('en-US'))}{feeArrangement.fundSource ? ` (${feeArrangement.fundSource})` : ''}</span>
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">− {language === 'bn' ? 'ফান্ড' : 'fund'} ৳{toBn(feeArrangement.fundAmount.toLocaleString('en-IN'))}{feeArrangement.fundSource ? ` (${feeArrangement.fundSource})` : ''}</span>
                   )}
                   <span className="text-slate-400">=</span>
-                  <span className="font-black text-base text-slate-900 dark:text-slate-100">{language === 'bn' ? 'দেয়' : 'pays'} ৳{toBn(feeArrangement.payableAmount.toLocaleString('en-US'))}</span>
+                  <span className="font-black text-base text-slate-900 dark:text-slate-100">{language === 'bn' ? 'দেয়' : 'pays'} ৳{toBn(feeArrangement.payableAmount.toLocaleString('en-IN'))}</span>
                 </p>
                 {feeArrangement.fundAmount > 0 && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -2308,7 +2308,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 </p>
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">{language === 'bn' ? 'মাসিক ফি:' : 'Monthly fee:'}</span>
-                  <span className="font-black text-slate-900 dark:text-slate-100">৳{toBn(monthlyExpected.toLocaleString('en-US'))}</span>
+                  <span className="font-black text-slate-900 dark:text-slate-100">৳{toBn(monthlyExpected.toLocaleString('en-IN'))}</span>
                 </div>
               </div>
             ) : (
@@ -2336,7 +2336,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                     {feeAging.byMonth.map(m => (
                       <div key={m.month} className="flex justify-between gap-2 border-b border-slate-50 pb-1">
                         <span className="text-slate-500 dark:text-slate-400">{toBn(m.month)}</span>
-                        <span className="font-bold text-rose-600 dark:text-rose-400">৳{toBn(m.due.toLocaleString('en-US'))}</span>
+                        <span className="font-bold text-rose-600 dark:text-rose-400">৳{toBn(m.due.toLocaleString('en-IN'))}</span>
                       </div>
                     ))}
                   </div>
@@ -2344,8 +2344,8 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 {feeAging.currentMonthDue > 0 && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {language === 'bn'
-                      ? `চলতি (অসমাপ্ত) মাস: ৳${toBn(feeAging.currentMonthDue.toLocaleString('en-US'))} — এটি এখনো বকেয়া নয়, উপরের মোটে ধরা হয়নি।`
-                      : `Current (unfinished) month: ৳${feeAging.currentMonthDue.toLocaleString('en-US')} — not yet due, excluded from the total above.`}
+                      ? `চলতি (অসমাপ্ত) মাস: ৳${toBn(feeAging.currentMonthDue.toLocaleString('en-IN'))} — এটি এখনো বকেয়া নয়, উপরের মোটে ধরা হয়নি।`
+                      : `Current (unfinished) month: ৳${feeAging.currentMonthDue.toLocaleString('en-IN')} — not yet due, excluded from the total above.`}
                   </p>
                 )}
                 {feeAging.startMonth && (
@@ -2388,7 +2388,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                         <td className="py-1.5 pr-2 font-mono">{tx.voucherNo || '—'}</td>
                         <td className="py-1.5 pr-2">{tx.categoryName || tx.category}</td>
                         <td className="py-1.5 pr-2">{tx.feeMonth ? toBn(tx.feeMonth) : '—'}</td>
-                        <td className="py-1.5 pr-2 text-right font-bold text-emerald-700 dark:text-emerald-400">৳{toBn(Number(tx.amount || 0).toLocaleString('en-US'))}</td>
+                        <td className="py-1.5 pr-2 text-right font-bold text-emerald-700 dark:text-emerald-400">৳{toBn(Number(tx.amount || 0).toLocaleString('en-IN'))}</td>
                         <td className="py-1.5">{paymentMethodLabel(tx.paymentMethod, language === 'bn')}</td>
                       </tr>
                     ))}
@@ -2400,7 +2400,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                     <div key={tx.id} className="rounded-xl border border-slate-100 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-3">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-xs font-bold text-slate-900 dark:text-slate-100 break-words">{tx.categoryName || tx.category}</span>
-                        <span className="text-sm font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">৳{toBn(Number(tx.amount || 0).toLocaleString('en-US'))}</span>
+                        <span className="text-sm font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">৳{toBn(Number(tx.amount || 0).toLocaleString('en-IN'))}</span>
                       </div>
                       <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                         <span>{language === 'bn' ? 'তারিখ:' : 'Date:'} <span className="font-semibold text-slate-700 dark:text-slate-200">{toBn(tx.date || '')}</span></span>
@@ -2428,7 +2428,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   <div key={e.id} className="flex justify-between gap-2 border-b border-slate-50 pb-1">
                     <span className="font-semibold">{language === 'bn' ? (e.nameBn || e.name) : e.name}</span>
                     <span>
-                      <span className="font-bold text-rose-600 dark:text-rose-400">৳{toBn(Number(e.examFee || 0).toLocaleString('en-US'))}</span>
+                      <span className="font-bold text-rose-600 dark:text-rose-400">৳{toBn(Number(e.examFee || 0).toLocaleString('en-IN'))}</span>
                       <span className="ml-2 px-1.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-400 text-[10px] font-black">
                         {language === 'bn' ? 'বাকি' : 'Pending'}
                       </span>
@@ -2499,17 +2499,17 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
       {/* P3 — Fee hero (DE-AI: সংখ্যাই হিরো): বকেয়া বড়; মোট/পরিশোধিত নিচে ২ কলামে */}
       <div className={feeSummary.due > 0 ? 'rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-100 dark:border-rose-500/20 p-4 text-center' : 'rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 p-4 text-center'}>
         <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{language === 'bn' ? 'বকেয়া' : 'Pending'}</div>
-        <div className={`text-3xl sm:text-4xl font-black break-words ${feeSummary.due > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>৳{toBn(feeSummary.due.toLocaleString('en-US'))}</div>
+        <div className={`text-3xl sm:text-4xl font-black break-words ${feeSummary.due > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>৳{toBn(feeSummary.due.toLocaleString('en-IN'))}</div>
         <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{language === 'bn' ? 'সমাপ্ত মাসের বকেয়া' : 'Finished months’ dues'}</div>
       </div>
       <div className="grid grid-cols-2 gap-2 mt-2">
         <div className="rounded-xl bg-[var(--color-brand-light)] dark:bg-teal-500/15 border border-[var(--color-brand-ring)] p-3 text-center">
           <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{language === 'bn' ? 'মোট' : 'Total'}</div>
-          <div className="text-xl sm:text-2xl font-black text-[var(--color-brand)] dark:text-teal-300 break-words">৳{toBn(feeSummary.total.toLocaleString('en-US'))}</div>
+          <div className="text-xl sm:text-2xl font-black text-[var(--color-brand)] dark:text-teal-300 break-words">৳{toBn(feeSummary.total.toLocaleString('en-IN'))}</div>
         </div>
         <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-100 p-3 text-center">
           <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{language === 'bn' ? 'পরিশোধিত' : 'Paid'}</div>
-          <div className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 break-words">৳{toBn(feeSummary.totalPaid.toLocaleString('en-US'))}</div>
+          <div className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 break-words">৳{toBn(feeSummary.totalPaid.toLocaleString('en-IN'))}</div>
         </div>
       </div>
       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">
@@ -2544,16 +2544,16 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                           ? (language === 'bn' ? 'পরীক্ষার ফি' : 'Exam Fee')
                           : (language === 'bn' ? 'অন্যান্য আদায়' : 'Other Collections')}
                     </td>
-                    <td className="py-1.5 pr-2 text-right font-bold">৳{toBn(row.total.toLocaleString('en-US'))}</td>
-                    <td className="py-1.5 pr-2 text-right font-bold text-emerald-700 dark:text-emerald-400">৳{toBn(row.paid.toLocaleString('en-US'))}</td>
-                    <td className="py-1.5 text-right font-bold text-rose-600 dark:text-rose-400">৳{toBn(row.due.toLocaleString('en-US'))}</td>
+                    <td className="py-1.5 pr-2 text-right font-bold">৳{toBn(row.total.toLocaleString('en-IN'))}</td>
+                    <td className="py-1.5 pr-2 text-right font-bold text-emerald-700 dark:text-emerald-400">৳{toBn(row.paid.toLocaleString('en-IN'))}</td>
+                    <td className="py-1.5 text-right font-bold text-rose-600 dark:text-rose-400">৳{toBn(row.due.toLocaleString('en-IN'))}</td>
                   </tr>
                 ))}
                 <tr className="border-t border-slate-200 dark:border-white/10">
                   <td className="py-1.5 pr-2 font-black">{language === 'bn' ? 'মোট' : 'Total'}</td>
-                  <td className="py-1.5 pr-2 text-right font-black">৳{toBn(feeSummary.total.toLocaleString('en-US'))}</td>
-                  <td className="py-1.5 pr-2 text-right font-black text-emerald-700 dark:text-emerald-400">৳{toBn(feeSummary.totalPaid.toLocaleString('en-US'))}</td>
-                  <td className="py-1.5 text-right font-black text-rose-600 dark:text-rose-400">৳{toBn(feeSummary.totalBalance.toLocaleString('en-US'))}</td>
+                  <td className="py-1.5 pr-2 text-right font-black">৳{toBn(feeSummary.total.toLocaleString('en-IN'))}</td>
+                  <td className="py-1.5 pr-2 text-right font-black text-emerald-700 dark:text-emerald-400">৳{toBn(feeSummary.totalPaid.toLocaleString('en-IN'))}</td>
+                  <td className="py-1.5 text-right font-black text-rose-600 dark:text-rose-400">৳{toBn(feeSummary.totalBalance.toLocaleString('en-IN'))}</td>
                 </tr>
               </tbody>
             </table>
@@ -2569,18 +2569,18 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                       : (language === 'bn' ? 'অন্যান্য আদায়' : 'Other Collections')}
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'মোট' : 'Total'}</div><div className="text-xs font-black">৳{toBn(row.total.toLocaleString('en-US'))}</div></div>
-                  <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'পরিশোধিত' : 'Paid'}</div><div className="text-xs font-black text-emerald-700 dark:text-emerald-400">৳{toBn(row.paid.toLocaleString('en-US'))}</div></div>
-                  <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'বাকি' : 'Balance'}</div><div className="text-xs font-black text-rose-600 dark:text-rose-400">৳{toBn(row.due.toLocaleString('en-US'))}</div></div>
+                  <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'মোট' : 'Total'}</div><div className="text-xs font-black">৳{toBn(row.total.toLocaleString('en-IN'))}</div></div>
+                  <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'পরিশোধিত' : 'Paid'}</div><div className="text-xs font-black text-emerald-700 dark:text-emerald-400">৳{toBn(row.paid.toLocaleString('en-IN'))}</div></div>
+                  <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'বাকি' : 'Balance'}</div><div className="text-xs font-black text-rose-600 dark:text-rose-400">৳{toBn(row.due.toLocaleString('en-IN'))}</div></div>
                 </div>
               </div>
             ))}
             <div className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 p-3">
               <div className="font-black text-xs mb-1.5">{language === 'bn' ? 'মোট' : 'Total'}</div>
               <div className="grid grid-cols-3 gap-2 text-center">
-                <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'মোট' : 'Total'}</div><div className="text-xs font-black">৳{toBn(feeSummary.total.toLocaleString('en-US'))}</div></div>
-                <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'পরিশোধিত' : 'Paid'}</div><div className="text-xs font-black text-emerald-700 dark:text-emerald-400">৳{toBn(feeSummary.totalPaid.toLocaleString('en-US'))}</div></div>
-                <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'বাকি' : 'Balance'}</div><div className="text-xs font-black text-rose-600 dark:text-rose-400">৳{toBn(feeSummary.totalBalance.toLocaleString('en-US'))}</div></div>
+                <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'মোট' : 'Total'}</div><div className="text-xs font-black">৳{toBn(feeSummary.total.toLocaleString('en-IN'))}</div></div>
+                <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'পরিশোধিত' : 'Paid'}</div><div className="text-xs font-black text-emerald-700 dark:text-emerald-400">৳{toBn(feeSummary.totalPaid.toLocaleString('en-IN'))}</div></div>
+                <div><div className="text-[10px] text-slate-500 dark:text-slate-400">{language === 'bn' ? 'বাকি' : 'Balance'}</div><div className="text-xs font-black text-rose-600 dark:text-rose-400">৳{toBn(feeSummary.totalBalance.toLocaleString('en-IN'))}</div></div>
               </div>
             </div>
           </div>
@@ -2761,7 +2761,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
             {feeAging
               ? (feeAging.totalAged > 0
-                ? (language === 'bn' ? `মোট ৳${toBn(feeAging.totalAged.toLocaleString('en-US'))}` : `Total ৳${feeAging.totalAged.toLocaleString('en-US')}`)
+                ? (language === 'bn' ? `মোট ৳${toBn(feeAging.totalAged.toLocaleString('en-IN'))}` : `Total ৳${feeAging.totalAged.toLocaleString('en-IN')}`)
                 : (language === 'bn' ? 'কোনো বকেয়া নেই' : 'No dues'))
               : (language === 'bn' ? 'ফি কাঠামো নির্ধারিত হয়নি' : 'No fee structure')}
           </div>

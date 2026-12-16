@@ -45,7 +45,7 @@ export const FinanceReportView: React.FC = () => {
 
   const toBanglaDigits = (num: number | string | undefined | null) => {
     if (num === undefined || num === null || num === '') return '';
-    const str = typeof num === 'number' ? num.toLocaleString() : String(num);
+    const str = typeof num === 'number' ? num.toLocaleString('en-IN') : String(num);
     if (language !== 'bn') return str;
     const banglaNums: Record<string, string> = {
       '0': '০', '1': '১', '2': '২', '3': '৩', '4': '৪',

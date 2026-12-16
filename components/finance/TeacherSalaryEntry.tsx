@@ -436,7 +436,7 @@ export const TeacherSalaryEntry: React.FC<TeacherSalaryEntryProps> = ({
             <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
               <span>{isBn ? 'নিট পরিশোধযোগ্য হাদিয়া: ' : 'Net Payable: '}</span>
               <span className="text-xl sm:text-2xl text-rose-700 dark:text-rose-400 font-black font-mono">
-                ৳{isBn ? formatBanglaNumber(netPayable) : netPayable.toLocaleString()}
+                ৳{isBn ? formatBanglaNumber(netPayable) : netPayable.toLocaleString('en-IN')}
               </span>
             </div>
 
@@ -510,7 +510,7 @@ export const TeacherSalaryEntry: React.FC<TeacherSalaryEntryProps> = ({
             <div className="flex justify-between pt-2 border-t border-slate-800">
               <span className="font-bold text-white">{isBn ? 'সর্বমোট প্রদেয়:' : 'Net Paid:'}</span>
               <span className="font-black text-rose-400 text-base font-mono">
-                ৳{isBn ? formatBanglaNumber(netPayable) : netPayable.toLocaleString()}
+                ৳{isBn ? formatBanglaNumber(netPayable) : netPayable.toLocaleString('en-IN')}
               </span>
             </div>
           </div>

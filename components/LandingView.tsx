@@ -330,7 +330,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
             </div>
 
-            {/* CARD 4: ADMISSION APPLICATION (Guardian automation Flow 1) */}
+            {/* CARD 4: ADMISSION APPLICATION (Guardian automation Flow 1) —
+                hidden while online admission is paused (App passes no
+                handler when ONLINE_ADMISSION_ENABLED is false). */}
+            {onAdmissionApply && (
             <div
               onClick={onAdmissionApply}
               role="button"
@@ -385,6 +388,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </button>
               </div>
             </div>
+            )}
 
           </div>
 

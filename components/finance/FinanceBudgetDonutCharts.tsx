@@ -169,7 +169,7 @@ export const FinanceBudgetDonutCharts: React.FC<FinanceBudgetDonutChartsProps> =
             <span className="font-bold">{data.name}</span>
           </div>
           <div className="font-mono text-sm font-black text-amber-300">
-            ৳ {isBn ? formatBanglaNumber(data.value) : data.value.toLocaleString()}
+            ৳ {isBn ? formatBanglaNumber(data.value) : data.value.toLocaleString('en-IN')}
           </div>
           <div className="text-[11px] text-slate-300 mt-0.5">
             {isBn ? 'মোট বাজেটের অংশ:' : 'Budget Share:'} <span className="font-bold text-white">{data.percent}%</span>
@@ -237,7 +237,7 @@ export const FinanceBudgetDonutCharts: React.FC<FinanceBudgetDonutChartsProps> =
               </span>
             </div>
             <span className="text-xs font-bold font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded-md">
-              ৳ {isBn ? formatBanglaNumber(incomeData.total) : incomeData.total.toLocaleString()}
+              ৳ {isBn ? formatBanglaNumber(incomeData.total) : incomeData.total.toLocaleString('en-IN')}
             </span>
           </div>
 
@@ -296,7 +296,7 @@ export const FinanceBudgetDonutCharts: React.FC<FinanceBudgetDonutChartsProps> =
                   </div>
                 </div>
                 <span className="font-mono font-bold text-slate-900 dark:text-white text-xs">
-                  ৳{isBn ? formatBanglaNumber(item.value) : item.value.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(item.value) : item.value.toLocaleString('en-IN')}
                 </span>
               </div>
             ))}
@@ -315,7 +315,7 @@ export const FinanceBudgetDonutCharts: React.FC<FinanceBudgetDonutChartsProps> =
               </span>
             </div>
             <span className="text-xs font-bold font-mono text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 rounded-md">
-              ৳ {isBn ? formatBanglaNumber(expenseData.total) : expenseData.total.toLocaleString()}
+              ৳ {isBn ? formatBanglaNumber(expenseData.total) : expenseData.total.toLocaleString('en-IN')}
             </span>
           </div>
 
@@ -374,7 +374,7 @@ export const FinanceBudgetDonutCharts: React.FC<FinanceBudgetDonutChartsProps> =
                   </div>
                 </div>
                 <span className="font-mono font-bold text-slate-900 dark:text-white text-xs">
-                  ৳{isBn ? formatBanglaNumber(item.value) : item.value.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(item.value) : item.value.toLocaleString('en-IN')}
                 </span>
               </div>
             ))}

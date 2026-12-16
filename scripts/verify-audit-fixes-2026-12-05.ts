@@ -293,11 +293,10 @@ console.log('--- Statics ---');
     && office.includes('confirmDeleteApp')
     && office.includes(".filter(r => r.status !== 'deleted')"));
   const authPage = readSource('components/AuthPage.tsx');
-  check('(26) AuthPage login view + App loading screen link to the admission form',
+  check('(26) AuthPage login view links to the admission form (loading splash buttons removed 16 Dec evening; online admission paused same evening, handler only when ONLINE_ADMISSION_ENABLED)',
     authPage.includes('onAdmissionApply')
     && authPage.includes('ভর্তির আবেদন করতে চান?')
-    && app.includes("onAdmissionApply={() => setUnauthScreen('admission')}")
-    && app.includes('ভর্তির আবেদন'));
+    && app.includes("onAdmissionApply={ONLINE_ADMISSION_ENABLED ? () => setUnauthScreen('admission') : undefined}"));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

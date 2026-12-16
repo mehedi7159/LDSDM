@@ -197,23 +197,23 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                 </div>
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 dark:bg-white/5 dark:border-white/5">
                   <span className="text-[11px] text-slate-500 block dark:text-slate-400">{isBn ? 'প্রতিষ্ঠান ফি (মাসিক)' : 'Institute Fee (Monthly)'}</span>
-                  <span className="font-semibold text-slate-800 font-mono dark:text-slate-100">৳{feeBaseDisplay.toLocaleString()}</span>
+                  <span className="font-semibold text-slate-800 font-mono dark:text-slate-100">৳{feeBaseDisplay.toLocaleString('en-IN')}</span>
                 </div>
                 {fee.waiverAmount > 0 && (
                   <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-100">
                     <span className="text-[11px] text-emerald-600 block">{isBn ? 'ছাড় (ওয়েভার)' : 'Waiver'}</span>
-                    <span className="font-semibold text-emerald-800 font-mono">− ৳{fee.waiverAmount.toLocaleString()}</span>
+                    <span className="font-semibold text-emerald-800 font-mono">− ৳{fee.waiverAmount.toLocaleString('en-IN')}</span>
                   </div>
                 )}
                 {fee.fundAmount > 0 && (
                   <div className="p-3 bg-teal-50 rounded-xl border border-teal-100">
                     <span className="text-[11px] text-teal-600 block">{fee.fundSource || (isBn ? 'ফান্ড থেকে' : 'From Fund')}</span>
-                    <span className="font-semibold text-teal-800 font-mono">− ৳{fee.fundAmount.toLocaleString()}</span>
+                    <span className="font-semibold text-teal-800 font-mono">− ৳{fee.fundAmount.toLocaleString('en-IN')}</span>
                   </div>
                 )}
                 <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-100">
                   <span className="text-[11px] text-indigo-600 block">{isBn ? 'শিক্ষার্থী দেবে (মাসিক)' : 'Student Pays (Monthly)'}</span>
-                  <span className="font-bold text-indigo-800 font-mono">৳{feePayableDisplay.toLocaleString()}</span>
+                  <span className="font-bold text-indigo-800 font-mono">৳{feePayableDisplay.toLocaleString('en-IN')}</span>
                 </div>
               </div>
             ) : (

@@ -192,7 +192,7 @@ export function getDueReminderMessage(
   dueAmount: number,
   institutionName: string
 ): string {
-  return `আসসালামু আলাইকুম। ${institutionName}-এর শিক্ষার্থী ${studentName} (${classLevel})-এর চলতি মাসের ফি বাবদ ৳${dueAmount.toLocaleString()} বকেয়া রয়েছে। মাদরাসার সার্বিক পরিচালনা নিয়মিত রাখতে অনুগ্রহপূর্বক দ্রুত বকেয়া পরিশোধ করার অনুরোধ করা হলো। জাযাকাল্লাহু খাইরান।`;
+  return `আসসালামু আলাইকুম। ${institutionName}-এর শিক্ষার্থী ${studentName} (${classLevel})-এর চলতি মাসের ফি বাবদ ৳${dueAmount.toLocaleString('en-IN')} বকেয়া রয়েছে। মাদরাসার সার্বিক পরিচালনা নিয়মিত রাখতে অনুগ্রহপূর্বক দ্রুত বকেয়া পরিশোধ করার অনুরোধ করা হলো। জাযাকাল্লাহু খাইরান।`;
 }
 
 // ---------------------------------------------------------------------------

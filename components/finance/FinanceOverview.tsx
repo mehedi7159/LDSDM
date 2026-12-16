@@ -243,10 +243,10 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
               
               <div className="mt-4">
                 <div className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-teal-200 font-mono">
-                  ৳{isBn ? formatBanglaNumber(studentFeesIncome) : studentFeesIncome.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(studentFeesIncome) : studentFeesIncome.toLocaleString('en-IN')}
                 </div>
                 <div className="text-xs sm:text-sm text-[var(--color-brand)] dark:text-teal-300 mt-1 font-semibold">
-                  {isBn ? 'চলতি মাসে আদায়:' : 'This Month:'} ৳{isBn ? formatBanglaNumber(studentFeesThisMonth) : studentFeesThisMonth.toLocaleString()}
+                  {isBn ? 'চলতি মাসে আদায়:' : 'This Month:'} ৳{isBn ? formatBanglaNumber(studentFeesThisMonth) : studentFeesThisMonth.toLocaleString('en-IN')}
                 </div>
               </div>
             </div>
@@ -281,10 +281,10 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
               
               <div className="mt-4">
                 <div className="text-3xl sm:text-4xl font-black text-emerald-950 dark:text-emerald-200 font-mono">
-                  ৳{isBn ? formatBanglaNumber(donationsIncome) : donationsIncome.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(donationsIncome) : donationsIncome.toLocaleString('en-IN')}
                 </div>
                 <div className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-400 mt-1 font-semibold">
-                  {isBn ? 'চলতি মাসে দান:' : 'This Month:'} ৳{isBn ? formatBanglaNumber(donationsThisMonth) : donationsThisMonth.toLocaleString()}
+                  {isBn ? 'চলতি মাসে দান:' : 'This Month:'} ৳{isBn ? formatBanglaNumber(donationsThisMonth) : donationsThisMonth.toLocaleString('en-IN')}
                 </div>
               </div>
             </div>
@@ -316,10 +316,10 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
               
               <div className="mt-4">
                 <div className="text-3xl sm:text-4xl font-black text-rose-950 dark:text-rose-200 font-mono">
-                  ৳{isBn ? formatBanglaNumber(teacherSalaryExpense) : teacherSalaryExpense.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(teacherSalaryExpense) : teacherSalaryExpense.toLocaleString('en-IN')}
                 </div>
                 <div className="text-xs sm:text-sm text-rose-700 dark:text-rose-400 mt-1 font-semibold">
-                  {isBn ? 'চলতি মাসে হাদিয়া:' : 'This Month:'} ৳{isBn ? formatBanglaNumber(teacherSalaryThisMonth) : teacherSalaryThisMonth.toLocaleString()}
+                  {isBn ? 'চলতি মাসে হাদিয়া:' : 'This Month:'} ৳{isBn ? formatBanglaNumber(teacherSalaryThisMonth) : teacherSalaryThisMonth.toLocaleString('en-IN')}
                 </div>
               </div>
             </div>
@@ -354,10 +354,10 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
               
               <div className="mt-4">
                 <div className="text-3xl sm:text-4xl font-black text-amber-950 dark:text-amber-200 font-mono">
-                  ৳{isBn ? formatBanglaNumber(developmentExpense) : developmentExpense.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(developmentExpense) : developmentExpense.toLocaleString('en-IN')}
                 </div>
                 <div className="text-xs sm:text-sm text-amber-700 dark:text-amber-400 mt-1 font-semibold">
-                  {isBn ? 'চলতি মাসে উন্নয়ন:' : 'This Month:'} ৳{isBn ? formatBanglaNumber(developmentThisMonth) : developmentThisMonth.toLocaleString()}
+                  {isBn ? 'চলতি মাসে উন্নয়ন:' : 'This Month:'} ৳{isBn ? formatBanglaNumber(developmentThisMonth) : developmentThisMonth.toLocaleString('en-IN')}
                 </div>
               </div>
             </div>
@@ -411,18 +411,18 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
 
                 <div className="mt-3">
                   <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                    ৳{isBn ? formatBanglaNumber(data.balance) : data.balance.toLocaleString()}
+                    ৳{isBn ? formatBanglaNumber(data.balance) : data.balance.toLocaleString('en-IN')}
                   </div>
                 </div>
 
                 <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex items-center justify-between text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-semibold">
                   <div className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                     <ArrowDownLeft className="w-3.5 h-3.5" />
-                    <span>জমা: ৳{isBn ? formatBanglaNumber(data.income) : data.income.toLocaleString()}</span>
+                    <span>জমা: ৳{isBn ? formatBanglaNumber(data.income) : data.income.toLocaleString('en-IN')}</span>
                   </div>
                   <div className="flex items-center gap-1 text-rose-700 dark:text-rose-400">
                     <ArrowUpRight className="w-3.5 h-3.5" />
-                    <span>খরচ: ৳{isBn ? formatBanglaNumber(data.expense) : data.expense.toLocaleString()}</span>
+                    <span>খরচ: ৳{isBn ? formatBanglaNumber(data.expense) : data.expense.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
               </div>
@@ -482,7 +482,7 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
                   </td>
                   <td className="py-3 px-3.5 text-right font-bold font-mono text-sm sm:text-base">
                     <span className={tx.type === 'INCOME' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}>
-                      {tx.type === 'INCOME' ? '+' : '-'} ৳{isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString()}
+                      {tx.type === 'INCOME' ? '+' : '-'} ৳{isBn ? formatBanglaNumber(tx.amount) : tx.amount.toLocaleString('en-IN')}
                     </span>
                   </td>
                   <td className="py-3 px-3.5 text-center">

@@ -240,19 +240,19 @@ export const DuesPrintModal: React.FC<DuesPrintModalProps> = ({
               <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-2.5">
                 <span className="text-[11px] font-bold text-blue-800 block">{isBn ? 'মোট প্রদেয়' : 'Total Expected'}</span>
                 <span className="text-base font-black text-blue-950 font-mono">
-                  ৳{isBn ? formatBanglaNumber(totalExpected) : totalExpected.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(totalExpected) : totalExpected.toLocaleString('en-IN')}
                 </span>
               </div>
               <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5">
                 <span className="text-[11px] font-bold text-emerald-800 block">{isBn ? 'মোট আদায়' : 'Total Paid'}</span>
                 <span className="text-base font-black text-emerald-950 font-mono">
-                  ৳{isBn ? formatBanglaNumber(totalPaid) : totalPaid.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(totalPaid) : totalPaid.toLocaleString('en-IN')}
                 </span>
               </div>
               <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-2.5">
                 <span className="text-[11px] font-bold text-rose-800 block">{isBn ? 'মোট বকেয়া' : 'Total Due'}</span>
                 <span className="text-base font-black text-rose-950 font-mono">
-                  ৳{isBn ? formatBanglaNumber(totalDue) : totalDue.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(totalDue) : totalDue.toLocaleString('en-IN')}
                 </span>
               </div>
             </div>
@@ -299,15 +299,15 @@ export const DuesPrintModal: React.FC<DuesPrintModalProps> = ({
                             {s.guardianPhone || '---'}
                           </td>
                           <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-bold text-slate-800">
-                            ৳{isBn ? formatBanglaNumber(item.monthlyExpected) : item.monthlyExpected.toLocaleString()}
+                            ৳{isBn ? formatBanglaNumber(item.monthlyExpected) : item.monthlyExpected.toLocaleString('en-IN')}
                           </td>
                           <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-bold text-emerald-700">
-                            ৳{isBn ? formatBanglaNumber(item.paidThisMonth) : item.paidThisMonth.toLocaleString()}
+                            ৳{isBn ? formatBanglaNumber(item.paidThisMonth) : item.paidThisMonth.toLocaleString('en-IN')}
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-black">
                             {hasDue ? (
                               <span className="text-rose-700">
-                                ৳{isBn ? formatBanglaNumber(due) : due.toLocaleString()}
+                                ৳{isBn ? formatBanglaNumber(due) : due.toLocaleString('en-IN')}
                               </span>
                             ) : (
                               <span className="text-emerald-600 font-bold text-[11px]">পরিশোধিত</span>
@@ -324,13 +324,13 @@ export const DuesPrintModal: React.FC<DuesPrintModalProps> = ({
                       {isBn ? 'সর্বমোট যোগফল:' : 'Total Aggregate:'}
                     </td>
                     <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono font-black">
-                      ৳{isBn ? formatBanglaNumber(totalExpected) : totalExpected.toLocaleString()}
+                      ৳{isBn ? formatBanglaNumber(totalExpected) : totalExpected.toLocaleString('en-IN')}
                     </td>
                     <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono font-black text-emerald-700">
-                      ৳{isBn ? formatBanglaNumber(totalPaid) : totalPaid.toLocaleString()}
+                      ৳{isBn ? formatBanglaNumber(totalPaid) : totalPaid.toLocaleString('en-IN')}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-black text-rose-700">
-                      ৳{isBn ? formatBanglaNumber(totalDue) : totalDue.toLocaleString()}
+                      ৳{isBn ? formatBanglaNumber(totalDue) : totalDue.toLocaleString('en-IN')}
                     </td>
                   </tr>
                 </tfoot>

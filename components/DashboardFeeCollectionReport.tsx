@@ -57,7 +57,7 @@ export const DashboardFeeCollectionReport: React.FC<Props> = ({ transactions, cl
       bodyClassName="space-y-2"
       action={
         <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-          ৳{toBn(total.toLocaleString(), language)}
+          ৳{toBn(total.toLocaleString('en-IN'), language)}
         </span>
       }
     >
@@ -75,7 +75,7 @@ export const DashboardFeeCollectionReport: React.FC<Props> = ({ transactions, cl
             </span>
           </span>
           <span className="font-black text-emerald-700 dark:text-emerald-300 shrink-0">
-            ৳{toBn(r.amount.toLocaleString(), language)}
+            ৳{toBn(r.amount.toLocaleString('en-IN'), language)}
           </span>
         </div>
       ))}

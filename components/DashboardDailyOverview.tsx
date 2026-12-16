@@ -326,8 +326,8 @@ export const DashboardDailyOverview: React.FC<DashboardDailyOverviewProps> = ({
       list.push({
         id: `trx-${t.id}`,
         title: isInc 
-          ? (isBn ? `ফি আদায়: ৳${toBanglaDigits(amt.toLocaleString(), language)} (${t.payerOrPayee || t.studentName || 'সাধারণ আদায়'})` : `Fee Collection: ৳${amt} (${t.payerOrPayee || 'General'})`)
-          : (isBn ? `ব্যয় ভাউচার: ৳${toBanglaDigits(amt.toLocaleString(), language)} (${t.categoryName || t.category || 'সাধারণ ব্যয়'})` : `Expense: ৳${amt} (${t.category || 'General'})`),
+          ? (isBn ? `ফি আদায়: ৳${toBanglaDigits(amt.toLocaleString('en-IN'), language)} (${t.payerOrPayee || t.studentName || 'সাধারণ আদায়'})` : `Fee Collection: ৳${amt} (${t.payerOrPayee || 'General'})`)
+          : (isBn ? `ব্যয় ভাউচার: ৳${toBanglaDigits(amt.toLocaleString('en-IN'), language)} (${t.categoryName || t.category || 'সাধারণ ব্যয়'})` : `Expense: ৳${amt} (${t.category || 'General'})`),
         timeStr: formatSafeDate(t.date || t.createdAt, isBn ? 'bn-BD' : 'en-US'),
         timestamp: isNaN(parsed.getTime()) ? 0 : parsed.getTime(),
         type: 'finance',
@@ -532,7 +532,7 @@ export const DashboardDailyOverview: React.FC<DashboardDailyOverviewProps> = ({
 
           <div className="mt-4 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
             <span className="truncate tabular-nums font-mono">
-              {isBn ? `হাতে নগদ: ৳${toBanglaDigits(todayCashFlow.todayNet.toLocaleString(), language)}` : `Net: ৳${todayCashFlow.todayNet}`}
+              {isBn ? `হাতে নগদ: ৳${toBanglaDigits(todayCashFlow.todayNet.toLocaleString('en-IN'), language)}` : `Net: ৳${todayCashFlow.todayNet}`}
             </span>
             <ChevronRight size={14} className="group-hover:translate-x-1 transition-transform shrink-0" />
           </div>
@@ -610,8 +610,8 @@ export const DashboardDailyOverview: React.FC<DashboardDailyOverviewProps> = ({
               </div>
               <ProgressBar value={feeDuesMetrics.rate} tone="emerald" size="md" />
               <div className="flex items-center justify-between text-[10px] text-slate-400 font-medium tabular-nums font-mono dark:text-slate-500">
-                <span>{isBn ? `আদায়: ৳${toBanglaDigits(feeDuesMetrics.collected.toLocaleString(), language)}` : `Collected: ৳${feeDuesMetrics.collected}`}</span>
-                <span>{isBn ? `প্রত্যাশিত: ৳${toBanglaDigits(feeDuesMetrics.expected.toLocaleString(), language)}` : `Target: ৳${feeDuesMetrics.expected}`}</span>
+                <span>{isBn ? `আদায়: ৳${toBanglaDigits(feeDuesMetrics.collected.toLocaleString('en-IN'), language)}` : `Collected: ৳${feeDuesMetrics.collected}`}</span>
+                <span>{isBn ? `প্রত্যাশিত: ৳${toBanglaDigits(feeDuesMetrics.expected.toLocaleString('en-IN'), language)}` : `Target: ৳${feeDuesMetrics.expected}`}</span>
               </div>
             </div>
           </div>

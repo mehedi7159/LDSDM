@@ -46,7 +46,7 @@ export const CountUpNumber: React.FC<{
 
   // Bengali numerals conversion
   const formatVal = (val: number): string => {
-    const formatted = val.toLocaleString('en-US');
+    const formatted = val.toLocaleString('en-IN');
     if (language !== 'bn') return formatted;
     const digitsMap: Record<string, string> = {
       '0': '০', '1': '১', '2': '২', '3': '৩', '4': '৪',

@@ -338,7 +338,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
                       : 'bg-rose-50 text-rose-900 border-rose-300'
                   }`}>
                     <span>৳</span>
-                    <span>{isBn ? formatBanglaNumber(transaction.amount) : transaction.amount.toLocaleString()}</span>
+                    <span>{isBn ? formatBanglaNumber(transaction.amount) : transaction.amount.toLocaleString('en-IN')}</span>
                     <span className="text-xs font-serif ml-0.5 font-bold">/-</span>
                   </div>
                 </div>
@@ -432,7 +432,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
                   <div className="flex items-baseline gap-2">
                     <span className="text-slate-600 font-bold">{isBn ? 'মোট টাকা:' : 'Total:'}</span>
                     <span className="text-sm sm:text-base font-black text-slate-900 bg-white border border-slate-300 px-3 py-0.5 rounded-lg font-mono">
-                      ৳ {isBn ? formatBanglaNumber(transaction.amount) : transaction.amount.toLocaleString()} /-
+                      ৳ {isBn ? formatBanglaNumber(transaction.amount) : transaction.amount.toLocaleString('en-IN')} /-
                     </span>
                   </div>
                 </div>

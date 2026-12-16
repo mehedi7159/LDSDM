@@ -62,7 +62,7 @@ const softBtnCls =
   'min-h-[44px] px-4 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] font-black text-[#14201d] dark:text-[#e8ece9] cursor-pointer active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5';
 
 const toBn = (v: number | string) => toBengali(v);
-const money = (n: number) => `৳${toBn((Number(n) || 0).toLocaleString())}`;
+const money = (n: number) => `৳${toBn((Number(n) || 0).toLocaleString('en-IN'))}`;
 
 /** Labelled deep-edit door to the desktop module. */
 function DesktopDoor({

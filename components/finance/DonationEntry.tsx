@@ -303,7 +303,7 @@ export const DonationEntry: React.FC<DonationEntryProps> = ({
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
                   }`}
                 >
-                  ৳{isBn ? formatBanglaNumber(val) : val.toLocaleString()}
+                  ৳{isBn ? formatBanglaNumber(val) : val.toLocaleString('en-IN')}
                 </button>
               ))}
             </div>
