@@ -28,6 +28,8 @@ import { attCardCls, attAvatarTint, attInitials, RosterCard, RosterQuickActions,
 import { AverageTuitionFeeCard } from './finance/AverageTuitionFeeCard';
 import { averageTuitionFee } from '../services/averageTuitionFee';
 import { PrincipalDiary } from './mobile/PrincipalDiary';
+import { AcademicCalendarView } from './academic/AcademicCalendarView';
+import { upcomingItems, holidayOnDate, bnDateLong } from '../services/academicCalendarGrid';
 import { TeacherEvaluationPage, useTeacherEvaluations, evaluationSummary } from './TeacherEvaluation';
 import { evaluationTotal, evaluationBand, regularityFromAttendance, evaluationRecordId, admissionCountForTeacher, admissionScoreFromCount, contractRenewalsDue } from '../services/teacherEvaluation';
 import { buildPrincipalDiary } from '../services/principalDiary';
@@ -921,6 +923,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // exist for the date+class (holiday declared after taking), the
   // roll-call still shows so saved data is never orphaned.
   const holidayForDate = (dateStr: string, classLevel: string) => {
+    const fromNotice = holidayOnDate([], notices || [], dateStr);
+    if (fromNotice) return { titleBn: fromNotice.title, title: fromNotice.title } as any;
     return (calendarEvents || []).find(ev => {
       const isHol = ev.isHoliday || ev.type === 'HOLIDAY' || ev.type === 'VACATION';
       if (!isHol) return false;
@@ -7998,30 +8002,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             );
           })()}
 
-          {activeSubModule === 'mobile_calendar' && (() => {
-            const rows = [...(calendarEvents || [])]
-              .sort((a: any, b: any) => String(a.date || a.startDate || '').localeCompare(String(b.date || b.startDate || '')));
-            return (
-              <div className="space-y-3">
-                <p className={premiumSectionLabelCls}>একাডেমিক ক্যালেন্ডার · {toBn(rows.length)}টি ঘটনা</p>
-                {rows.slice(0, 100).map((ev: any) => (
-                  <article key={ev.id} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
-                    <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${premiumIconChipCls}`}><CalendarDays size={17} /></span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-black truncate">{ev.titleBn || ev.title || ev.name || 'ঘটনা'}</p>
-                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">
-                        {toBn(ev.date || ev.startDate || '—')}{ev.endDate && ev.endDate !== ev.date ? ` — ${toBn(ev.endDate)}` : ''}{ev.type ? ` · ${ev.type}` : ''}
-                      </p>
-                    </div>
-                  </article>
-                ))}
-                {rows.length === 0 && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">ক্যালেন্ডারে কোনো ঘটনা নেই।</p>}
-                <button type="button" onClick={() => openDesktopModule('academic_calendar')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
-                  ঘটনা যোগ/সম্পাদনা · ডেস্কটপে সম্পাদনা
-                </button>
-              </div>
-            );
-          })()}
+          {activeSubModule === 'mobile_calendar' && (
+            <AcademicCalendarView variant="mobile" />
+          )}
 
           {activeSubModule === 'mobile_diary' && (() => {
             const now = new Date();
@@ -8036,6 +8019,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               pendingMembers, exams, subjects, marks, examSubjectAssignments,
               classTeacherAssignments, seatPlans: seatPlans.length ? seatPlans : undefined, notices,
               teacherEvaluations,
+              calendarEvents,
               duesSummary: allDuesSummary as any,
             });
             const doorMap: Record<string, string> = {
@@ -8043,7 +8027,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               staff: 'staff', exams: 'exam_settings', marks: 'marks', dues: 'mobile_dues',
               finance: 'finance', students: 'students', teachers: 'staff',
               seatplan: 'exam_settings', notices: 'notice_board', routine: 'class_routine',
-              evaluation: 'teacher_evaluation',
+              evaluation: 'teacher_evaluation', calendar: 'academic_calendar',
             };
             return (
               <PrincipalDiary
@@ -8956,6 +8940,41 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             </section>
           </div>
         )}
+
+        {/* আসন্ন দিন — calendar/exam/holiday upcoming, every role. */}
+        {(() => {
+          const now = new Date();
+          const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+          const upcoming = upcomingItems(calendarEvents || [], exams || [], notices || [], todayLocal, 30).slice(0, 3);
+          if (upcoming.length === 0) return null;
+          const dotCls: Record<string, string> = { holiday: 'bg-blue-500', exam: 'bg-amber-500', event: 'bg-rose-500', other: 'bg-slate-400' };
+          return (
+            <section className={`${premiumCardCls} p-4 space-y-1`}>
+              <div className="flex items-center justify-between px-1 pb-1">
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <CalendarDays size={16} className="text-[var(--color-brand)]" />
+                  আসন্ন দিন
+                </h3>
+                <button type="button" onClick={() => handleOpenModule('academic_calendar')} className="min-h-[36px] px-3 rounded-full brand-soft text-[11px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
+                  ক্যালেন্ডার
+                </button>
+              </div>
+              {upcoming.map(item => (
+                <button key={item.id} type="button" onClick={() => handleOpenModule('academic_calendar')}
+                  className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2.5">
+                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotCls[item.kind]}`} />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[13px] font-bold truncate">{item.title}</span>
+                    <span className="block text-[11px] text-[#8a93a8] truncate">{bnDateLong(item.startDate)}{item.startDate !== item.endDate ? ` — ${bnDateLong(item.endDate)}` : ''}</span>
+                  </span>
+                  <span className="text-[11px] font-black shrink-0 brand-text">
+                    {item.daysLeft === 0 ? 'আজ' : item.daysLeft === 1 ? 'আগামীকাল' : `${toBn(item.daysLeft)} দিন পর`}
+                  </span>
+                </button>
+              ))}
+            </section>
+          );
+        })()}
 
         {/* PARENT: my children — the guardian's OWN child(ren) only.
             An unlinked guardian gets the honest no-link state, never

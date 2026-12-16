@@ -275,10 +275,12 @@ const TRASH_TYPE_LABELS: Record<TrashItem['type'], string> = {
   user: 'অ্যাকাউন্ট',
   notice: 'নোটিশ',
   member_application: 'বাতিল আবেদন',
+  calendar_event: 'ক্যালেন্ডার ঘটনা',
 };
 
 function trashItemName(item: TrashItem): string {
   return (
+    item.data?.titleBn ||
     item.data?.nameBn ||
     item.data?.name ||
     item.data?.title ||

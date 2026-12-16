@@ -51,6 +51,7 @@ const DOOR_ICON: Record<PrincipalDiaryDoor, React.ComponentType<{ size?: number;
   notices: Bell,
   routine: CalendarDays,
   evaluation: Award,
+  calendar: CalendarDays,
 };
 
 const PRIORITY_CHIP: Record<PrincipalDiaryPriority, { labelBn: string; cls: string }> = {

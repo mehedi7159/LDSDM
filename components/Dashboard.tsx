@@ -1,4 +1,5 @@
 import { SUPER_ADMIN_EMAIL } from '../services/appConfig';
+import { upcomingItems, bnDateLong, toBnDigits } from '../services/academicCalendarGrid';
 import React, { useState, useEffect, useMemo, memo, Suspense } from 'react';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 // Charts load after dashboard text (13 Dec 2026 loading batch).
@@ -434,6 +435,7 @@ export const Dashboard = () => {
     feeStructures = [],
     feeTypes = [],
     notices = [],
+    calendarEvents = [],
     staffLeaves = [],
     dailyStudentAttendance = [],
     teachers = [],
@@ -1033,6 +1035,41 @@ export const Dashboard = () => {
       />
         </div>
       )}
+
+      {/* আসন্ন দিন — calendar/exam/holiday upcoming (16 Dec 2026). */}
+      {(() => {
+        const now = new Date();
+        const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const upcoming = upcomingItems(calendarEvents || [], exams || [], notices || [], todayLocal, 30).slice(0, 4);
+        if (upcoming.length === 0) return null;
+        const dotCls: Record<string, string> = { holiday: 'bg-blue-500', exam: 'bg-amber-500', event: 'bg-rose-500', other: 'bg-slate-400' };
+        return (
+          <section className="rounded-3xl bg-white dark:bg-slate-900 border border-[#e7e2d9] dark:border-slate-800 p-5 space-y-1">
+            <div className="flex items-center justify-between pb-1">
+              <h3 className="text-sm font-black flex items-center gap-2 text-slate-900 dark:text-white">
+                <Calendar size={16} className="text-[var(--color-brand,#0d9488)]" /> আসন্ন দিন
+              </h3>
+              <button type="button" onClick={() => setActiveTab('academic_calendar')}
+                className="min-h-[36px] px-3 rounded-full text-[11px] font-black cursor-pointer bg-[#f0fdfa] dark:bg-teal-500/10 text-[#0f766e] dark:text-teal-300">
+                ক্যালেন্ডার
+              </button>
+            </div>
+            {upcoming.map(item => (
+              <button key={item.id} type="button" onClick={() => setActiveTab('academic_calendar')}
+                className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2.5">
+                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotCls[item.kind]}`} />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[13px] font-bold truncate text-slate-800 dark:text-slate-100">{item.title}</span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">{bnDateLong(item.startDate)}{item.startDate !== item.endDate ? ` — ${bnDateLong(item.endDate)}` : ''}</span>
+                </span>
+                <span className="text-[11px] font-black shrink-0 text-[#0f766e] dark:text-teal-300">
+                  {item.daysLeft === 0 ? 'আজ' : item.daysLeft === 1 ? 'আগামীকাল' : `${toBnDigits(item.daysLeft)} দিন পর`}
+                </span>
+              </button>
+            ))}
+          </section>
+        );
+      })()}
 
       {/* Pending approvals — admin notice card (Phase 1): applications
           used to wait silently with no notice to the admin. The count

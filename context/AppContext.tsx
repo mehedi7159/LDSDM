@@ -493,6 +493,7 @@ interface AppContextType extends AppState {
   addNotice: (notice: Omit<NoticeItem, 'id' | 'createdAt'>) => NoticeItem;
   updateNotice: (notice: NoticeItem) => NoticeItem;
   deleteNotice: (id: string) => void;
+  deleteCalendarEvent: (id: string) => void;
   setNotices: (notices: NoticeItem[]) => void;
   togglePinNotice: (id: string) => void;
   restoreFromTrash: (trashId: string) => { success: boolean; message?: string; pairedRestored?: boolean };
@@ -1055,6 +1056,23 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     }
     setNotices(prev => prev.filter(n => n.id !== id));
     void confirmDeleteRecordsCloudSync([{ field: 'notices', ids: [id] }], trashEntry, NOTICE_DELETE_CLOUD_FAILURE_MESSAGE);
+  };
+
+  // 16 Dec 2026: calendar delete is trash-first like notices — the
+  // snapshot goes to the bin in the SAME confirmed delete write, so a
+  // deleted event is restorable from the Recycle Bin.
+  const deleteCalendarEvent = (id: string) => {
+    const event = calendarEvents.find(e => e.id === id)
+      || academicScheduleService.getCalendarEvents().find(e => e.id === id);
+    const trashEntry = event
+      ? [{ id: generateId(), type: 'calendar_event' as const, data: event, deletedAt: new Date().toLocaleString(), deletedBy: confirmActorName(), reason: 'calendar_event_delete' }]
+      : [];
+    if (trashEntry.length > 0) {
+      setTrashBin(prev => [trashEntry[0], ...prev]);
+    }
+    academicScheduleService.deleteCalendarEvent(id);
+    setCalendarEvents(prev => prev.filter(e => e.id !== id));
+    void confirmDeleteRecordsCloudSync([{ field: 'calendarEvents', ids: [id] }], trashEntry, SCHEDULE_CLOUD_FAILURE_MESSAGE);
   };
 
   const togglePinNotice = (id: string) => {
@@ -9024,6 +9042,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       teacher: 'teachers',
       user: 'users',
       notice: 'notices',
+      calendar_event: 'calendarEvents',
     };
     if (item.type === 'member_application') {
       // Phase 2: a rejected application is a RECORD in the bin, not a
@@ -9082,6 +9101,9 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         setUsers(prev => [...prev, entry.data]);
       } else if (entry.type === 'notice') {
         setNotices(prev => [...prev, entry.data]);
+      } else if (entry.type === 'calendar_event') {
+        setCalendarEvents(prev => [...prev, entry.data]);
+        academicScheduleService.saveCalendarEvent(entry.data);
       }
     }
 
@@ -9457,6 +9479,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       addNotice,
       updateNotice,
       deleteNotice,
+      deleteCalendarEvent,
       setNotices,
       togglePinNotice,
       setLanguage,
