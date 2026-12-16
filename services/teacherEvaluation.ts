@@ -37,7 +37,10 @@ export interface TeacherEvaluationRecord {
   id: string; // `${academicYear}_${teacherId}`
   academicYear: string;
   teacherId: string;
+  /** অধ্যক্ষের override; না থাকলে ভর্তির সংখ্যা থেকে নিজে হিসাব হয়। */
   admissionScore?: number;
+  /** ভর্তির লক্ষ্য (জন); না থাকলে DEFAULT_ADMISSION_TARGET। */
+  admissionTarget?: number;
   disciplineScore?: number;
   teachingScore?: number;
   popularityScore?: number;
@@ -50,6 +53,8 @@ export interface TeacherEvaluationRecord {
   mahfilBonusAmount?: number;
   contractStart?: string;
   contractEnd?: string;
+  /** কর্মসময়, যেমন 'সকাল ৮টা – দুপুর ২টা' (চুক্তিপত্রের ঘর)। */
+  workHours?: string;
   leaveAllowanceDays?: number;
   updatedAt: string;
   updatedBy: string;
@@ -106,12 +111,91 @@ export interface EvaluationTotal {
   pending: string[]; // labelBn of missing parts
 }
 
+export const DEFAULT_ADMISSION_TARGET = 10;
+
+/** ভর্তির নম্বর /২০: লক্ষ্যের অনুপাতে, সর্বোচ্চ ২০। */
+export function admissionScoreFromCount(
+  count: number,
+  target: number = DEFAULT_ADMISSION_TARGET,
+): number {
+  const goal = target && target > 0 ? target : DEFAULT_ADMISSION_TARGET;
+  return Math.min(20, Math.round(((count || 0) / goal) * 200) / 10);
+}
+
+/**
+ * এই শিক্ষকের মাধ্যমে এই বছরে ভর্তি হওয়া শিক্ষার্থী।
+ * পুরনো শিক্ষার্থীর রেকর্ডে ঘরটা নেই — গোনা হয় না (সৎ হিসাব)।
+ */
+export function admissionCountForTeacher(
+  students: { referredByTeacherId?: string; admissionDate?: string; createdAt?: string }[],
+  teacherId: string,
+  academicYear: string,
+): number {
+  return (students || []).filter(
+    (s) => s && s.referredByTeacherId === teacherId
+      && String(s.admissionDate || s.createdAt || '').startsWith(academicYear),
+  ).length;
+}
+
+/** এই বছরে অনুমোদিত ছুটির ব্যবহৃত দিন। */
+export function leaveUsedDays(
+  leaves: { teacherId: string; status: string; startDate?: string; endDate?: string; daysCount?: number }[],
+  teacherId: string,
+  academicYear: string,
+): number {
+  return (leaves || [])
+    .filter((l) => l && l.teacherId === teacherId && l.status === 'APPROVED'
+      && String(l.startDate || '').startsWith(academicYear))
+    .reduce((sum, l) => {
+      if (l.daysCount && l.daysCount > 0) return sum + l.daysCount;
+      const a = Date.parse(`${String(l.startDate).slice(0, 10)}T00:00:00`);
+      const b = Date.parse(`${String(l.endDate || l.startDate).slice(0, 10)}T00:00:00`);
+      return sum + (Number.isFinite(a) && Number.isFinite(b) && b >= a
+        ? Math.round((b - a) / 86400000) + 1 : 0);
+    }, 0);
+}
+
+export interface ContractRenewalDue {
+  teacherId: string;
+  contractEnd: string;
+  /** ঋণাত্মক = মেয়াদ পেরিয়ে গেছে। */
+  daysLeft: number;
+}
+
+/** চুক্তি শেষ ৬০ দিনের মধ্যে (বা পেরিয়ে গেছে) — নবায়নের মনে করানো। */
+export function contractRenewalsDue(
+  records: { teacherId: string; contractEnd?: string; academicYear?: string }[],
+  today: string,
+  withinDays = 60,
+): ContractRenewalDue[] {
+  const latest = new Map<string, string>();
+  for (const r of records || []) {
+    if (!r?.teacherId || !r.contractEnd) continue;
+    const prev = latest.get(r.teacherId);
+    if (!prev || r.contractEnd > prev) latest.set(r.teacherId, r.contractEnd);
+  }
+  const base = Date.parse(`${today.slice(0, 10)}T00:00:00`);
+  if (!Number.isFinite(base)) return [];
+  return [...latest.entries()]
+    .map(([teacherId, contractEnd]) => ({
+      teacherId,
+      contractEnd,
+      daysLeft: Math.round((Date.parse(`${contractEnd.slice(0, 10)}T00:00:00`) - base) / 86400000),
+    }))
+    .filter((d) => Number.isFinite(d.daysLeft) && d.daysLeft <= withinDays)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+}
+
 export function evaluationTotal(
   record: Partial<TeacherEvaluationRecord> | null | undefined,
   regularityScore: number | null,
+  admissionAutoScore?: number | null,
 ): EvaluationTotal {
   const values: Record<string, number | undefined> = {
-    admissionScore: capScore(record?.admissionScore, 20),
+    // অধ্যক্ষ override বসালে সেটাই; নইলে ভর্তির সংখ্যা থেকে নিজে।
+    admissionScore: capScore(record?.admissionScore, 20)
+      ?? (admissionAutoScore === null || admissionAutoScore === undefined
+        ? undefined : capScore(admissionAutoScore, 20)),
     disciplineScore: capScore(record?.disciplineScore, 20),
     regularityScore: regularityScore === null ? undefined : capScore(regularityScore, 20),
     teachingScore: capScore(record?.teachingScore, 25),

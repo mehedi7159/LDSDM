@@ -27,7 +27,7 @@ import { AverageTuitionFeeCard } from './finance/AverageTuitionFeeCard';
 import { averageTuitionFee } from '../services/averageTuitionFee';
 import { PrincipalDiary } from './mobile/PrincipalDiary';
 import { TeacherEvaluationPage, useTeacherEvaluations, evaluationSummary } from './TeacherEvaluation';
-import { evaluationTotal, evaluationBand, regularityFromAttendance, evaluationRecordId } from '../services/teacherEvaluation';
+import { evaluationTotal, evaluationBand, regularityFromAttendance, evaluationRecordId, admissionCountForTeacher, admissionScoreFromCount, contractRenewalsDue } from '../services/teacherEvaluation';
 import { buildPrincipalDiary } from '../services/principalDiary';
 import { readSeatPlanCache } from '../services/seatPlanStore';
 import { TcPage, TeacherAssignmentPage, StaffAssignmentsPage, PayrollPage, FeeStructurePage, MySettingsPage, BrandingPage, SmsGatewayPage, ResultSmsPage, SyllabusPage } from './mobile/Batch4Pages';
@@ -1991,6 +1991,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const [admGuardian, setAdmGuardian] = useState('');
   const [admPhone, setAdmPhone] = useState('');
   const [admFee, setAdmFee] = useState('');
+  const [admReferredBy, setAdmReferredBy] = useState('');
   const [admSaving, setAdmSaving] = useState(false);
   const [admError, setAdmError] = useState<string | null>(null);
   const [admissionCloudFailure, setAdmissionCloudFailure] = useState<string | null>(null);
@@ -2027,6 +2028,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       guardianName: admGuardian.trim() || undefined,
       guardianPhone: admPhone.trim() || undefined,
       admissionDate: new Date().toISOString().split('T')[0],
+      referredByTeacherId: admReferredBy || undefined,
       status: 'Active',
       isFormer: false,
       studentId: autoStudentId,
@@ -2048,7 +2050,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       setAdmissionCloudFailure(null);
       setPendingAdmissionSave(null);
       setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob('');
-      setAdmGuardian(''); setAdmPhone(''); setAdmFee('');
+      setAdmGuardian(''); setAdmPhone(''); setAdmFee(''); setAdmReferredBy('');
       setSaveSuccessNotice(isEn ? `Admission done. ID ${res.student.studentId}` : `ভর্তি সম্পন্ন হয়েছে। আইডি ${toBn(res.student.studentId || '')}`);
       setTimeout(() => setSaveSuccessNotice(null), 4000);
       handleOpenModule('students');
@@ -2065,7 +2067,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       setAdmissionCloudFailure(null);
       setPendingAdmissionSave(null);
       setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob('');
-      setAdmGuardian(''); setAdmPhone(''); setAdmFee('');
+      setAdmGuardian(''); setAdmPhone(''); setAdmFee(''); setAdmReferredBy('');
       setSaveSuccessNotice(isEn ? 'Admission synced to cloud.' : 'ভর্তি cloud-এ পৌঁছেছে।');
       setTimeout(() => setSaveSuccessNotice(null), 4000);
       handleOpenModule('students');
@@ -7228,6 +7230,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <input value={admFee} onChange={e => setAdmFee(e.target.value)} inputMode="numeric" className={mobileInputCls}
                       placeholder={admClass ? `৳${toBn(classFeeBase(feeStructures.find(f => f.classLevel === admClass), feeTypes).toLocaleString())}` : '—'} />
                   </div>
+                  <div>
+                    <label className={mobileLabelCls}>কার মাধ্যমে এলো (শিক্ষক)</label>
+                    <select value={admReferredBy} onChange={e => setAdmReferredBy(e.target.value)} className={mobileInputCls}>
+                      <option value="">— কেউ নয় / জানা নেই —</option>
+                      {teachers.filter((t: any) => t.status !== 'INACTIVE').map((t: any) => (
+                        <option key={t.id} value={t.id}>{t.nameBn || t.name}{t.designation ? ` · ${t.designation}` : ''}</option>
+                      ))}
+                    </select>
+                  </div>
                   <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">
                     আইডি স্বয়ংক্রিয় হবে ({toBn(new Date().getFullYear())} + রোল)। ছাড়/ফান্ডসহ বিস্তারিত তথ্য পরে ডেস্কটপে সম্পাদনা করা যাবে।
                   </p>
@@ -7633,6 +7644,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               staffLeaves, admissionApplications: admissions,
               pendingMembers, exams, subjects, marks, examSubjectAssignments,
               classTeacherAssignments, seatPlans: seatPlans.length ? seatPlans : undefined, notices,
+              teacherEvaluations,
               duesSummary: allDuesSummary as any,
             });
             const doorMap: Record<string, string> = {
@@ -7640,6 +7652,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               staff: 'staff', exams: 'exam_settings', marks: 'marks', dues: 'mobile_dues',
               finance: 'finance', students: 'students', teachers: 'staff',
               seatplan: 'exam_settings', notices: 'notice_board', routine: 'class_routine',
+              evaluation: 'teacher_evaluation',
             };
             return (
               <PrincipalDiary
@@ -8928,7 +8941,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           const evalYear = String(new Date().getFullYear());
           const rec = teacherEvaluations.find(r => r.id === evaluationRecordId(evalYear, myTeacherRecord.id));
           const reg = regularityFromAttendance(dailyStaffAttendance, myTeacherRecord.id, evalYear);
-          const info = evaluationTotal(rec, reg.score);
+          const admCount = admissionCountForTeacher(students, myTeacherRecord.id, evalYear);
+          const info = evaluationTotal(rec, reg.score, admissionScoreFromCount(admCount, rec?.admissionTarget));
           const band = info.complete ? evaluationBand(info.total) : null;
           return (
             <section data-card="teacher-evaluation-own" className={`${cardCls} p-5 space-y-3`}>
@@ -8944,6 +8958,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </div>
               <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400 tabular-nums">
                 {isEn ? 'Regularity' : 'নিয়মিততা'}: {reg.score === null ? (isEn ? 'no record yet' : 'রেকর্ড নেই') : `${toBn(reg.score)} / ${toBn(20)}`}
+                {' · '}{isEn ? 'Admissions through me' : 'আমার মাধ্যমে ভর্তি'}: {toBn(admCount)} {isEn ? '' : 'জন'}
                 {!info.complete && ` · ${isEn ? 'pending' : 'বাকি'}: ${info.pending.join(', ')}`}
               </p>
             </section>
@@ -9860,7 +9875,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         {/* PRINCIPAL: teacher evaluation summary (contract 2027). */}
         {userRole === 'principal' && (() => {
           const evalYear = String(new Date().getFullYear());
-          const sum = evaluationSummary(teacherEvaluations, teachers, dailyStaffAttendance, evalYear);
+          const sum = evaluationSummary(teacherEvaluations, teachers, dailyStaffAttendance, evalYear, students);
+          const renewals = contractRenewalsDue(teacherEvaluations, new Date().toISOString().slice(0, 10));
           return (
             <section data-card="teacher-evaluation-summary" className={`${premiumCardCls} p-5 space-y-3`}>
               <div className="flex items-center justify-between">
@@ -9875,6 +9891,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400 tabular-nums">
                 {isEn ? 'Evaluated' : 'মূল্যায়ন সম্পূর্ণ'} {toBn(sum.evaluated)} / {toBn(sum.totalTeachers)} · {isEn ? 'excellent' : 'অতি ভালো'} {toBn(sum.bands.excellent)} · {isEn ? 'good' : 'ভালো'} {toBn(sum.bands.good)} · {isEn ? 'weak' : 'দুর্বল'} {toBn(sum.bands.weak)}
               </p>
+              {renewals.length > 0 && (
+                <button type="button" onClick={() => handleOpenModule('teacher_evaluation')} className="w-full text-left cursor-pointer min-h-[44px] rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-3.5 py-2 text-[12px] font-bold text-amber-800 dark:text-amber-200">
+                  {isEn ? 'Contract renewal due' : 'চুক্তি নবায়ন বাকি'}: {renewals.map(r => `${teachers.find((t: any) => t.id === r.teacherId)?.nameBn || teachers.find((t: any) => t.id === r.teacherId)?.name || ''} (${r.daysLeft < 0 ? (isEn ? 'expired' : 'মেয়াদ শেষ') : `${toBn(r.daysLeft)} ${isEn ? 'days left' : 'দিন বাকি'}`})`).join(' · ')}
+                </button>
+              )}
             </section>
           );
         })()}

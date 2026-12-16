@@ -126,8 +126,9 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     hasPermission,
     isSuperAdmin,
     trashBin = [],
+    teachers = [],
     setActiveTab: setNavTab
-  } = useApp();
+  } = useApp() as any;
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   // RBAC Permission checks
@@ -237,6 +238,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     guardianPhone: string;
     guardianEmail: string;
     guardianPin: string;
+    referredByTeacherId: string;
     address: string;
     classLevel: string;
     group: string;
@@ -267,6 +269,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     guardianPhone: '',
     guardianEmail: '',
     guardianPin: '',
+    referredByTeacherId: '',
     address: '',
     classLevel: '',
     group: '',
@@ -401,6 +404,8 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       // (last 4 of the student ID) — stored as undefined so the
       // reader falls back to the default.
       guardianPin: normalizeGuardianPin(formData.guardianPin) || undefined,
+      // কার মাধ্যমে এলো (শিক্ষক মূল্যায়ন): খালি = কারো হিসাবে নয়।
+      referredByTeacherId: formData.referredByTeacherId || undefined,
       isFormer,
       status: finalStatus,
       // Tuition fee arrangement, normalized (payable = base - waiver - fund,
@@ -632,6 +637,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       guardianPhone: student.guardianPhone || '',
       guardianEmail: student.guardianEmail || '',
       guardianPin: student.guardianPin || '',
+      referredByTeacherId: (student as any).referredByTeacherId || '',
       address: student.address || '',
       classLevel: student.classLevel || '',
       group: student.group || '',
@@ -719,6 +725,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       motherName: app.motherName || '',
       guardianPhone: app.guardianPhone,
       guardianEmail: app.guardianEmail || '',
+      referredByTeacherId: (app as any).referredByTeacherId || '',
       address: app.address || '',
       admissionDate: new Date().toISOString().split('T')[0],
     }));
@@ -2401,6 +2408,25 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                       {language === 'bn' ? 'খালি রাখলে ছাত্রের আইডির শেষ ৪ সংখ্যাই PIN হবে। PIN বদলালে অভিভাবককে জানিয়ে দিন।' : 'Blank means the last 4 digits of the student ID. Tell the guardian if you change it.'}
                     </p>
                   </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-gray-700 dark:text-slate-200">{language === 'bn' ? 'কার মাধ্যমে এলো (শিক্ষক)' : 'Referred by (teacher)'}</label>
+                  <select
+                    className="w-full border border-gray-200 dark:border-slate-700 rounded-xl p-2.5 text-xs font-semibold focus:ring-2 focus:ring-[var(--color-brand-ring)] bg-white dark:bg-slate-900 text-gray-900 dark:text-white"
+                    value={formData.referredByTeacherId || ''}
+                    onChange={e => setFormData({...formData, referredByTeacherId: e.target.value})}
+                  >
+                    <option value="">{language === 'bn' ? '— কেউ নয় / জানা নেই —' : '— none / unknown —'}</option>
+                    {(teachers as any[]).filter((t: any) => t.status !== 'INACTIVE').map((t: any) => (
+                      <option key={t.id} value={t.id}>{t.nameBn || t.name}{t.designation ? ` · ${t.designation}` : ''}</option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                    {language === 'bn' ? 'শিক্ষক মূল্যায়নের ভর্তি অংশে গোনা হবে।' : 'Counts in the teacher evaluation admission part.'}
+                  </p>
                 </div>
               </div>
 

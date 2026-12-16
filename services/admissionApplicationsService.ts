@@ -73,6 +73,8 @@ export interface UnifiedAdmissionApplication {
   status: UnifiedAdmissionStatus;
   notes?: string;
   source: 'office' | 'online' | 'merged';
+  /** কার মাধ্যমে এলো (শিক্ষক মূল্যায়ন, 16 Dec 2026)। */
+  referredByTeacherId?: string;
 }
 
 export const ADMISSION_APPLICATIONS_STORAGE_KEY = 'mms_admission_applications_v1';
@@ -110,6 +112,7 @@ export interface OfficeAdmissionApplication {
   appliedDate: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   notes?: string;
+  referredByTeacherId?: string;
 }
 
 /** Shape used by the online tracker screen (PortalsServicesManager). */
@@ -128,6 +131,7 @@ export interface OnlineAdmissionApplication {
   status: 'pending' | 'interview_called' | 'approved' | 'rejected' | 'admitted';
   appliedDate: string;
   notes?: string;
+  referredByTeacherId?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +207,7 @@ function fromOfficeRecord(a: any): UnifiedAdmissionApplication | null {
     appliedDate: String(a.appliedDate || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
     status: statusMap[String(a.status || 'PENDING').toUpperCase()] || 'pending',
     notes: a.notes || undefined,
+    referredByTeacherId: a.referredByTeacherId || undefined,
     source: 'office',
   };
 }
@@ -231,6 +236,7 @@ function fromOnlineRecord(a: any): UnifiedAdmissionApplication | null {
     appliedDate: String(a.appliedDate || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
     status: validStatuses.includes(a.status) ? a.status : 'pending',
     notes: a.notes || undefined,
+    referredByTeacherId: a.referredByTeacherId || undefined,
     source: 'online',
   };
 }
@@ -269,6 +275,7 @@ export function toOfficeApplication(u: UnifiedAdmissionApplication): OfficeAdmis
     appliedDate: u.appliedDate,
     status: statusMap[u.status],
     notes: u.notes,
+    referredByTeacherId: u.referredByTeacherId,
   };
 }
 
@@ -307,6 +314,7 @@ export function toOnlineApplication(u: UnifiedAdmissionApplication): OnlineAdmis
     status: u.status === 'deleted' ? 'rejected' : u.status,
     appliedDate: u.appliedDate,
     notes: u.notes,
+    referredByTeacherId: u.referredByTeacherId,
   };
 }
 

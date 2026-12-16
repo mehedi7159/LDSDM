@@ -60,6 +60,9 @@ export interface Student {
   rollNumber?: string; // Standardized roll number string
   academicYearId?: string; // Reference to Academic Year
   admissionDate?: string; // YYYY-MM-DD
+  // কার মাধ্যমে এলো — শিক্ষক মূল্যায়নের ভর্তি অংশ (16 Dec 2026)।
+  // পুরনো রেকর্ডে নেই; না থাকলে কারো হিসাবে গোনা হয় না।
+  referredByTeacherId?: string;
   group?: 'Science' | 'General' | 'Humanities' | 'Commerce' | '';
 
   // Guardian Details (Prepared for future Guardian entity)

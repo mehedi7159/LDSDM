@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import {
-  Bell, BookOpen, CalendarDays, CheckCircle2, ChevronRight, ClipboardList,
+  Award, Bell, BookOpen, CalendarDays, CheckCircle2, ChevronRight, ClipboardList,
   GraduationCap, LayoutGrid, Lightbulb, UserCheck, Users, Wallet,
 } from 'lucide-react';
 import type {
@@ -50,6 +50,7 @@ const DOOR_ICON: Record<PrincipalDiaryDoor, React.ComponentType<{ size?: number;
   seatplan: LayoutGrid,
   notices: Bell,
   routine: CalendarDays,
+  evaluation: Award,
 };
 
 const PRIORITY_CHIP: Record<PrincipalDiaryPriority, { labelBn: string; cls: string }> = {
