@@ -129,8 +129,60 @@ interface StaffMobileAppProps {
 const premiumPageCls = 'bg-[#f7f5f0] dark:bg-[#0d1210] text-[#14201d] dark:text-[#e8ece9]';
 const premiumCardCls = 'bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/[0.07] rounded-[20px] shadow-[0_1px_2px_rgba(20,32,29,0.04)]';
 const premiumIconChipCls = 'bg-[var(--color-brand-light)] dark:bg-white/5 text-[var(--color-brand)]';
-const premiumSectionLabelCls = 'text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400';
+const premiumSectionLabelCls = 'text-[11px] font-bold uppercase tracking-[0.08em] whitespace-nowrap overflow-hidden text-ellipsis text-[#7a847e] dark:text-slate-400';
 const premiumNumberCls = 'tabular-nums tracking-tight text-[#14201d] dark:text-white';
+// 3-col card amounts (16 Dec screenshot: ৳১,৭৬৮,০০০ broke out of its
+// card at fixed 15px): clamp to viewport, never wrap, tabular.
+const premiumAmountCls = 'font-black tabular-nums tracking-tight whitespace-nowrap text-[clamp(11px,3.4vw,15px)] leading-tight mt-1';
+// Small present-data visualisations, shared by dashboard cards.
+function Ring({ pct, size = 64, stroke = 'var(--color-brand)', children }: { pct: number | null; size?: number; stroke?: string; children?: React.ReactNode }) {
+  const r = (size - 10) / 2, c = 2 * Math.PI * r;
+  const filled = pct === null ? 0 : Math.max(0, Math.min(100, pct)) / 100;
+  return (
+    <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth="7" className="stroke-[#f0ece3] dark:stroke-white/10" />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth="7" strokeLinecap="round" stroke={stroke} strokeDasharray={c} strokeDashoffset={c * (1 - filled)} />
+      </svg>
+      <span className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</span>
+    </span>
+  );
+}
+function StackedBar({ segments }: { segments: { value: number; color: string }[] }) {
+  const total = segments.reduce((sum, x) => sum + Math.max(0, x.value), 0);
+  if (total <= 0) return null;
+  return (
+    <span className="flex h-2.5 w-full rounded-full overflow-hidden bg-[#faf8f4] dark:bg-white/5">
+      {segments.filter(x => x.value > 0).map((x, i) => (
+        <span key={i} className="h-full" style={{ width: `${(x.value / total) * 100}%`, background: x.color }} />
+      ))}
+    </span>
+  );
+}
+// Dues aging share: চলতি / ১ মাস / ২+ মাস as one stacked bar + % legend.
+function DuesAgingBar({ current, one, twoPlus, isEn, toBn }: { current: number; one: number; twoPlus: number; isEn: boolean; toBn: (n: number | string) => string }) {
+  const total = current + one + twoPlus;
+  if (total <= 0) return null;
+  const pct = (v: number) => Math.round((v / total) * 100);
+  const parts = [
+    { v: current, color: '#dc2626', label: isEn ? 'This month' : 'চলতি' },
+    { v: one, color: '#d97706', label: isEn ? '1 month' : '১ মাস' },
+    { v: twoPlus, color: '#be123c', label: isEn ? '2+ months' : '২+ মাস' },
+  ];
+  return (
+    <div className="space-y-1.5">
+      <StackedBar segments={parts.map(x => ({ value: x.v, color: x.color }))} />
+      <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-semibold text-[#8a93a8]">
+        {parts.map(x => (
+          <span key={x.label} className="inline-flex items-center gap-1 whitespace-nowrap">
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: x.color }} />
+            {x.label} {toBn(pct(x.v))}%
+          </span>
+        ))}
+      </p>
+    </div>
+  );
+}
 const premiumHeaderCls = 'bg-[#f7f5f0]/95 dark:bg-[#0d1210]/95 backdrop-blur-md border-b border-[#e7e2d9] dark:border-white/[0.07]';
 const cardCls = premiumCardCls;
 const softBg = 'bg-[#faf8f4] dark:bg-white/5';
@@ -2725,7 +2777,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       trend7: [] as { date: string; label: string; rate: number | null; present: number; total: number }[],
       staffPresentToday: 0, staffLeaveToday: 0, staffRecordedToday: 0, staffTotal: 0,
       routineTodayCount: 0, routineClassesToday: 0,
-      admissionsThisMonth: 0, admissionsPending: 0,
+      admissionsThisMonth: 0, admissionsPending: 0, admissionsTotal: 0, admissionsAdmitted: 0, admissionsRejected: 0,
       meritTop: [] as { name: string; classLevel: string; gpa: number }[],
       atRiskCount: 0, marksStudents: 0,
       absentToday: 0, leaveStudentsToday: 0,
@@ -2738,6 +2790,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       seatTotal: 0, seatFilled: 0, seatEmpty: 0, seatOver: 0, seatBelowAim: 0,
       examReadiness: null as number | null,
       teacherLoadMax: 0, teacherLoadMin: 0, teacherLoadName: '',
+      teacherLoadRows: [] as { name: string; periods: number }[],
+      gpaBands: [] as { label: string; count: number }[],
       dataHealth: null as number | null,
     };
     if (userRole !== 'principal') return empty;
@@ -2756,16 +2810,20 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const staffToday = (dailyStaffAttendance || []).filter(r => r && r.date === todayStr);
     const dayNames: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const routineToday = (classRoutines || []).filter(r => r && (!r.status || r.status === 'ACTIVE') && r.dayOfWeek === dayNames[today.getDay()]);
-    let admissionsThisMonth = 0, admissionsPending = 0;
+    let admissionsThisMonth = 0, admissionsPending = 0, admissionsTotal = 0, admissionsAdmitted = 0, admissionsRejected = 0;
     try {
-      const apps = getAdmissionApplications();
+      const apps = getAdmissionApplications().filter(a => (a as any).status !== 'deleted');
       const prefix = todayStr.slice(0, 7);
       admissionsThisMonth = apps.filter(a => String(a.appliedDate || '').startsWith(prefix)).length;
       admissionsPending = apps.filter(a => a.status === 'pending' || a.status === 'interview_called').length;
+      admissionsTotal = apps.length;
+      admissionsAdmitted = apps.filter(a => a.status === 'admitted' || a.status === 'approved').length;
+      admissionsRejected = apps.filter(a => a.status === 'rejected').length;
     } catch { /* honest zero */ }
     const active = students.filter(st => st.status === 'Active' && !st.isFormer);
     const exam = exams.length > 0 ? exams[exams.length - 1] : null;
     const meritTop: typeof empty.meritTop = [];
+    const gpaBands: typeof empty.gpaBands = [];
     let atRiskCount = 0, marksStudents = 0;
     if (exam) {
       const scored: { name: string; classLevel: string; gpa: number; isFail: boolean }[] = [];
@@ -2778,6 +2836,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         scored.push({ name: st.nameBn || st.name, classLevel: st.classLevel, gpa: res.gpa, isFail: res.isFail });
       }
       marksStudents = scored.length;
+      gpaBands.push(
+        { label: 'GPA ৫.০০', count: scored.filter(x => !x.isFail && x.gpa >= 5).length },
+        { label: 'GPA ৪–৪.৯৯', count: scored.filter(x => !x.isFail && x.gpa >= 4 && x.gpa < 5).length },
+        { label: 'GPA ৩–৩.৯৯', count: scored.filter(x => !x.isFail && x.gpa >= 3 && x.gpa < 4).length },
+        { label: 'GPA ২–২.৯৯', count: scored.filter(x => !x.isFail && x.gpa >= 2 && x.gpa < 3).length },
+        { label: 'নজর দরকার', count: scored.filter(x => x.isFail || x.gpa < 2).length },
+      );
       atRiskCount = scored.filter(s => s.isFail || s.gpa < 2).length;
       meritTop.push(...[...scored].sort((a, b) => b.gpa - a.gpa).slice(0, 3).map(({ name, classLevel, gpa }) => ({ name, classLevel, gpa })));
     }
@@ -2793,7 +2858,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       staffTotal: (teachers || []).filter(t => t && (t as any).status !== 'Inactive').length,
       routineTodayCount: routineToday.length,
       routineClassesToday: new Set(routineToday.map(r => r.classLevel)).size,
-      admissionsThisMonth, admissionsPending,
+      admissionsThisMonth, admissionsPending, admissionsTotal, admissionsAdmitted, admissionsRejected,
       meritTop, atRiskCount, marksStudents,
       absentToday: todayRecs.filter(r => r.status === 'ABSENT').length,
       leaveStudentsToday: todayRecs.filter(r => r.status === 'LEAVE').length,
@@ -2856,6 +2921,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           teacherLoadMin: loads.length ? loads[loads.length - 1][1] : 0,
           teacherLoadName: loads[0]?.[0] || '',
           dataHealth: active.length ? Math.round((complete / active.length) * 100) : null,
+          teacherLoadRows: loads.slice(0, 5).map(([name, periods]) => ({ name, periods })),
+          gpaBands,
         };
       })(),
     };
@@ -5931,7 +5998,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
                   <div className="flex items-center justify-between text-[13px] font-black pt-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
                     <span>{isEn ? 'Net' : 'নিট'}</span>
-                    <span className={premiumNumberCls}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
+                    <span className={`${premiumNumberCls} shrink-0 whitespace-nowrap`}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
                   </div>
                 </section>
 
@@ -8416,19 +8483,20 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
-                <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'This month' : 'চলতি মাস'}</p>
-                <p className="text-[14px] font-black text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
+              <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
+                <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? 'This month' : 'চলতি মাস'}</p>
+                <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
-                <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? '1 month old' : '১ মাস আগের'}</p>
-                <p className="text-[14px] font-black text-[#d97706] dark:text-amber-300 mt-1">৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
+              <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
+                <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? '1 month old' : '১ মাস আগের'}</p>
+                <p className={`${premiumAmountCls} text-[#d97706] dark:text-amber-300`}>৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
-                <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
-                <p className="text-[14px] font-black text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
+              <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
+                <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
+                <p className={`${premiumAmountCls} text-[#be123c] dark:text-rose-300`}>৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
               </div>
             </div>
+            <DuesAgingBar current={allDuesSummary.currentMonthDue} one={cashierAging.oneMonthOld} twoPlus={cashierAging.twoPlus} isEn={isEn} toBn={toBn} />
             <div className="flex items-center justify-between pt-1">
               <span className="text-xs font-bold">{isEn ? 'Total dues' : 'মোট বকেয়া'} · {toBn(cashierAging.agedRows.length)} {isEn ? 'debtors' : 'জন বকেয়াদার'}</span>
             </div>
@@ -8467,21 +8535,21 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <ChevronRight size={15} className="text-[#c3c9d9] shrink-0" />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
-                      <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'Attendance' : 'হাজিরা'}</p>
+                    <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
+                      <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? 'Attendance' : 'হাজিরা'}</p>
                       <p className="text-[14px] font-black text-[#059669] dark:text-emerald-300 mt-1">
                         {r.recordedDays > 0 ? `${toBn(r.attendanceRate)}%` : (isEn ? 'No record' : 'রেকর্ড নেই')}
                       </p>
                     </div>
-                    <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
-                      <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'Total due' : 'মোট বকেয়া'}</p>
-                      <p className="text-[14px] font-black text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(totalDue.toLocaleString())}</p>
+                    <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
+                      <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? 'Total due' : 'মোট বকেয়া'}</p>
+                      <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>৳{toBn(totalDue.toLocaleString())}</p>
                       {r.due.dueThisMonth > 0 && (
                         <p className="text-[10px] text-[#8a93a8] mt-0.5">{isEn ? "This month's fee" : 'চলতি মাসের ফি'} ৳{toBn(r.due.dueThisMonth.toLocaleString())}</p>
                       )}
                     </div>
-                    <div className="rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
-                      <p className="text-[10px] font-bold text-[#8a93a8]">{isEn ? 'Latest exam' : 'সর্বশেষ পরীক্ষা'}</p>
+                    <div className="min-w-0 overflow-hidden rounded-2xl bg-[#f8fafc] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/5 p-3">
+                      <p className="text-[10px] font-bold text-[#8a93a8] whitespace-nowrap overflow-hidden text-ellipsis">{isEn ? 'Latest exam' : 'সর্বশেষ পরীক্ষা'}</p>
                       <p className="text-[14px] font-black brand-text mt-1">
                         {!r.exam ? (isEn ? 'No exam' : 'পরীক্ষা হয়নি')
                           : !r.examRes || !r.examRes.has ? (isEn ? 'No marks' : 'নম্বর নেই')
@@ -8595,17 +8663,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 dashboard was mostly finance; money lives in the
                 compact finance cards below, once). */}
             <div className="grid grid-cols-3 gap-2">
-              <button type="button" onClick={() => handleOpenModule('mobile_absent')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+              <button type="button" onClick={() => handleOpenModule('mobile_absent')} className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
                 <p className={premiumSectionLabelCls}>{isEn ? 'Absent today' : 'আজ অনুপস্থিত'}</p>
-                <p className="text-[15px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 mt-1">{principalTodayAttendance.total === 0 ? '—' : `${toBn(principalReportExtras.absentToday)} ${isEn ? '' : 'জন'}`}</p>
+                <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>{principalTodayAttendance.total === 0 ? '—' : `${toBn(principalReportExtras.absentToday)} ${isEn ? '' : 'জন'}`}</p>
               </button>
-              <button type="button" onClick={() => handleOpenModule('staff_attendance')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+              <button type="button" onClick={() => handleOpenModule('staff_attendance')} className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
                 <p className={premiumSectionLabelCls}>{isEn ? 'Staff present' : 'শিক্ষক উপস্থিত'}</p>
-                <p className="text-[15px] font-black tabular-nums text-[#059669] dark:text-emerald-300 mt-1">{principalReportExtras.staffRecordedToday === 0 ? '—' : `${toBn(principalReportExtras.staffPresentToday)}/${toBn(principalReportExtras.staffRecordedToday)}`}</p>
+                <p className={`${premiumAmountCls} text-[#059669] dark:text-emerald-300`}>{principalReportExtras.staffRecordedToday === 0 ? '—' : `${toBn(principalReportExtras.staffPresentToday)}/${toBn(principalReportExtras.staffRecordedToday)}`}</p>
               </button>
-              <button type="button" onClick={() => handleOpenModule('mobile_routine')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+              <button type="button" onClick={() => handleOpenModule('mobile_routine')} className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
                 <p className={premiumSectionLabelCls}>{isEn ? 'Classes today' : 'আজকের ক্লাস'}</p>
-                <p className="text-[15px] font-black tabular-nums mt-1">{principalReportExtras.routineTodayCount === 0 ? '—' : `${toBn(principalReportExtras.routineTodayCount)} ${isEn ? '' : 'টি'}`}</p>
+                <p className={premiumAmountCls}>{principalReportExtras.routineTodayCount === 0 ? '—' : `${toBn(principalReportExtras.routineTodayCount)} ${isEn ? '' : 'টি'}`}</p>
               </button>
             </div>
             {/* 7-day attendance trend — recorded days only, honest gaps. */}
@@ -8614,7 +8682,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               {principalReportExtras.trend7.every(d => d.rate === null) ? (
                 <p className="text-xs font-semibold text-[#8a93a8] py-1">{isEn ? 'No attendance recorded in the last 7 days.' : 'শেষ ৭ দিনে হাজিরা রেকর্ড নেই।'}</p>
               ) : (
-                <div className="flex items-end gap-2 h-[72px]">
+                <div className="flex items-center gap-3">
+                  <span data-ring="attendance">
+                    <Ring pct={principalTodayAttendance.total > 0 ? principalTodayAttendance.rate : null}>
+                      <span className="text-[13px] font-black tabular-nums leading-none">{principalTodayAttendance.total > 0 ? `${toBn(principalTodayAttendance.rate)}%` : '—'}</span>
+                      <span className="text-[9px] font-bold text-[#8a93a8] mt-0.5">{isEn ? 'today' : 'আজ'}</span>
+                    </Ring>
+                  </span>
+                <div className="flex-1 flex items-end gap-2 h-[72px]">
                   {principalReportExtras.trend7.map(d => (
                     <div key={d.date} className="flex-1 flex flex-col items-center justify-end gap-1 h-full">
                       <span className="text-[10px] font-black tabular-nums">{d.rate === null ? '—' : `${toBn(d.rate)}%`}</span>
@@ -8622,6 +8697,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <span className="text-[10px] font-bold text-[#7a847e] dark:text-slate-400">{d.label}</span>
                     </div>
                   ))}
+                </div>
                 </div>
               )}
             </div>
@@ -8640,9 +8716,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     if (recs.length === 0) return null;
                     const present = recs.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length;
                     return (
-                      <div key={c.id || c.name} className="flex items-center justify-between rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-2.5">
-                        <span className="text-[12px] font-bold truncate">{c.nameBn || c.name}</span>
-                        <span className="text-[12px] font-black shrink-0">{toBn(Math.round((present / recs.length) * 100))}% · {toBn(present)}/{toBn(recs.length)}</span>
+                      <div key={c.id || c.name} data-bar="class-heat" className="relative flex items-center justify-between gap-2 min-w-0 overflow-hidden rounded-xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] px-3 py-2.5">
+                        <span className="absolute inset-y-0 left-0 bg-[var(--color-brand)] opacity-[0.13]" style={{ width: `${Math.round((present / recs.length) * 100)}%` }} />
+                        <span className="relative text-[12px] font-bold truncate">{c.nameBn || c.name}</span>
+                        <span className="relative text-[12px] font-black tabular-nums shrink-0">{toBn(Math.round((present / recs.length) * 100))}% · {toBn(present)}/{toBn(recs.length)}</span>
                       </div>
                     );
                   })}
@@ -8674,22 +8751,34 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               </button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
+              <div className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3">
                 <p className={premiumSectionLabelCls}>{isEn ? 'This month' : 'চলতি মাস'}</p>
-                <p className="text-[15px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 mt-1">৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
+                <p className={`${premiumAmountCls} text-[#dc2626] dark:text-rose-300`}>৳{toBn(allDuesSummary.currentMonthDue.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
+              <div className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3">
                 <p className={premiumSectionLabelCls}>{isEn ? '1 month old' : '১ মাস আগের'}</p>
-                <p className="text-[15px] font-black tabular-nums text-[#d97706] dark:text-amber-300 mt-1">৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
+                <p className={`${premiumAmountCls} text-[#d97706] dark:text-amber-300`}>৳{toBn(cashierAging.oneMonthOld.toLocaleString())}</p>
               </div>
-              <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5">
+              <div className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3">
                 <p className={premiumSectionLabelCls}>{isEn ? '2+ months old' : '২+ মাস আগের'}</p>
-                <p className="text-[15px] font-black tabular-nums text-[#be123c] dark:text-rose-300 mt-1">৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
+                <p className={`${premiumAmountCls} text-[#be123c] dark:text-rose-300`}>৳{toBn(cashierAging.twoPlus.toLocaleString())}</p>
               </div>
             </div>
+            <DuesAgingBar current={allDuesSummary.currentMonthDue} one={cashierAging.oneMonthOld} twoPlus={cashierAging.twoPlus} isEn={isEn} toBn={toBn} />
             <div className="flex items-center justify-between pt-1">
               <span className="text-xs font-bold">{isEn ? 'Total dues' : 'মোট বকেয়া'} · {toBn(cashierAging.agedRows.length)} {isEn ? 'debtors' : 'জন বকেয়াদার'}</span>
             </div>
+            {cashierAging.agedRows.length > 0 && (
+              <div className="space-y-1">
+                <p className={premiumSectionLabelCls}>{isEn ? 'Highest dues' : 'সবচেয়ে বেশি বকেয়া'}</p>
+                {cashierAging.agedRows.slice(0, 3).map(r => (
+                  <button key={r.student.id} type="button" onClick={() => handleOpenModule('mobile_dues')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[32px]">
+                    <span className="flex-1 min-w-0 truncate text-[12px] font-bold">{r.student.nameBn || r.student.name} <span className="text-[#8a93a8] font-semibold">· {r.student.classLevel}</span></span>
+                    <span className="shrink-0 text-[12px] font-black tabular-nums text-[#be123c] dark:text-rose-300">৳{toBn(r.aging.totalAged.toLocaleString())}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {cashierAging.agedRows.length === 0 && (
               <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300 py-1">{isEn ? 'No dues from finished months ✓' : 'শেষ হওয়া মাসের কোনো বকেয়া নেই ✓'}</p>
             )}
@@ -8718,15 +8807,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             </div>
             <div className="flex items-center justify-between text-[12px] font-semibold">
               <span>{isEn ? 'Income' : 'আয়'}</span>
-              <span className="text-[#059669] dark:text-emerald-300 font-black">৳{toBn(principalMonthSummary.income.toLocaleString())}</span>
+              <span className="shrink-0 tabular-nums whitespace-nowrap text-[#059669] dark:text-emerald-300 font-black">৳{toBn(principalMonthSummary.income.toLocaleString())}</span>
             </div>
             <div className="flex items-center justify-between text-[12px] font-semibold">
               <span>{isEn ? 'Expense' : 'ব্যয়'}</span>
-              <span className="text-[#dc2626] dark:text-rose-300 font-black">৳{toBn(principalMonthSummary.expense.toLocaleString())}</span>
+              <span className="shrink-0 tabular-nums whitespace-nowrap text-[#dc2626] dark:text-rose-300 font-black">৳{toBn(principalMonthSummary.expense.toLocaleString())}</span>
             </div>
             <div className="flex items-center justify-between text-[12px] font-black pt-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10">
               <span>{isEn ? 'Net' : 'নিট'}</span>
-              <span className={premiumNumberCls}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
+              <span className={`${premiumNumberCls} shrink-0 whitespace-nowrap`}>৳{toBn(principalMonthSummary.net.toLocaleString())}</span>
             </div>
             {principalMonthSummary.attTotal === 0 ? (
               <p className="text-xs font-semibold text-[#8a93a8] py-1">
@@ -8799,7 +8888,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               {principalDashboard.classCounts.length === 0 ? (
                 <p className="text-xs font-semibold text-[#8a93a8] py-1">{isEn ? 'No active students yet.' : 'এখনো কোনো সক্রিয় শিক্ষার্থী নেই।'}</p>
               ) : (
-                <p className={premiumSectionLabelCls}>{isEn ? 'Students by class' : 'শ্রেণি অনুযায়ী শিক্ষার্থী'}{principalReportExtras.genderSplit.male + principalReportExtras.genderSplit.female > 0 ? ` · ${isEn ? 'Boys' : 'ছাত্র'} ${toBn(principalReportExtras.genderSplit.male)} · ${isEn ? 'Girls' : 'ছাত্রী'} ${toBn(principalReportExtras.genderSplit.female)}` : ''}</p>
+                <div className="space-y-1.5" data-bar="gender">
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Students by class' : 'শ্রেণি অনুযায়ী শিক্ষার্থী'}{principalReportExtras.genderSplit.male + principalReportExtras.genderSplit.female > 0 ? ` · ${isEn ? 'Boys' : 'ছাত্র'} ${toBn(principalReportExtras.genderSplit.male)} · ${isEn ? 'Girls' : 'ছাত্রী'} ${toBn(principalReportExtras.genderSplit.female)}` : ''}</p>
+                  {principalReportExtras.genderSplit.male + principalReportExtras.genderSplit.female > 0 && (
+                    <StackedBar segments={[{ value: principalReportExtras.genderSplit.male, color: 'var(--color-brand)' }, { value: principalReportExtras.genderSplit.female, color: '#d97706' }]} />
+                  )}
+                </div>
               )}
               {principalReportExtras.marksStudents > 0 && (
                 <div className="space-y-1.5 pt-1">
@@ -8813,6 +8907,20 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <p className="text-[11px] font-semibold text-[#8a93a8]">
                     {isEn ? `Marks for ${principalReportExtras.marksStudents} students · ${principalReportExtras.atRiskCount} need attention (fail / GPA < 2)` : `${toBn(principalReportExtras.marksStudents)} জনের নম্বর উঠেছে · ${toBn(principalReportExtras.atRiskCount)} জনের দিকে নজর দরকার (অকৃতকার্য / GPA ২-এর নিচে)`}
                   </p>
+                  {principalReportExtras.gpaBands.some(b => b.count > 0) && (
+                    <div className="space-y-1 pt-1" data-bar="gpa">
+                      <p className={premiumSectionLabelCls}>{isEn ? 'GPA distribution' : 'GPA অনুযায়ী ভাগ'}</p>
+                      {principalReportExtras.gpaBands.map(b => (
+                        <div key={b.label} className="flex items-center gap-2 text-[11px] font-semibold">
+                          <span className="w-[74px] shrink-0 whitespace-nowrap">{b.label}</span>
+                          <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                            <span className={`block h-full rounded-full ${b.label === 'নজর দরকার' ? 'bg-[#dc2626]' : 'bg-[var(--color-brand)] opacity-80'}`} style={{ width: `${principalReportExtras.marksStudents > 0 ? Math.round((b.count / principalReportExtras.marksStudents) * 100) : 0}%` }} />
+                          </span>
+                          <span className="w-8 shrink-0 text-right font-black tabular-nums">{toBn(b.count)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
               <div className="grid grid-cols-2 gap-2">
@@ -8854,11 +8962,19 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
                 </button>
               </div>
-              <p className="text-[11px] font-semibold text-[#8a93a8]">
-                {isEn
-                  ? `Aim 30 per class · ${principalReportExtras.seatFilled}/${principalReportExtras.seatTotal} seats filled · ${principalReportExtras.seatEmpty} empty${principalReportExtras.seatOver > 0 ? ` · ${principalReportExtras.seatOver} over aim` : ''} · ${principalReportExtras.seatBelowAim} classes below aim`
-                  : `প্রতি শ্রেণিতে লক্ষ্য ৩০ জন · ${toBn(principalReportExtras.seatFilled)}/${toBn(principalReportExtras.seatTotal)} আসন পূর্ণ · ${toBn(principalReportExtras.seatEmpty)}টি খালি${principalReportExtras.seatOver > 0 ? ` · লক্ষ্যের বেশি ${toBn(principalReportExtras.seatOver)} জন` : ''} · ${toBn(principalReportExtras.seatBelowAim)}টি শ্রেণি লক্ষ্যের নিচে`}
-              </p>
+              <div className="flex items-center gap-3">
+                <span data-ring="seats">
+                  <Ring pct={principalReportExtras.seatTotal > 0 ? Math.round((principalReportExtras.seatFilled / principalReportExtras.seatTotal) * 100) : null}>
+                    <span className="text-[13px] font-black tabular-nums leading-none">{principalReportExtras.seatTotal > 0 ? `${toBn(Math.round((principalReportExtras.seatFilled / principalReportExtras.seatTotal) * 100))}%` : '—'}</span>
+                    <span className="text-[9px] font-bold text-[#8a93a8] mt-0.5">{isEn ? 'filled' : 'পূর্ণ'}</span>
+                  </Ring>
+                </span>
+                <p className="flex-1 min-w-0 text-[11px] font-semibold text-[#8a93a8]">
+                  {isEn
+                    ? `Aim 30 per class · ${principalReportExtras.seatFilled}/${principalReportExtras.seatTotal} seats filled · ${principalReportExtras.seatEmpty} empty${principalReportExtras.seatOver > 0 ? ` · ${principalReportExtras.seatOver} over aim` : ''} · ${principalReportExtras.seatBelowAim} classes below aim`
+                    : `প্রতি শ্রেণিতে লক্ষ্য ৩০ জন · ${toBn(principalReportExtras.seatFilled)}/${toBn(principalReportExtras.seatTotal)} আসন পূর্ণ · ${toBn(principalReportExtras.seatEmpty)}টি খালি${principalReportExtras.seatOver > 0 ? ` · লক্ষ্যের বেশি ${toBn(principalReportExtras.seatOver)} জন` : ''} · ${toBn(principalReportExtras.seatBelowAim)}টি শ্রেণি লক্ষ্যের নিচে`}
+                </p>
+              </div>
               <div className="space-y-1.5">
                 {principalReportExtras.seatRows.map(r => (
                   <button key={r.name} type="button" onClick={() => handleOpenModule('mobile_classes')} className="w-full flex items-center gap-2 cursor-pointer min-h-[28px] text-left">
@@ -8891,27 +9007,43 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => handleOpenModule('mobile_staff')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                <button type="button" onClick={() => handleOpenModule('mobile_staff')} className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
                   <p className={premiumSectionLabelCls}>{isEn ? 'Teachers & staff' : 'শিক্ষক ও কর্মী'}</p>
-                  <p className="text-[15px] font-black tabular-nums mt-1">{toBn(principalReportExtras.staffTotal)} {isEn ? '' : 'জন'}</p>
+                  <p className={premiumAmountCls}>{toBn(principalReportExtras.staffTotal)} {isEn ? '' : 'জন'}</p>
                   <p className="text-[11px] font-semibold text-[#8a93a8] mt-0.5">{principalReportExtras.staffRecordedToday === 0 ? (isEn ? 'Staff attendance not taken today' : 'আজ স্টাফ হাজিরা নেওয়া হয়নি') : `${isEn ? 'Present' : 'উপস্থিত'} ${toBn(principalReportExtras.staffPresentToday)} · ${isEn ? 'Leave' : 'ছুটি'} ${toBn(principalReportExtras.staffLeaveToday)}`}</p>
                 </button>
-                <button type="button" onClick={() => handleOpenModule('mobile_admissions')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                <button type="button" onClick={() => handleOpenModule('mobile_admissions')} className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
                   <p className={premiumSectionLabelCls}>{isEn ? 'Admission applications' : 'ভর্তির আবেদন'}</p>
-                  <p className="text-[15px] font-black tabular-nums mt-1">{toBn(principalReportExtras.admissionsThisMonth)} {isEn ? 'this month' : 'টি এই মাসে'}</p>
+                  <p className={premiumAmountCls}>{toBn(principalReportExtras.admissionsThisMonth)} {isEn ? 'this month' : 'টি এই মাসে'}</p>
                   <p className="text-[11px] font-semibold text-[#8a93a8] mt-0.5">{principalReportExtras.admissionsPending > 0 ? `${toBn(principalReportExtras.admissionsPending)} ${isEn ? 'waiting for decision' : 'টি সিদ্ধান্তের অপেক্ষায়'}` : (isEn ? 'None waiting' : 'অপেক্ষায় নেই')}</p>
                 </button>
-                <button type="button" onClick={() => handleOpenModule('mobile_routine')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                <button type="button" onClick={() => handleOpenModule('mobile_routine')} className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
                   <p className={premiumSectionLabelCls}>{isEn ? "Today's routine" : 'আজকের রুটিন'}</p>
-                  <p className="text-[15px] font-black tabular-nums mt-1">{principalReportExtras.routineTodayCount === 0 ? '—' : `${toBn(principalReportExtras.routineTodayCount)} ${isEn ? 'periods' : 'টি ঘণ্টা'}`}</p>
+                  <p className={premiumAmountCls}>{principalReportExtras.routineTodayCount === 0 ? '—' : `${toBn(principalReportExtras.routineTodayCount)} ${isEn ? 'periods' : 'টি ঘণ্টা'}`}</p>
                   <p className="text-[11px] font-semibold text-[#8a93a8] mt-0.5">{principalReportExtras.routineClassesToday > 0 ? `${toBn(principalReportExtras.routineClassesToday)} ${isEn ? 'classes' : 'টি শ্রেণিতে'}` : (isEn ? 'No routine today' : 'আজ রুটিন নেই')}</p>
                 </button>
-                <button type="button" onClick={() => handleOpenModule('mobile_notices')} className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3.5 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
+                <button type="button" onClick={() => handleOpenModule('mobile_notices')} className="min-w-0 overflow-hidden rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/[0.07] p-3 text-left cursor-pointer active:scale-[0.98] transition-[transform] duration-150">
                   <p className={premiumSectionLabelCls}>{isEn ? 'Notices this month' : 'এই মাসের নোটিশ'}</p>
-                  <p className="text-[15px] font-black tabular-nums mt-1">{toBn(principalReportExtras.noticesThisMonth)} {isEn ? '' : 'টি'}</p>
+                  <p className={premiumAmountCls}>{toBn(principalReportExtras.noticesThisMonth)} {isEn ? '' : 'টি'}</p>
                   <p className="text-[11px] font-semibold text-[#8a93a8] mt-0.5 truncate">{principalReportExtras.latestNoticeTitle || (isEn ? 'No notice yet' : 'এখনো নোটিশ নেই')}</p>
                 </button>
               </div>
+              {principalReportExtras.admissionsTotal > 0 && (
+                <button type="button" onClick={() => handleOpenModule('mobile_admissions')} className="w-full text-left space-y-1.5 cursor-pointer" data-bar="admission-funnel">
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Admission funnel' : 'ভর্তি আবেদনের ধাপ'}</p>
+                  <StackedBar segments={[
+                    { value: principalReportExtras.admissionsAdmitted, color: '#059669' },
+                    { value: principalReportExtras.admissionsPending, color: '#d97706' },
+                    { value: principalReportExtras.admissionsRejected, color: '#dc2626' },
+                  ]} />
+                  <p className="flex flex-wrap gap-x-3 text-[11px] font-semibold text-[#8a93a8]">
+                    <span className="whitespace-nowrap">{isEn ? 'Applied' : 'আবেদন'} {toBn(principalReportExtras.admissionsTotal)}</span>
+                    <span className="whitespace-nowrap text-[#059669] dark:text-emerald-300">{isEn ? 'Admitted/approved' : 'ভর্তি/অনুমোদিত'} {toBn(principalReportExtras.admissionsAdmitted)}</span>
+                    <span className="whitespace-nowrap text-[#d97706] dark:text-amber-300">{isEn ? 'Waiting' : 'অপেক্ষায়'} {toBn(principalReportExtras.admissionsPending)}</span>
+                    {principalReportExtras.admissionsRejected > 0 && <span className="whitespace-nowrap text-[#dc2626] dark:text-rose-300">{isEn ? 'Rejected' : 'বাতিল'} {toBn(principalReportExtras.admissionsRejected)}</span>}
+                  </p>
+                </button>
+              )}
               {principalReportExtras.phoneMissing > 0 && (
                 <button type="button" onClick={() => handleOpenModule('mobile_students')} className="w-full text-left text-[11px] font-semibold text-[#d97706] dark:text-amber-300 cursor-pointer min-h-[44px]">
                   {isEn ? `${principalReportExtras.phoneMissing} students have no guardian phone — tap to fix` : `${toBn(principalReportExtras.phoneMissing)} জন শিক্ষার্থীর অভিভাবকের ফোন নম্বর নেই — ঠিক করতে চাপ দিন`}
@@ -8954,6 +9086,19 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <span>{isEn ? 'Teacher load — busiest vs lightest (periods/week)' : 'শিক্ষকের চাপ — সবচেয়ে বেশি বনাম কম (সপ্তাহে ঘণ্টা)'}<span className="block text-[11px] text-[#8a93a8]">{principalReportExtras.teacherLoadName}</span></span>
                     <span className="font-black tabular-nums shrink-0">{toBn(principalReportExtras.teacherLoadMax)} / {toBn(principalReportExtras.teacherLoadMin)}</span>
                   </button>
+                )}
+                {principalReportExtras.teacherLoadRows.length > 1 && (
+                  <div className="space-y-1 py-2" data-bar="teacher-load">
+                    {principalReportExtras.teacherLoadRows.map(t => (
+                      <div key={t.name} className="flex items-center gap-2 text-[11px] font-semibold">
+                        <span className="w-[110px] shrink-0 truncate">{t.name}</span>
+                        <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                          <span className="block h-full rounded-full bg-[var(--color-brand)] opacity-80" style={{ width: `${principalReportExtras.teacherLoadMax > 0 ? Math.round((t.periods / principalReportExtras.teacherLoadMax) * 100) : 0}%` }} />
+                        </span>
+                        <span className="w-10 shrink-0 text-right font-black tabular-nums">{toBn(t.periods)} {isEn ? '' : 'ঘণ্টা'}</span>
+                      </div>
+                    ))}
+                  </div>
                 )}
                 {principalReportExtras.dataHealth !== null && (
                   <button type="button" onClick={() => handleOpenModule('mobile_students')} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]">
