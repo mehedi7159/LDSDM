@@ -53,7 +53,7 @@ export const AdmissionApplicationManager: React.FC<{
   // roll/ID by hand). StudentManager implements it.
   onAdmitApplication?: (app: AdmissionApplication) => void;
 }> = ({ onEnrollStudent, onAdmitApplication }) => {
-  const { classes, students, trashBin = [], addStudent, confirmStudentsCloudSync, isRecordUnconfirmed, language } = useApp();
+  const { classes, students, teachers = [], trashBin = [], addStudent, confirmStudentsCloudSync, isRecordUnconfirmed, language } = useApp() as any;
   const { showToast } = useTheme();
   const isBn = language === 'bn';
 
@@ -105,7 +105,8 @@ export const AdmissionApplicationManager: React.FC<{
     guardianEmail: '',
     previousSchool: '',
     address: '',
-    notes: ''
+    notes: '',
+    referredByTeacherId: ''
   });
 
   // Persist every change to the canonical store, and pick up changes made
@@ -154,7 +155,8 @@ export const AdmissionApplicationManager: React.FC<{
       address: formData.address.trim(),
       appliedDate: new Date().toISOString().split('T')[0],
       status: 'PENDING',
-      notes: formData.notes.trim()
+      notes: formData.notes.trim(),
+      referredByTeacherId: formData.referredByTeacherId || undefined
     };
 
     setApplications(prev => [newApp, ...prev]);
@@ -172,7 +174,8 @@ export const AdmissionApplicationManager: React.FC<{
       guardianEmail: '',
       previousSchool: '',
       address: '',
-      notes: ''
+      notes: '',
+      referredByTeacherId: ''
     });
   };
 
@@ -253,6 +256,7 @@ export const AdmissionApplicationManager: React.FC<{
         guardianEmail: app.guardianEmail || '',
         address: app.address,
         admissionDate: new Date().toISOString().split('T')[0],
+        referredByTeacherId: app.referredByTeacherId || undefined,
         status: 'Active',
         isFormer: false
       });
@@ -783,6 +787,20 @@ export const AdmissionApplicationManager: React.FC<{
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-teal-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="text-slate-700 dark:text-slate-200 block mb-1">{isBn ? 'কার মাধ্যমে এলো (শিক্ষক)' : 'Referred by (teacher)'}</label>
+                <select
+                  value={formData.referredByTeacherId}
+                  onChange={(e) => setFormData(prev => ({ ...prev, referredByTeacherId: e.target.value }))}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-teal-500"
+                >
+                  <option value="">{isBn ? '— কেউ নয় / জানা নেই —' : '— none / unknown —'}</option>
+                  {(teachers as any[]).filter((t: any) => t.status !== 'INACTIVE').map((t: any) => (
+                    <option key={t.id} value={t.id}>{t.nameBn || t.name}{t.designation ? ` · ${t.designation}` : ''}</option>
+                  ))}
+                </select>
               </div>
 
               <div>

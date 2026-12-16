@@ -7,8 +7,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { toBengali } from '../services/utils';
 import {
+  DEFAULT_ADMISSION_TARGET,
   EVALUATION_PARTS,
+  admissionCountForTeacher,
+  admissionScoreFromCount,
   capScore,
+  contractRenewalsDue,
+  leaveUsedDays,
   defaultIncrementPercent,
   evaluationBand,
   evaluationRecordId,
@@ -40,7 +45,7 @@ interface Props {
 }
 
 export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
-  const { teachers = [], dailyStaffAttendance = [], subjects = [], marks = [], exams = [], authUser, currentUser } = useApp() as any;
+  const { teachers = [], students = [], staffLeaves = [], dailyStaffAttendance = [], subjects = [], marks = [], exams = [], authUser, currentUser } = useApp() as any;
   const records = useTeacherEvaluations();
   const currentYear = String(new Date().getFullYear());
   const [year, setYear] = useState(currentYear);
@@ -58,6 +63,8 @@ export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
     records.find((r) => r.id === evaluationRecordId(year, teacherId));
   const regularityFor = (teacherId: string) =>
     regularityFromAttendance(dailyStaffAttendance, teacherId, year);
+  const admissionAutoFor = (teacherId: string, rec?: Partial<TeacherEvaluationRecord>) =>
+    admissionScoreFromCount(admissionCountForTeacher(students, teacherId, year), rec?.admissionTarget);
 
   const selected = visibleTeachers.find((t) => t.id === selectedId) || null;
   const saved = selected ? recordFor(selected.id) : undefined;
@@ -94,7 +101,19 @@ export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
   }, [selected, subjects, marks, exams]);
 
   const reg = selected ? regularityFor(selected.id) : null;
-  const totalInfo = evaluationTotal(draft, reg?.score ?? null);
+  const admCount = selected ? admissionCountForTeacher(students, selected.id, year) : 0;
+  const admTarget = draft.admissionTarget && draft.admissionTarget > 0 ? draft.admissionTarget : DEFAULT_ADMISSION_TARGET;
+  const admAuto = admissionScoreFromCount(admCount, admTarget);
+  const leaveUsed = selected ? leaveUsedDays(staffLeaves, selected.id, year) : 0;
+  const renewal = selected
+    ? contractRenewalsDue([{ teacherId: selected.id, contractEnd: draft.contractEnd }], new Date().toISOString().slice(0, 10), 36500)[0]
+    : undefined;
+  const subjectNames = selected
+    ? (selected.assignedSubjects || []).map((a: string) =>
+        (subjects as any[]).find((x) => x.id === a)?.nameBn
+        || (subjects as any[]).find((x) => x.id === a)?.name || a)
+    : [];
+  const totalInfo = evaluationTotal(draft, reg?.score ?? null, admAuto);
   const band = totalInfo.complete ? evaluationBand(totalInfo.total) : null;
   const incrementPercent = draft.incrementPercent ?? (band ? defaultIncrementPercent(totalInfo.total) : 10);
   const newSalary = newSalaryAfterIncrement(draft.currentSalary || 0, incrementPercent);
@@ -182,7 +201,7 @@ export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
           <div className="space-y-2">
             {visibleTeachers.map((t) => {
               const rec = recordFor(t.id);
-              const info = evaluationTotal(rec, regularityFor(t.id).score);
+              const info = evaluationTotal(rec, regularityFor(t.id).score, admissionAutoFor(t.id, rec));
               const b = info.complete ? evaluationBand(info.total) : null;
               return (
                 <button key={t.id} type="button" onClick={() => setSelectedId(t.id)}
@@ -219,6 +238,12 @@ export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
               মোট {bn(totalInfo.total)} / {bn(100)}{band ? ` · ${band.labelBn}` : ''}
             </p>
           </div>
+          <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">
+            {[selected.designation, selected.employeeCode,
+              subjectNames.length ? `বিষয়: ${subjectNames.join(', ')}` : '',
+              draft.workHours ? `কর্মসময়: ${draft.workHours}` : '',
+            ].filter(Boolean).join(' · ') || 'পদবি/বিষয় রেকর্ডে নেই'}
+          </p>
           {!totalInfo.complete && (
             <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">
               এখনো বাকি: {totalInfo.pending.join(', ')} — সব অংশ পূর্ণ হলে ধাপ ঠিক হবে।
@@ -227,11 +252,27 @@ export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className={labelCls}>শিক্ষার্থী ভর্তি (সর্বোচ্চ ২০)</label>
-              <input type="number" min={0} max={20} disabled={readOnly} className={inputCls} {...numField('admissionScore', 20)} />
-              <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400 mt-1">
-                ভর্তির সংখ্যা এখনো শিক্ষকের সাথে জোড়া নেই — নম্বর অধ্যক্ষ বসাবেন।
+              <label className={labelCls}>শিক্ষার্থী ভর্তি (সর্বোচ্চ ২০) · সংখ্যা থেকে নিজে</label>
+              <p className="min-h-[48px] px-3.5 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black flex items-center tabular-nums">
+                {bn(draft.admissionScore ?? admAuto)} / {bn(20)}
+                {draft.admissionScore !== undefined && <span className="ml-2 text-[11px] font-bold text-[#7a847e] dark:text-slate-400">অধ্যক্ষের বসানো</span>}
               </p>
+              <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400 mt-1 tabular-nums">
+                ভর্তির সংখ্যা: এই শিক্ষকের মাধ্যমে {bn(year)} সালে {bn(admCount)} জন · লক্ষ্য {bn(admTarget)} জন = {bn(20)} নম্বর।
+                পুরনো শিক্ষার্থী গোনা হয় না।
+              </p>
+              {!readOnly && (
+                <div className="grid grid-cols-2 gap-2 mt-2">
+                  <div>
+                    <label className={labelCls}>লক্ষ্য (জন)</label>
+                    <input type="number" min={1} className={inputCls} placeholder={bn(DEFAULT_ADMISSION_TARGET)} {...numField('admissionTarget')} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>নম্বর বদলে দিন (খালি = নিজে)</label>
+                    <input type="number" min={0} max={20} className={inputCls} placeholder={bn(admAuto)} {...numField('admissionScore', 20)} />
+                  </div>
+                </div>
+              )}
             </div>
             <div>
               <label className={labelCls}>নিয়ম-শৃঙ্খলা (সর্বোচ্চ ২০)</label>
@@ -324,8 +365,25 @@ export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
             <div>
               <label className={labelCls}>বছরে ছুটি (দিন)</label>
               <input type="number" min={0} disabled={readOnly} className={inputCls} {...numField('leaveAllowanceDays')} />
+              <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400 mt-1 tabular-nums">
+                {bn(year)} সালে অনুমোদিত ছুটি নিয়েছেন {bn(leaveUsed)} দিন
+                {draft.leaveAllowanceDays ? ` · বাকি ${bn(Math.max(0, draft.leaveAllowanceDays - leaveUsed))} দিন` : ' · বছরের ছুটি ঠিক করা নেই'}
+              </p>
+            </div>
+            <div>
+              <label className={labelCls}>কর্মসময়</label>
+              <input type="text" disabled={readOnly} className={inputCls} placeholder="সকাল ৮টা – দুপুর ২টা"
+                value={draft.workHours ?? ''}
+                onChange={(e) => setDraft((d) => ({ ...d, workHours: e.target.value || undefined }))} />
             </div>
           </div>
+          {draft.contractEnd && renewal && (
+            <p className={`text-[12px] font-bold rounded-2xl p-3 ${renewal.daysLeft <= 60 ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-200' : 'bg-[#faf8f4] dark:bg-white/5 text-[#7a847e] dark:text-slate-400'}`}>
+              চুক্তি শেষ {bn(draft.contractEnd)} — {renewal.daysLeft < 0
+                ? `মেয়াদ শেষ হয়েছে ${bn(-renewal.daysLeft)} দিন আগে, নবায়ন বাকি।`
+                : `আর ${bn(renewal.daysLeft)} দিন বাকি${renewal.daysLeft <= 60 ? ', নবায়নের সময় হয়েছে।' : '।'}`}
+            </p>
+          )}
 
           {notice && (
             <p className={`text-[12px] font-bold rounded-2xl p-3 ${notice.ok ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200' : 'bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-200'}`}>
@@ -357,12 +415,14 @@ export function evaluationSummary(
   teachers: { id: string }[],
   attendance: { staffId: string; status: string; date?: string }[],
   year: string,
+  students: { referredByTeacherId?: string; admissionDate?: string; createdAt?: string }[] = [],
 ) {
   let evaluated = 0;
   const bands = { excellent: 0, good: 0, weak: 0 };
   for (const t of teachers) {
     const rec = records.find((r) => r.id === evaluationRecordId(year, t.id));
-    const info = evaluationTotal(rec, regularityFromAttendance(attendance, t.id, year).score);
+    const info = evaluationTotal(rec, regularityFromAttendance(attendance, t.id, year).score,
+      admissionScoreFromCount(admissionCountForTeacher(students, t.id, year), rec?.admissionTarget));
     if (info.complete) {
       evaluated += 1;
       bands[evaluationBand(info.total).key] += 1;

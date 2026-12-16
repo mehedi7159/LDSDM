@@ -65,5 +65,68 @@ check('principal summary card', mobile.includes('data-card="teacher-evaluation-s
 check('desktop case', app.includes("case 'teacher_evaluation'"));
 check('desktop nav item', layout.includes('teacher_evaluation'));
 
+// ---- Step 2 (16 Dec): admission referral, contract info, leave used ----
+const studentType = read('../types/student.ts');
+const admSvc = read('../services/admissionApplicationsService.ts');
+const studentMgr = read('../components/StudentManager.tsx');
+const admMgr = read('../components/students/AdmissionApplicationManager.tsx');
+const diarySvc = read('../services/principalDiary.ts');
+
+if (logic) {
+  const { admissionCountForTeacher, admissionScoreFromCount, leaveUsedDays, contractRenewalsDue, DEFAULT_ADMISSION_TARGET, evaluationTotal } = logic;
+  check('step2 helpers exist', [admissionCountForTeacher, admissionScoreFromCount, leaveUsedDays, contractRenewalsDue].every(f => typeof f === 'function'));
+  if (admissionCountForTeacher) {
+    const studs = [
+      { referredByTeacherId: 't1', admissionDate: '2027-01-05' },
+      { referredByTeacherId: 't1', admissionDate: '2027-02-01' },
+      { referredByTeacherId: 't1', admissionDate: '2026-12-20' },
+      { referredByTeacherId: 't2', admissionDate: '2027-01-05' },
+      { admissionDate: '2027-01-05' }, // old student, no field — never counted
+      { referredByTeacherId: 't1', createdAt: '2027-03-01T00:00:00Z' },
+    ];
+    check('admission count per teacher per year', admissionCountForTeacher(studs, 't1', '2027') === 3);
+    check('admission count other year', admissionCountForTeacher(studs, 't1', '2026') === 1);
+  }
+  if (admissionScoreFromCount) {
+    check('admission score proportional to target', admissionScoreFromCount(5, 10) === 10 && admissionScoreFromCount(10, 10) === 20);
+    check('admission score capped at 20', admissionScoreFromCount(25, 10) === 20 && admissionScoreFromCount(0, 10) === 0);
+    check('admission default target 10', DEFAULT_ADMISSION_TARGET === 10 && admissionScoreFromCount(5) === 10);
+  }
+  // Override wins over auto; auto fills when no override.
+  const auto = evaluationTotal({ disciplineScore: 16, teachingScore: 20, popularityScore: 12 }, 15, 10);
+  check('total uses auto admission score', auto.total === 73 && auto.complete === true);
+  const over = evaluationTotal({ admissionScore: 18, disciplineScore: 16, teachingScore: 20, popularityScore: 12 }, 15, 10);
+  check('principal override wins over auto', over.total === 81);
+  if (leaveUsedDays) {
+    const leaves = [
+      { teacherId: 't1', status: 'APPROVED', startDate: '2027-02-01', endDate: '2027-02-03', daysCount: 3 },
+      { teacherId: 't1', status: 'PENDING', startDate: '2027-03-01', endDate: '2027-03-02', daysCount: 2 },
+      { teacherId: 't1', status: 'APPROVED', startDate: '2026-05-01', endDate: '2026-05-02', daysCount: 2 },
+      { teacherId: 't2', status: 'APPROVED', startDate: '2027-02-01', endDate: '2027-02-05', daysCount: 5 },
+    ];
+    check('leave used = approved days this year', leaveUsedDays(leaves, 't1', '2027') === 3);
+  }
+  if (contractRenewalsDue) {
+    const recs = [
+      { teacherId: 't1', academicYear: '2027', contractEnd: '2027-01-20' },
+      { teacherId: 't2', academicYear: '2027', contractEnd: '2027-12-31' },
+      { teacherId: 't3', academicYear: '2027', contractEnd: '2026-12-01' },
+      { teacherId: 't4', academicYear: '2027' },
+    ];
+    const due = contractRenewalsDue(recs, '2026-12-16');
+    check('renewal due within 60 days + overdue', due.length === 2 && due.some((d: any) => d.teacherId === 't1' && d.daysLeft === 35) && due.some((d: any) => d.teacherId === 't3' && d.daysLeft < 0));
+  }
+}
+check('student type referredByTeacherId', studentType.includes('referredByTeacherId'));
+check('application types carry referral', (admSvc.match(/referredByTeacherId/g) || []).length >= 6);
+check('office admission form কার মাধ্যমে এলো', studentMgr.includes('কার মাধ্যমে এলো') && studentMgr.includes('referredByTeacherId'));
+check('mobile admission form কার মাধ্যমে এলো', mobile.includes('কার মাধ্যমে এলো') && mobile.includes('admReferredBy'));
+check('application intake + approve carry referral', admMgr.includes('কার মাধ্যমে এলো') && (admMgr.match(/referredByTeacherId/g) || []).length >= 3);
+check('evaluation page admission auto + target + override', page.includes('admissionCountForTeacher') && page.includes('admissionTarget'));
+check('evaluation page contract info পদবি/বিষয়/কর্মসময়', page.includes('কর্মসময়') && page.includes('designation'));
+check('evaluation page leave used vs allowance', page.includes('leaveUsedDays'));
+check('diary renewal reminder', diarySvc.includes('contractRenewalsDue') || diarySvc.includes('নবায়ন'));
+check('dashboard renewal line', mobile.includes('contractRenewalsDue'));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -27,7 +27,7 @@ import { toBengali } from './utils';
 export type PrincipalDiaryDoor =
   | 'attendance' | 'leaves' | 'admissions' | 'staff' | 'exams'
   | 'marks' | 'dues' | 'finance' | 'students' | 'teachers'
-  | 'seatplan' | 'notices' | 'routine';
+  | 'seatplan' | 'notices' | 'routine' | 'evaluation';
 
 export type PrincipalDiaryPriority = 'urgent' | 'high' | 'normal' | 'low';
 
@@ -88,6 +88,8 @@ export interface PrincipalDiaryInput {
   transactions?: FinanceTransaction[];
   feeTypes?: FeeTypeDef[];
   agingFallbackStartMonth?: string;
+  /** শিক্ষক মূল্যায়ন রেকর্ড — চুক্তি নবায়নের মনে করানো। undefined = নীরব। */
+  teacherEvaluations?: { teacherId: string; contractEnd?: string; academicYear?: string }[];
 }
 
 const PRIORITY_RANK: Record<PrincipalDiaryPriority, number> = {
@@ -391,6 +393,40 @@ export function buildPrincipalDiary(input: PrincipalDiaryInput): PrincipalDiary 
         detailBn: latest
           ? `শেষ নোটিশ দেওয়া হয়েছে ${bn(age ?? 0)} দিন আগে। পরীক্ষা/ছুটি/ফি নিয়ে একটি হালনাগাদ নোটিশ দেওয়া যেতে পারে।`
           : 'এখনো কোনো নোটিশ দেওয়া হয়নি। অভিভাবকদের জন্য একটি নোটিশ দিয়ে শুরু করা যেতে পারে।',
+      });
+    }
+  }
+
+  // --- শিক্ষকের চুক্তি নবায়ন (৬০ দিনের মধ্যে / মেয়াদ শেষ) ----------
+  if (input.teacherEvaluations) {
+    // contractRenewalsDue-এর একই নিয়ম (teacherEvaluation.ts) — diary
+    // pure রাখতে এখানে হিসাবটা সরাসরি (firebase import এড়াতে)।
+    const latestEnd = new Map<string, string>();
+    for (const r of input.teacherEvaluations) {
+      if (!r?.teacherId || !r.contractEnd) continue;
+      const prev = latestEnd.get(r.teacherId);
+      if (!prev || r.contractEnd > prev) latestEnd.set(r.teacherId, r.contractEnd);
+    }
+    const due = [...latestEnd.entries()]
+      .map(([teacherId, contractEnd]) => ({ teacherId, contractEnd, daysLeft: daysBetween(today, contractEnd) }))
+      .filter((d): d is { teacherId: string; contractEnd: string; daysLeft: number } =>
+        d.daysLeft !== null && d.daysLeft <= 60)
+      .sort((a, b) => a.daysLeft - b.daysLeft);
+    if (due.length > 0) {
+      const nameOf = (id: string) => {
+        const t = (input.teachers || []).find(x => x.id === id);
+        return t?.nameBn || t?.name || 'শিক্ষক';
+      };
+      const expired = due.filter(d => d.daysLeft < 0).length;
+      todos.push({
+        id: 'teacher-contract-renewal',
+        priority: expired > 0 ? 'urgent' : 'high',
+        door: 'evaluation',
+        count: due.length,
+        titleBn: 'শিক্ষকের চুক্তি নবায়ন বাকি',
+        detailBn: due.slice(0, 3).map(d =>
+          `${nameOf(d.teacherId)} — ${d.daysLeft < 0 ? `মেয়াদ শেষ ${bn(-d.daysLeft)} দিন আগে` : `${bn(d.daysLeft)} দিন বাকি`}`,
+        ).join(' · ') + (due.length > 3 ? ` সহ মোট ${bn(due.length)} জন` : '') + '।',
       });
     }
   }
