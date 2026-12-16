@@ -12,6 +12,7 @@ import { UnconfirmedBadge } from './ui/UnconfirmedBadge';
 import { calculateSubjectGrade, calculateSubjectGradePoint } from '../services/gradingEngine';
 import { resolveEffectiveSubject } from '../services/examService';
 import { EmptyState } from './ui/EmptyState';
+import { shouldAutoAdvance, parsePasteColumn, matchesMarksSearch } from '../services/marksEntryUx';
 import { PageHeader } from './ui/PageHeader';
 
 interface MarksEntryProps {
@@ -153,6 +154,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
   const [showLocalSaveNote, setShowLocalSaveNote] = useState(false);
   const localSaveNoteTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [sortBy, setSortBy] = useState<'name' | 'id' | 'roll'>('roll');
+  const [marksSearch, setMarksSearch] = useState('');
 
   // Local state to store edits for fast snappy input response
   const [localMarks, setLocalMarks] = useState<Record<string, EditableMark>>({});
@@ -492,6 +494,31 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
     });
   };
 
+  const focusNextMarksInput = (el: HTMLInputElement) => {
+    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-desktop-marks-input="1"]:not(:disabled)'));
+    const idx = inputs.indexOf(el);
+    inputs[idx + 1]?.focus();
+    inputs[idx + 1]?.select?.();
+  };
+  const handleMarksPaste = (e: React.ClipboardEvent<HTMLInputElement>, studentId: string, field: 'obtained' | 'cq' | 'mcq' | 'practical') => {
+    const text = e.clipboardData.getData('text');
+    if (!text.includes('\n')) return;
+    e.preventDefault();
+    const values = parsePasteColumn(text);
+    const start = enrolledStudents.findIndex(st => st.id === studentId);
+    values.forEach((v, i) => {
+      const st = enrolledStudents[start + i];
+      if (!st || v === null) return;
+      if (v === 'ABSENT') handleInputChange(st.id, 'isAbsent', true);
+      else handleInputChange(st.id, field, v);
+    });
+  };
+  const enteredCount = enrolledStudents.filter(st => {
+    const m = localMarks[st.id];
+    return m && (m.isAbsent || m.obtained !== '' && m.obtained !== undefined);
+  }).length;
+  const visibleStudents = enrolledStudents.filter(st => matchesMarksSearch(st, marksSearch));
+
   return (
     <div className="space-y-6">
       {/* Header & Status */}
@@ -694,7 +721,11 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
           <div className="p-3 bg-gray-50/80 dark:bg-slate-800/50 border-b border-gray-200 dark:border-slate-700 flex items-center justify-between print:hidden">
             <span className="text-xs font-bold text-gray-700 dark:text-slate-300">
               {selectedClass} • {currentSubject?.nameBn || currentSubject?.name}{exams.find(e => e.id === selectedExamId)?.name ? ` • ${exams.find(e => e.id === selectedExamId)?.name}` : ''}
+              {' · '}নম্বর ওঠা {enteredCount}/{enrolledStudents.length}
             </span>
+            <input type="search" value={marksSearch} onChange={e => setMarksSearch(e.target.value)}
+              placeholder="রোল বা নাম দিয়ে খুঁজুন"
+              className="border border-gray-300 dark:border-slate-600 rounded-lg px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 text-gray-900 dark:text-white w-52" />
             <button
               type="button"
               onClick={() => window.print()}
@@ -761,7 +792,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
                     </td>
                   </tr>
                 ) : (
-                enrolledStudents.map((student, idx) => {
+                visibleStudents.map((student, idx) => {
                   const mark = localMarks[student.id] || { obtained: '', cq: '', mcq: '', practical: '', isAbsent: false };
                   const validation = validateStudentMark(mark, effectiveSubject, language);
                   const isAbsent = mark.isAbsent;
@@ -799,7 +830,9 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
                             type="number"
                             disabled={isAbsent || isEntryDisabled}
                             value={mark.cq ?? ''}
-                            onChange={e => handleInputChange(student.id, 'cq', e.target.value)}
+                            data-desktop-marks-input="1" onPaste={e => handleMarksPaste(e, student.id, 'cq')}
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextMarksInput(e.currentTarget); } }}
+                            onChange={e => { handleInputChange(student.id, 'cq', e.target.value); if (shouldAutoAdvance(e.target.value, effectiveSubject?.cqMarks ?? 0)) focusNextMarksInput(e.target); }}
                             className={`w-20 text-center border rounded-lg p-1.5 text-xs font-bold ${
                               validation.cqError ? 'border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200' : 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-gray-200 dark:border-slate-700'
                             } disabled:bg-gray-100 disabled:opacity-50`}
@@ -818,7 +851,9 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
                             type="number"
                             disabled={isAbsent || isEntryDisabled}
                             value={mark.mcq ?? ''}
-                            onChange={e => handleInputChange(student.id, 'mcq', e.target.value)}
+                            data-desktop-marks-input="1" onPaste={e => handleMarksPaste(e, student.id, 'mcq')}
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextMarksInput(e.currentTarget); } }}
+                            onChange={e => { handleInputChange(student.id, 'mcq', e.target.value); if (shouldAutoAdvance(e.target.value, effectiveSubject?.mcqMarks ?? 0)) focusNextMarksInput(e.target); }}
                             className={`w-20 text-center border rounded-lg p-1.5 text-xs font-bold ${
                               validation.mcqError ? 'border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200' : 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-gray-200 dark:border-slate-700'
                             } disabled:bg-gray-100 disabled:opacity-50`}
@@ -837,7 +872,9 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
                             type="number"
                             disabled={isAbsent || isEntryDisabled}
                             value={mark.practical ?? ''}
-                            onChange={e => handleInputChange(student.id, 'practical', e.target.value)}
+                            data-desktop-marks-input="1" onPaste={e => handleMarksPaste(e, student.id, 'practical')}
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextMarksInput(e.currentTarget); } }}
+                            onChange={e => { handleInputChange(student.id, 'practical', e.target.value); if (shouldAutoAdvance(e.target.value, effectiveSubject?.practicalMarks ?? 0)) focusNextMarksInput(e.target); }}
                             className={`w-20 text-center border rounded-lg p-1.5 text-xs font-bold ${
                               validation.practicalError ? 'border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200' : 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-gray-200 dark:border-slate-700'
                             } disabled:bg-gray-100 disabled:opacity-50`}
@@ -855,7 +892,9 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
                           type="number"
                           disabled={isAbsent || isEntryDisabled || currentSubject?.hasCQ || currentSubject?.hasMCQ || currentSubject?.hasPractical}
                           value={mark.obtained ?? ''}
-                          onChange={e => handleInputChange(student.id, 'obtained', e.target.value)}
+                          data-desktop-marks-input="1" onPaste={e => handleMarksPaste(e, student.id, 'obtained')}
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextMarksInput(e.currentTarget); } }}
+                            onChange={e => { handleInputChange(student.id, 'obtained', e.target.value); if (shouldAutoAdvance(e.target.value, effectiveSubject?.fullMarks ?? 0)) focusNextMarksInput(e.target); }}
                           className={`w-24 text-center border rounded-lg p-1.5 text-xs font-black ${
                             validation.obtainedError ? 'border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200' : 'bg-gray-50 dark:bg-slate-800/60 text-slate-900 dark:text-teal-200 border-gray-200 dark:border-slate-700'
                           } disabled:opacity-75`}

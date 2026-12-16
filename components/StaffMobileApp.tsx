@@ -16,6 +16,7 @@ import { resolveGuardianChildren } from '../services/guardianScope';
 import { getAdmissionApplications, updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
 import { scheduledExamSubjectIds } from '../services/examService';
 import { componentSpecs, componentTotal, examMarksProgress, type ComponentKey } from '../services/examProgress';
+import { shouldAutoAdvance, matchesMarksSearch, marksDraftKey } from '../services/marksEntryUx';
 import { PWAInstallButton } from './ui/PWAInstallButton';
 import { ServerDataGate } from './ui/ServerDataGate';
 import { OfflineIndicator } from './ui/OfflineIndicator';
@@ -1356,6 +1357,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     [selectedSubject, selectedSubjectAssignment],
   );
   const [componentInputMap, setComponentInputMap] = useState<Record<string, Partial<Record<ComponentKey, string>>>>({});
+  const [marksAbsentMap, setMarksAbsentMap] = useState<Record<string, boolean>>({});
+  const [marksSearch, setMarksSearch] = useState('');
+  const [marksDraftRestored, setMarksDraftRestored] = useState(false);
 
   useEffect(() => {
     if (classSubjects.length > 0 && !classSubjects.some(s => s.id === selectedSubjectId)) {
@@ -1394,7 +1398,40 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       }
     });
     setComponentInputMap(initialComponents);
+    const initialAbsent: Record<string, boolean> = {};
+    selectedClassStudents.forEach(st => {
+      const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+      if (existing?.isAbsent) initialAbsent[st.id] = true;
+    });
+    setMarksAbsentMap(initialAbsent);
+    // খসড়া: reload-এ সংরক্ষণ-না-করা এন্ট্রি হারাবে না (16 Dec 2026)।
+    try {
+      const raw = localStorage.getItem(marksDraftKey(selectedExamId, selectedSubjectId));
+      if (raw) {
+        const draft = JSON.parse(raw);
+        if (draft && (Object.keys(draft.marks || {}).length || Object.keys(draft.components || {}).length || Object.keys(draft.absent || {}).length)) {
+          setMarksInputMap(prev => ({ ...prev, ...(draft.marks || {}) }));
+          setComponentInputMap(prev => ({ ...prev, ...(draft.components || {}) }));
+          setMarksAbsentMap(prev => ({ ...prev, ...(draft.absent || {}) }));
+          setMarksDraftRestored(true);
+        }
+      }
+    } catch { /* খসড়া পড়া না গেলে আসল রেকর্ডই থাকবে */ }
   }, [selectedExamId, selectedSubjectId, selectedClassStudents, marks]);
+
+  useEffect(() => {
+    if (!selectedExamId || !selectedSubjectId) return;
+    const t = setTimeout(() => {
+      try {
+        const has = Object.values(marksInputMap).some(v => v !== '')
+          || Object.values(componentInputMap).some(v => Object.values(v || {}).some(x => x !== '' && x !== undefined))
+          || Object.values(marksAbsentMap).some(Boolean);
+        if (has) localStorage.setItem(marksDraftKey(selectedExamId, selectedSubjectId),
+          JSON.stringify({ marks: marksInputMap, components: componentInputMap, absent: marksAbsentMap }));
+      } catch { /* storage পূর্ণ হলে খসড়া ছাড়াই চলবে */ }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [marksInputMap, componentInputMap, marksAbsentMap, selectedExamId, selectedSubjectId]);
 
   // 7 Nov 2026 Job 7 (instant save): the local marks apply at once and
   // the UI answers immediately — the cloud confirm runs in the BACKGROUND
@@ -1425,6 +1462,17 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const rejected: string[] = [];
 
     selectedClassStudents.forEach(st => {
+      const existing0 = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+      if (marksAbsentMap[st.id]) {
+        if (!existing0?.isAbsent) markRecordsToUpdate.push({
+          id: existing0?.id, studentId: st.id, subjectId: selectedSubjectId, examId: selectedExamId,
+          obtained: 0, isAbsent: true, total: fullMarks, fullMarks, passMarks,
+          ...(selectedComponentSpecs.some(x => x.key === 'cq') ? { obtainedCQ: 0 } : {}),
+          ...(selectedComponentSpecs.some(x => x.key === 'mcq') ? { obtainedMCQ: 0 } : {}),
+          ...(selectedComponentSpecs.some(x => x.key === 'practical') ? { obtainedPractical: 0 } : {}),
+        });
+        return;
+      }
       // অংশ থাকলে অংশ দিয়েই সেভ: অর্ধেক ভরা সারি বাতিল (নামসহ),
       // পূর্ণমানের বেশি অংশও বাতিল — clamp কখনো নয়।
       if (selectedComponentSpecs.length > 0) {
@@ -1502,6 +1550,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       }
       setMarksCloudFailure(null);
       setMarksClosedNotice(null);
+      try { localStorage.removeItem(marksDraftKey(selectedExamId, selectedSubjectId)); } catch { /* ignore */ }
+      setMarksDraftRestored(false);
       setSaveSuccessNotice(isEn ? 'Marks saved on this device — syncing to cloud…' : 'নম্বর এই ডিভাইসে সংরক্ষিত হয়েছে — cloud-এ যাচ্ছে…');
       void confirmMarksCloudSync(nextMarks).then((result) => {
         setMarksSaving(false);
@@ -5399,6 +5449,34 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <p className="text-xs text-[#8a93a8] px-1">এই পরীক্ষায় ফি ধার্য নেই</p>
               )}
               <div className="space-y-2.5">
+                {marksDraftRestored && (
+                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold">
+                    আগের অসমাপ্ত এন্ট্রির খসড়া ফিরিয়ে আনা হয়েছে — যাচাই করে সংরক্ষণ করুন।
+                  </div>
+                )}
+                <input
+                  type="search"
+                  value={marksSearch}
+                  onChange={e => setMarksSearch(e.target.value)}
+                  placeholder="রোল বা নাম দিয়ে খুঁজুন"
+                  className="w-full h-11 px-4 bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                />
+                {(() => {
+                  const entered = selectedClassStudents.filter(st => marksAbsentMap[st.id]
+                    || marks.some(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId)).length;
+                  const total = selectedClassStudents.length;
+                  return total > 0 ? (
+                    <div>
+                      <div className="flex justify-between text-[11px] font-bold text-[#8a93a8] px-1 mb-1">
+                        <span>নম্বর ওঠা {toBn(entered)}/{toBn(total)} জন</span>
+                        <span>{toBn(Math.round((entered / total) * 100))}%</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#eee9df] dark:bg-white/10 overflow-hidden">
+                        <div className="h-full brand-flat rounded-full transition-[width] duration-300" style={{ width: `${Math.round((entered / total) * 100)}%` }} />
+                      </div>
+                    </div>
+                  ) : null;
+                })()}
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-bold text-[#5b6478] dark:text-slate-400">শিক্ষার্থী ({toBn(selectedClassStudents.length)} জন)</span>
                   <span className="text-[11px] text-[#8a93a8]">
@@ -5421,7 +5499,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </span>
                 </div>
 
-                {selectedClassStudents.map(st => {
+                {[...selectedClassStudents]
+                  .sort((a, b) => (Number(String(a.rollNumber ?? a.roll ?? '').replace(/[^0-9]/g, '')) || 9999) - (Number(String(b.rollNumber ?? b.roll ?? '').replace(/[^0-9]/g, '')) || 9999))
+                  .filter(st => matchesMarksSearch(st, marksSearch))
+                  .map(st => {
                   const currentVal = marksInputMap[st.id] ?? '';
                   const numVal = Number(currentVal);
                   const existingMark = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
@@ -5433,7 +5514,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       ? calculateSubjectGrade(numVal, selectedFullMarks, undefined, false, selectedPassMarks)
                       : '—';
                   return (
-                    <div key={st.id} className={`${cardCls} p-3.5 flex items-center justify-between gap-3`}>
+                    <div key={st.id} className={`${cardCls} p-3.5 flex items-center justify-between gap-3 ${marksAbsentMap[st.id] ? 'opacity-70' : ''}`}>
                       <div className="flex items-center gap-3 overflow-hidden">
                         <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
                           {(st.nameBn || st.name || 'শ').charAt(0)}
@@ -5443,6 +5524,18 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           <span className="text-[11px] text-[#8a93a8]">
                             রোল {toBn(st.roll || st.rollNumber || '—')} • গ্রেড: <strong className={grade === 'F' ? 'text-[#dc2626]' : 'text-[#059669]'}>{grade}</strong>
                           </span>
+                          {canEnterMarksForExam && (
+                            <button type="button" onClick={() => {
+                              const next = !marksAbsentMap[st.id];
+                              setMarksAbsentMap(prev => ({ ...prev, [st.id]: next }));
+                              if (next) {
+                                setMarksInputMap(prev => ({ ...prev, [st.id]: '' }));
+                                setComponentInputMap(prev => ({ ...prev, [st.id]: {} }));
+                              }
+                            }} className={`ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${marksAbsentMap[st.id] ? 'bg-[#fee2e2] text-[#dc2626]' : 'bg-[#f1ede4] dark:bg-white/10 text-[#8a93a8]'}`}>
+                              অনুপস্থিত
+                            </button>
+                          )}
                           {existingMark && isRecordUnconfirmed('marks', existingMark.id) && <UnconfirmedBadge isBn={!isEn} />}
                         </div>
                       </div>
@@ -5458,7 +5551,16 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                 inputMode="numeric"
                                 data-marks-input="1"
                                 value={compVals[spec.key] ?? ''}
-                                onChange={e => setComponentInputMap(prev => ({ ...prev, [st.id]: { ...(prev[st.id] || {}), [spec.key]: e.target.value } }))}
+                                disabled={!!marksAbsentMap[st.id]}
+                                onChange={e => {
+                                  const v = e.target.value;
+                                  setComponentInputMap(prev => ({ ...prev, [st.id]: { ...(prev[st.id] || {}), [spec.key]: v } }));
+                                  if (shouldAutoAdvance(v, spec.full)) {
+                                    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-marks-input="1"]:not(:disabled)'));
+                                    const idx = inputs.indexOf(e.target);
+                                    inputs[idx + 1]?.focus();
+                                  }
+                                }}
                                 placeholder="০"
                                 className="w-16 h-11 px-1 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-center text-sm font-black focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                               />
@@ -5476,7 +5578,16 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           inputMode="numeric"
                           data-marks-input="1"
                           value={currentVal}
-                          onChange={e => setMarksInputMap(prev => ({ ...prev, [st.id]: e.target.value }))}
+                          disabled={!!marksAbsentMap[st.id]}
+                          onChange={e => {
+                            const v = e.target.value;
+                            setMarksInputMap(prev => ({ ...prev, [st.id]: v }));
+                            if (shouldAutoAdvance(v, selectedFullMarks)) {
+                              const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-marks-input="1"]:not(:disabled)'));
+                              const idx = inputs.indexOf(e.target);
+                              inputs[idx + 1]?.focus();
+                            }
+                          }}
                           placeholder="০"
                           className="w-20 h-11 px-2 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-center text-sm font-black focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] shrink-0"
                         />
