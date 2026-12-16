@@ -109,7 +109,7 @@ check('confirmAttendanceCloudSync still uses writeAttendanceFieldToCloud', () =>
   const at = src.indexOf('const confirmAttendanceCloudSync');
   assert.ok(at > -1, 'confirmAttendanceCloudSync must exist');
   const body = src.slice(at, at + 1200);
-  assert.ok(body.includes('writeAttendanceFieldToCloud(records, confirmActorName())'), 'student attendance save confirm must still call the attendance writer');
+  assert.ok(body.includes('writeAttendanceFieldToCloud(delta as any, confirmActorName())'), 'student attendance save confirm must still call the attendance writer');
 });
 
 check('confirmStaffAttendanceCloudSync still uses writeStaffAttendanceFieldToCloud', () => {
@@ -117,7 +117,7 @@ check('confirmStaffAttendanceCloudSync still uses writeStaffAttendanceFieldToClo
   const at = src.indexOf('const confirmStaffAttendanceCloudSync');
   assert.ok(at > -1, 'confirmStaffAttendanceCloudSync must exist');
   const body = src.slice(at, at + 1200);
-  assert.ok(body.includes('writeStaffAttendanceFieldToCloud(records, confirmActorName())'), 'staff attendance save confirm must still call the staff attendance writer');
+  assert.ok(body.includes('writeStaffAttendanceFieldToCloud(delta as any, confirmActorName())'), 'staff attendance save confirm must still call the staff attendance writer');
 });
 
 console.log('--- Merge-hydrate unchanged (merge, NEVER replace) ---');

@@ -116,7 +116,7 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
   };
   const [selectedClass, setSelectedClass] = useState<string>(classes[0]?.name || '১ম শ্রেণি');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'syncing' | 'saved' | 'error'>('idle');
 
   // 7 Nov 2026 Job 7 (staff attendance ONLY — the student save above is
   // untouched): instant/optimistic staff save. The old staff path
@@ -306,10 +306,9 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
     });
   };
 
-  // Save student attendance — local save first (never dropped), then
-  // the cloud confirm is AWAITED: 'saved' shows only after the cloud
-  // write succeeds, otherwise the error state shows and the confirm
-  // queue keeps the records for retry.
+  // Save student attendance — local save first (never dropped), UI
+  // answers instantly ('ডিভাইসে সংরক্ষিত — cloud-এ যাচ্ছে…'), cloud
+  // confirm runs in background; 'সংরক্ষিত হয়েছে' only after it lands.
   const handleSaveStudentAttendance = async () => {
     // Master audit F5: Friday is never a working day.
     if (isFridayDate(selectedDate)) {
@@ -318,7 +317,6 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
       setTimeout(() => setSaveStatus('idle'), 5000);
       return;
     }
-    setSaveStatus('saving');
     const recordsToSave: DailyStudentAttendanceRecord[] = classStudents.map(student => {
       const current = attendanceMap[student.id] || { status: 'PRESENT' };
       return {
@@ -335,19 +333,22 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
     });
 
     dailyAttendanceService.batchSaveStudentAttendance(recordsToSave);
-    let confirmed = false;
-    if (confirmAttendanceCloudSync) {
-      const result = await confirmAttendanceCloudSync();
-      confirmed = result.success;
-    }
-    setSaveStatus(confirmed ? 'saved' : 'error');
-    setTimeout(() => setSaveStatus('idle'), confirmed ? 2500 : 5000);
-    // Flow 2: after a successful save, prompt the office to alert the
-    // guardians of today's absent students (manual send — the office
-    // reviews first; a wrong attendance must not auto-alert).
-    if (confirmed) {
-      setShowAbsentPrompt(recordsToSave.some(r => r.status === 'ABSENT'));
-    }
+    setSaveStatus('syncing');
+    void (async () => {
+      let confirmed = false;
+      if (confirmAttendanceCloudSync) {
+        const result = await confirmAttendanceCloudSync();
+        confirmed = result.success;
+      }
+      setSaveStatus(confirmed ? 'saved' : 'error');
+      setTimeout(() => setSaveStatus('idle'), confirmed ? 2500 : 5000);
+      // Flow 2: after a successful save, prompt the office to alert the
+      // guardians of today's absent students (manual send — the office
+      // reviews first; a wrong attendance must not auto-alert).
+      if (confirmed) {
+        setShowAbsentPrompt(recordsToSave.some(r => r.status === 'ABSENT'));
+      }
+    })();
   };
 
   // Flow 2: send today's absence alerts to the guardian inbox
@@ -1122,11 +1123,11 @@ export const DailyAttendanceHub: React.FC<DailyAttendanceHubProps> = ({
             <button
               type="button"
               onClick={handleSaveStudentAttendance}
-              disabled={saveStatus === 'saving'}
+              disabled={false}
               className="w-full h-12 rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer transition-all"
             >
               <Save size={16} />
-              <span>{saveStatus === 'saved' ? (isBn ? 'সংরক্ষিত হয়েছে!' : 'Saved!') : saveStatus === 'error' ? (isBn ? 'সংরক্ষণ ব্যর্থ — আবার চেষ্টা করুন' : 'Save failed — try again') : (isBn ? 'হাজিরা সংরক্ষণ করুন' : 'Save Attendance')}</span>
+              <span>{saveStatus === 'saved' ? (isBn ? 'সংরক্ষিত হয়েছে!' : 'Saved!') : saveStatus === 'syncing' ? (isBn ? 'ডিভাইসে সংরক্ষিত — cloud-এ যাচ্ছে…' : 'Saved on device — syncing…') : saveStatus === 'error' ? (isBn ? 'সংরক্ষণ ব্যর্থ — আবার চেষ্টা করুন' : 'Save failed — try again') : (isBn ? 'হাজিরা সংরক্ষণ করুন' : 'Save Attendance')}</span>
             </button>
           </div>
         </div>

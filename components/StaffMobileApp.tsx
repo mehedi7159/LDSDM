@@ -1111,7 +1111,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
     dailyAttendanceService.batchSaveStudentAttendance(records);
     setAttendanceCloudFailure(null);
-    setAttendanceSaving(true);
     setSaveSuccessNotice(isEn ? 'Attendance saved on this device — syncing to cloud…' : 'হাজিরা এই ডিভাইসে সংরক্ষিত হয়েছে — cloud-এ যাচ্ছে…');
     void confirmAttendanceCloudSync().then((result) => {
       setAttendanceSaving(false);
@@ -1291,7 +1290,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
     dailyAttendanceService.batchSaveStaffAttendance(records);
     setAttendanceCloudFailure(null);
-    setStaffSaving(true);
     setSaveSuccessNotice(isEn ? 'Staff attendance saved on this device — syncing to cloud…' : 'স্টাফ হাজিরা এই ডিভাইসে সংরক্ষিত হয়েছে — cloud-এ যাচ্ছে…');
     void confirmStaffAttendanceCloudSync().then((result) => {
       setStaffSaving(false);
@@ -1443,7 +1441,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       }
       setMarksCloudFailure(null);
       setMarksClosedNotice(null);
-      setMarksSaving(true);
       setSaveSuccessNotice(isEn ? 'Marks saved on this device — syncing to cloud…' : 'নম্বর এই ডিভাইসে সংরক্ষিত হয়েছে — cloud-এ যাচ্ছে…');
       void confirmMarksCloudSync(nextMarks).then((result) => {
         setMarksSaving(false);
