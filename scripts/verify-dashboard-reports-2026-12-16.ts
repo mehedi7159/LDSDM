@@ -19,7 +19,7 @@ check('reduced-motion respected', src.includes('prefers-reduced-motion'));
 
 // B. Varied reports on principal home, each once.
 const home = src.slice(src.indexOf('HOME DASHBOARD'));
-for (const marker of ['attendanceTrend', 'peopleToday', 'academicBars']) {
+for (const marker of ['attendanceTrend', 'peopleToday', 'seatAim', 'presentReports']) {
   check(`section ${marker} once`, (home.match(new RegExp(`data-dashboard-section="${marker}"`, 'g')) ?? []).length === 1);
 }
 check('7-day attendance trend from records', src.includes('principalReportExtras') && src.includes('trend7'));
@@ -27,7 +27,12 @@ check('staff present/leave today', src.includes('staffPresentToday'));
 check('routine classes today count', src.includes('routineTodayCount'));
 check('admission trend this month', src.includes('admissionsThisMonth'));
 check('merit top + at-risk from marks', src.includes('meritTop') && src.includes('atRiskCount'));
-check('class distribution bars', home.includes('academicBars') && home.includes('width:'));
+check('seat aim 30 per class bars', home.includes('seatAim') && src.includes('aim: 30') && home.includes('আসন পূরণ'));
+check('seat totals filled/empty/over/below', src.includes('seatFilled') && src.includes('seatEmpty') && src.includes('seatOver') && src.includes('seatBelowAim'));
+check('seat door classes page', home.includes("handleOpenModule('mobile_classes')"));
+check('no future projections', !src.includes('nextYearEstimate') && !src.includes('collectionProjected') && !home.includes('সামনের দিকে') && !home.includes('(ধারণা)'));
+check('present reports kept', home.includes('chronicAbsentees') && home.includes('gpaDelta') && home.includes('dataHealth'));
+check('lower cards brand bars not fixed teal', !home.includes('bg-teal-500'));
 // Finance compact: today's report no longer leads with money trio.
 const todayCard = home.slice(home.indexOf('data-dashboard-section="attendance"'), home.indexOf('data-dashboard-section="finance"'));
 check('today card not money-led', !todayCard.includes('todayIncome') && !todayCard.includes('cashierNet'));
