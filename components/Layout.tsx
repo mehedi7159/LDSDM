@@ -370,7 +370,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
       associatedTabs: [
         'user_roles', 'staff_roles', 'staff_assignments',
         'staff_payroll', 'staff_leaves', 'staff_id_cards',
-        'staff_analytics'
+        'staff_analytics', 'teacher_evaluation'
       ],
       permissions: ['roles.view', 'users.view', 'teachers.view'],
     },

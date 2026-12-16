@@ -49,6 +49,7 @@ const AcademicManager = lazyWithRetry(() => import('./components/academic/Academ
 const AttendanceManager = lazyWithRetry(() => import('./components/attendance/AttendanceManager').then(m => ({ default: m.AttendanceManager })));
 const ExamResultsManager = lazyWithRetry(() => import('./components/examination/ExamResultsManager').then(m => ({ default: m.ExamResultsManager })));
 const StaffManager = lazyWithRetry(() => import('./components/staff/StaffManager').then(m => ({ default: m.StaffManager })));
+const TeacherEvaluationPage = lazyWithRetry(() => import('./components/TeacherEvaluation').then(m => ({ default: m.TeacherEvaluationPage })));
 const ReportsSettingsManager = lazyWithRetry(() => import('./components/settings/ReportsSettingsManager').then(m => ({ default: m.ReportsSettingsManager })));
 import type { ReportsSettingsSubTab } from './components/settings/ReportsSettingsManager';
 const PortalsServicesManager = lazyWithRetry(() => import('./components/portals/PortalsServicesManager').then(m => ({ default: m.PortalsServicesManager })));
@@ -373,6 +374,8 @@ const AppContent = () => {
         return isAdmin || hasPermission('users.view');
       case 'staff_analytics':
         return isAdmin || hasPermission('reports.view');
+      case 'teacher_evaluation':
+        return isAdmin || currentUser?.role === 'principal';
       case 'settings':
       case 'branding_settings':
         return isAdmin || hasPermission('institution.settings.view');
@@ -743,6 +746,10 @@ const AppContent = () => {
         return (isOwnerAdmin || isAdmin || isSuperAdmin || hasPermission('reports.view')) 
           ? <StaffManager initialSubTab="analytics" onNavigateTab={(tab) => setActiveTab(tab)} /> 
           : <AccessRestrictedView moduleName={language === 'bn' ? 'জনবল অ্যানালিটিক্স ও রিপোর্ট' : 'HR Analytics & Census'} onGoToResults={() => setActiveTab('dashboard')} />;
+      case 'teacher_evaluation':
+        return (isOwnerAdmin || isAdmin || isSuperAdmin || currentUser?.role === 'principal')
+          ? <TeacherEvaluationPage />
+          : <AccessRestrictedView moduleName={language === 'bn' ? 'শিক্ষক মূল্যায়ন' : 'Teacher Evaluation'} onGoToResults={() => setActiveTab('dashboard')} />;
       case 'settings': 
         return (isOwnerAdmin || isAdmin || isSuperAdmin || hasPermission('institution.settings.view')) 
           ? <ReportsSettingsManager initialSubTab={settingsSubTab ?? 'profile'} onNavigateTab={(tab) => setActiveTab(tab)} /> 
@@ -861,6 +868,7 @@ const AppContent = () => {
     staff_leaves: { bn: 'স্টাফ তথ্য', en: 'Staff data' },
     staff_id_cards: { bn: 'স্টাফ তথ্য', en: 'Staff data' },
     staff_analytics: { bn: 'স্টাফ তথ্য', en: 'Staff data' },
+    teacher_evaluation: { bn: 'শিক্ষক মূল্যায়ন', en: 'Teacher evaluation' },
     recycle_bin: { bn: 'রিসাইকেল বিন', en: 'Recycle bin' },
     guardian_portal: { bn: 'পোর্টাল তথ্য', en: 'Portal data' },
     portals_hub: { bn: 'পোর্টাল তথ্য', en: 'Portal data' },
