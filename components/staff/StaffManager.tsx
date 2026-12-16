@@ -46,6 +46,7 @@ import { deleteInstitutionMembers } from '../../services/rbac';
 import { STAFF_CLOUD_FAILURE_MESSAGE, LEAVE_CLOUD_FAILURE_MESSAGE, SALARY_CLOUD_FAILURE_MESSAGE, RETRY_LABEL } from '../../services/cloudConfirm';
 import { decideStaffLeave } from '../../services/staffSelfService';
 import { PageHeader } from '../ui/PageHeader';
+import { TeacherEvaluationPage } from '../TeacherEvaluation';
 import { ServerUnavailablePanel } from '../ui/ServerDataGate';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 
@@ -55,7 +56,8 @@ export type StaffSubTab =
   | 'attendance' 
   | 'payroll' 
   | 'id_cards' 
-  | 'analytics';
+  | 'analytics'
+  | 'evaluation';
 
 // StaffLeaveRecord is defined in ../../types (shared with AppContext,
 // which keeps the records in the cloud-synced store).
@@ -1204,6 +1206,12 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
       labelEn: 'Reports',
       icon: BarChart3
     },
+    {
+      id: 'evaluation' as StaffSubTab,
+      labelBn: 'মূল্যায়ন',
+      labelEn: 'Evaluation',
+      icon: Award
+    },
   ];
 
   // Phase 2 tab-bar permission gates (mirrors the App.tsx render
@@ -1235,6 +1243,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
       case 'payroll': return canViewPayroll;
       case 'id_cards': return isAdminTier;
       case 'analytics': return isOwnerAdmin || isSuperAdmin || hasPermission('reports.view');
+      case 'evaluation': return isAdminTier;
       default: return true;
     }
   });
@@ -2191,6 +2200,8 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
             </div>
           </div>
         )}
+
+        {activeTab === 'evaluation' && <TeacherEvaluationPage />}
 
         {/* 8. HR Analytics & Census */}
         {activeTab === 'analytics' && (

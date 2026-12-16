@@ -26,6 +26,8 @@ import { attCardCls, attAvatarTint, attInitials, RosterCard, RosterQuickActions,
 import { AverageTuitionFeeCard } from './finance/AverageTuitionFeeCard';
 import { averageTuitionFee } from '../services/averageTuitionFee';
 import { PrincipalDiary } from './mobile/PrincipalDiary';
+import { TeacherEvaluationPage, useTeacherEvaluations, evaluationSummary } from './TeacherEvaluation';
+import { evaluationTotal, evaluationBand, regularityFromAttendance, evaluationRecordId } from '../services/teacherEvaluation';
 import { buildPrincipalDiary } from '../services/principalDiary';
 import { readSeatPlanCache } from '../services/seatPlanStore';
 import { TcPage, TeacherAssignmentPage, StaffAssignmentsPage, PayrollPage, FeeStructurePage, MySettingsPage, BrandingPage, SmsGatewayPage, ResultSmsPage, SyllabusPage } from './mobile/Batch4Pages';
@@ -521,6 +523,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   } = useApp();
 
   const { accentTheme, setAccentTheme, darkMode, setDarkMode } = useTheme();
+  const teacherEvaluations = useTeacherEvaluations();
   const isEn = language === 'en';
 
   // 1. Determine the mobile home for this person.
@@ -1919,8 +1922,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     sms_gateway: 'mobile_sms_gateway',
     result_sms: 'mobile_result_sms',
     syllabus_planner: 'mobile_syllabus',
+    teacher_evaluation: 'mobile_teacher_evaluation',
   };
-  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_dues', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar', 'mobile_diary', 'mobile_tc', 'mobile_teacher_assignment', 'mobile_staff_assignments', 'mobile_payroll', 'mobile_fee_structure', 'mobile_my_settings', 'mobile_branding', 'mobile_sms_gateway', 'mobile_result_sms', 'mobile_syllabus', 'mobile_promotion', 'mobile_student_reports', 'mobile_student_id_cards', 'mobile_staff_id_cards', 'mobile_monthly_attendance', 'mobile_sync_exam_attendance', 'mobile_attendance_reports', 'mobile_blank_marksheet', 'mobile_tabulation', 'mobile_web_results', 'mobile_exam_analytics', 'mobile_public_results', 'mobile_staff_analytics', 'mobile_recycle_bin', 'mobile_superadmin_audit', 'mobile_diagnostics', 'mobile_backup', 'mobile_boarding', 'mobile_welfare'];
+  const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_dues', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar', 'mobile_diary', 'mobile_tc', 'mobile_teacher_assignment', 'mobile_staff_assignments', 'mobile_payroll', 'mobile_fee_structure', 'mobile_my_settings', 'mobile_branding', 'mobile_sms_gateway', 'mobile_result_sms', 'mobile_syllabus', 'mobile_promotion', 'mobile_student_reports', 'mobile_student_id_cards', 'mobile_staff_id_cards', 'mobile_monthly_attendance', 'mobile_sync_exam_attendance', 'mobile_attendance_reports', 'mobile_blank_marksheet', 'mobile_tabulation', 'mobile_web_results', 'mobile_exam_analytics', 'mobile_public_results', 'mobile_staff_analytics', 'mobile_recycle_bin', 'mobile_superadmin_audit', 'mobile_diagnostics', 'mobile_backup', 'mobile_boarding', 'mobile_welfare', 'mobile_teacher_evaluation'];
 
   const handleOpenModule = (rawModuleKey: string) => {
     const routes = userRole === 'principal' ? PRINCIPAL_NATIVE_ROUTES : {};
@@ -4139,6 +4143,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       { tab: 'staff_leaves', label: 'ছুটির রেকর্ড', icon: Clock },
       { tab: 'staff_id_cards', label: 'স্টাফ আইডি কার্ড', icon: CreditCard },
       { tab: 'staff_analytics', label: 'জনবল অ্যানালিটিক্স', icon: BarChart3 },
+      { tab: 'teacher_evaluation', label: 'শিক্ষক মূল্যায়ন', icon: Award },
     ] },
     { title: 'নোটিশ ও রিপোর্ট', icon: Bell, items: [
       { tab: 'notice_board', label: 'নোটিশ বোর্ড', icon: Bell },
@@ -4199,6 +4204,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     mobile_staff_analytics: 'জনবল অ্যানালিটিক্স', mobile_recycle_bin: 'রিসাইকেল বিন',
     mobile_superadmin_audit: 'সুপার অ্যাডমিন অডিট', mobile_diagnostics: 'সিস্টেম ডায়াগনস্টিকস',
     mobile_backup: 'ব্যাকআপ কেন্দ্র', mobile_boarding: 'হোস্টেল/মেস', mobile_welfare: 'ইসলামিক কল্যাণ',
+    mobile_teacher_evaluation: 'শিক্ষক মূল্যায়ন',
     teacher_report_result: 'ফলাফল রিপোর্ট', teacher_routine: 'রুটিন',
   };
   const activeModuleLabel = activeSubModule
@@ -7677,6 +7683,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           {activeSubModule === 'mobile_backup' && <BackupPage onDesktop={openDesktopModule} />}
           {activeSubModule === 'mobile_boarding' && <BoardingMessPage onDesktop={openDesktopModule} />}
           {activeSubModule === 'mobile_welfare' && <IslamicWelfarePage onDesktop={openDesktopModule} />}
+          {activeSubModule === 'mobile_teacher_evaluation' && <TeacherEvaluationPage />}
 
           {/* ============ PASSTHROUGH (shared desktop modules) ============ */}
           {!NATIVE_MODULES.includes(activeSubModule) && (
@@ -8915,6 +8922,34 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           </section>
         )}
 
+
+        {/* TEACHER: own evaluation progress (contract 2027) — own only. */}
+        {userRole === 'teacher' && myTeacherRecord && (() => {
+          const evalYear = String(new Date().getFullYear());
+          const rec = teacherEvaluations.find(r => r.id === evaluationRecordId(evalYear, myTeacherRecord.id));
+          const reg = regularityFromAttendance(dailyStaffAttendance, myTeacherRecord.id, evalYear);
+          const info = evaluationTotal(rec, reg.score);
+          const band = info.complete ? evaluationBand(info.total) : null;
+          return (
+            <section data-card="teacher-evaluation-own" className={`${cardCls} p-5 space-y-3`}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}><Award size={15} /></span>
+                  {isEn ? 'My evaluation' : 'আমার মূল্যায়ন'}
+                </h3>
+                <span className="text-sm font-black tabular-nums whitespace-nowrap">{toBn(info.total)} / {toBn(100)}{band ? ` · ${band.labelBn}` : ''}</span>
+              </div>
+              <div className="h-2.5 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
+                <span className="block h-full rounded-full brand-flat" style={{ width: `${Math.min(100, info.total)}%` }} />
+              </div>
+              <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400 tabular-nums">
+                {isEn ? 'Regularity' : 'নিয়মিততা'}: {reg.score === null ? (isEn ? 'no record yet' : 'রেকর্ড নেই') : `${toBn(reg.score)} / ${toBn(20)}`}
+                {!info.complete && ` · ${isEn ? 'pending' : 'বাকি'}: ${info.pending.join(', ')}`}
+              </p>
+            </section>
+          );
+        })()}
+
         {/* TEACHER: my-class reports (16 Dec, Sagor) — own classes
             only: 7-day trend, seat aim, GPA bands, merit/at-risk,
             chronic absentees, pending marks entry. */}
@@ -9820,6 +9855,29 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             </section>
           </div>
         )}
+
+
+        {/* PRINCIPAL: teacher evaluation summary (contract 2027). */}
+        {userRole === 'principal' && (() => {
+          const evalYear = String(new Date().getFullYear());
+          const sum = evaluationSummary(teacherEvaluations, teachers, dailyStaffAttendance, evalYear);
+          return (
+            <section data-card="teacher-evaluation-summary" className={`${premiumCardCls} p-5 space-y-3`}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <span className={`w-9 h-9 rounded-2xl flex items-center justify-center ${premiumIconChipCls}`}><Award size={15} /></span>
+                  {isEn ? 'Teacher evaluation' : 'শিক্ষক মূল্যায়ন'}
+                </h3>
+                <button type="button" onClick={() => handleOpenModule('teacher_evaluation')} className="text-[11px] font-bold brand-text flex items-center gap-0.5 cursor-pointer min-h-[44px]">
+                  {isEn ? 'See all' : 'সব দেখুন'} <ChevronRight size={12} />
+                </button>
+              </div>
+              <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400 tabular-nums">
+                {isEn ? 'Evaluated' : 'মূল্যায়ন সম্পূর্ণ'} {toBn(sum.evaluated)} / {toBn(sum.totalTeachers)} · {isEn ? 'excellent' : 'অতি ভালো'} {toBn(sum.bands.excellent)} · {isEn ? 'good' : 'ভালো'} {toBn(sum.bands.good)} · {isEn ? 'weak' : 'দুর্বল'} {toBn(sum.bands.weak)}
+              </p>
+            </section>
+          );
+        })()}
 
         {/* PRINCIPAL deep reports (16 Dec, Sagor): curated additions,
             no repeat with cards above — subject averages, class
