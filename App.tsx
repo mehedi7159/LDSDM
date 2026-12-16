@@ -18,9 +18,7 @@ import { PwaUpdatePrompt } from './components/ui/PwaUpdatePrompt';
 import { Layout } from './components/Layout';
 import { AccessRestrictedView } from './components/AccessRestrictedView';
 import { Button } from './components/ui/Button';
-import { Download, Loader2, LogOut, Smartphone } from 'lucide-react';
-import { AuthPage } from './components/AuthPage';
-import { LandingView } from './components/LandingView';
+import { Download, LogOut, Smartphone } from 'lucide-react';
 import { PendingApprovalView } from './components/PendingApprovalView';
 import { ServerDataGate } from './components/ui/ServerDataGate';
 import { SkeletonStatCard, SkeletonTable } from './components/ui/ShimmerSkeleton';
@@ -28,13 +26,17 @@ import { SkeletonStatCard, SkeletonTable } from './components/ui/ShimmerSkeleton
 // ---------------------------------------------------------------------------
 // Phase 5 — route-level code splitting.
 // Heavy tab modules load on demand (the first time their tab is opened)
-// instead of inflating the initial bundle. Kept eager: auth flow
-// (LandingView / AuthPage), layout/sidebar, AppContext. Dashboard,
+// instead of inflating the initial bundle. Kept eager:
+// layout/sidebar, AppContext. LandingView / AuthPage went lazy
+// 16 Dec 2026 (logged-in boot never renders them; the splash is
+// the unauth fallback). Dashboard,
 // StudentProfileView, VerifiedResultModal (jspdf/html2canvas chain),
 // PublicAdmissionForm and the recovery modal are lazy (13 Dec 2026
 // loading batch) — same screens, downloaded when first opened, so the
 // PDF/charts vendor chunks no longer block first paint.
 // ---------------------------------------------------------------------------
+const LandingView = lazyWithRetry(() => import('./components/LandingView').then(m => ({ default: m.LandingView })));
+const AuthPage = lazyWithRetry(() => import('./components/AuthPage').then(m => ({ default: m.AuthPage })));
 const Dashboard = lazyWithRetry(() => import('./components/Dashboard').then(m => ({ default: m.Dashboard })));
 const RecycleBinPage = lazyWithRetry(() => import('./components/RecycleBinPage').then(m => ({ default: m.RecycleBinPage })));
 const VerifiedResultModal = lazyWithRetry(() => import('./components/VerifiedResultModal').then(m => ({ default: m.VerifiedResultModal })));
@@ -66,6 +68,28 @@ const TabLoadingFallback = () => (
       <SkeletonStatCard />
     </div>
     <SkeletonTable rows={5} />
+  </div>
+);
+
+// Full-screen splash fallback (same design as index.html first paint)
+// while the logged-out screens download.
+const SplashFallback = () => (
+  <div className="ldsdm-splash" role="status">
+    <div className="ldsdm-splash-card">
+      <div className="ldsdm-splash-logo" aria-hidden="true">
+        <svg width="52" height="52" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M32 6a7.5 7.5 0 1 0 6.8 11.4A9 9 0 0 1 32 6Z" fill="#ffffff" opacity="0.95" />
+          <path d="M32 26c-4.5-3.2-10.5-4.4-17-3.4v24.6c6.5-1 12.5.2 17 3.4 4.5-3.2 10.5-4.4 17-3.4V22.6c-6.5-1-12.5.2-17 3.4Z" fill="#ffffff" />
+          <path d="M32 26v24.6" stroke="var(--color-brand)" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M20 29.5c3-.4 6 0 8.5 1.2M20 35.5c3-.4 6 0 8.5 1.2M44 29.5c-3-.4-6 0-8.5 1.2M44 35.5c-3-.4-6 0-8.5 1.2" stroke="var(--color-brand)" strokeWidth="2.2" strokeLinecap="round" opacity="0.75" />
+        </svg>
+      </div>
+      <h1 className="ldsdm-splash-name">লস্করচালা দারুস সুন্নাহ দাখিল মাদ্রাসা</h1>
+      <p className="ldsdm-splash-system">মাদ্রাসা ম্যানেজমেন্ট সিস্টেম</p>
+      <div className="ldsdm-splash-rule" aria-hidden="true"><i /><b /><i /></div>
+      <div className="ldsdm-splash-track" aria-hidden="true"><div className="ldsdm-splash-bar" /></div>
+      <p className="ldsdm-splash-status">লোড হচ্ছে…</p>
+    </div>
   </div>
 );
 
@@ -870,33 +894,39 @@ const AppContent = () => {
   // 1. If auth is still checking / initializing, display smooth branded loading screen with fail-safe bypass
   if (!isAuthReady && !bypassAuthLoading) {
     return (
-      <div className={`min-h-screen bg-slate-900 flex flex-col items-center justify-center text-white p-4 ${language === 'bn' ? 'font-bangla' : ''}`}>
-        <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center mb-4 border border-emerald-500/30">
-          <Loader2 className="animate-spin text-emerald-400" size={28} />
+      <div className="ldsdm-splash" role="status">
+        <div className="ldsdm-splash-card">
+          <div className="ldsdm-splash-logo" aria-hidden="true">
+            <svg width="52" height="52" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M32 6a7.5 7.5 0 1 0 6.8 11.4A9 9 0 0 1 32 6Z" fill="#ffffff" opacity="0.95" />
+              <path d="M32 26c-4.5-3.2-10.5-4.4-17-3.4v24.6c6.5-1 12.5.2 17 3.4 4.5-3.2 10.5-4.4 17-3.4V22.6c-6.5-1-12.5.2-17 3.4Z" fill="#ffffff" />
+              <path d="M32 26v24.6" stroke="var(--color-brand)" strokeWidth="2.4" strokeLinecap="round" />
+              <path d="M20 29.5c3-.4 6 0 8.5 1.2M20 35.5c3-.4 6 0 8.5 1.2M44 29.5c-3-.4-6 0-8.5 1.2M44 35.5c-3-.4-6 0-8.5 1.2" stroke="var(--color-brand)" strokeWidth="2.2" strokeLinecap="round" opacity="0.75" />
+            </svg>
+          </div>
+          <h1 className="ldsdm-splash-name">
+            {schoolProfile.nameBn || schoolProfile.name || 'লস্করচালা দারুস সুন্নাহ দাখিল মাদ্রাসা'}
+          </h1>
+          <p className="ldsdm-splash-system">
+            {language === 'bn' ? 'মাদ্রাসা ম্যানেজমেন্ট সিস্টেম' : 'Madrasah Management System'}
+          </p>
+          <div className="ldsdm-splash-rule" aria-hidden="true"><i /><b /><i /></div>
+          <div className="ldsdm-splash-track" aria-hidden="true"><div className="ldsdm-splash-bar" /></div>
+          <p className="ldsdm-splash-status">
+            {language === 'bn' ? 'অনুমোদন ও সেশন যাচাই করা হচ্ছে…' : 'Verifying authorization session…'}
+          </p>
+          <div className="ldsdm-splash-actions">
+            <button onClick={() => setBypassAuthLoading(true)} className="ldsdm-splash-btn">
+              {language === 'bn' ? 'অ্যাপে প্রবেশ করুন' : 'Enter App'} →
+            </button>
+            {/* 5 Dec 2026 (audit fix, Problem 4): a guardian heading to
+                log in can reach the admission form from here too — the
+                loading screen previously showed only "অ্যাপে প্রবেশ করুন". */}
+            <button onClick={() => setUnauthScreen('admission')} className="ldsdm-splash-btn ldsdm-splash-btn-primary">
+              {language === 'bn' ? 'ভর্তির আবেদন' : 'Apply for Admission'} →
+            </button>
+          </div>
         </div>
-        <p className="text-sm font-semibold text-slate-200 text-center">
-          {schoolProfile.nameBn || schoolProfile.name || 'Madrasah Management System'}
-        </p>
-        <p className="text-xs text-slate-400 mt-1 text-center">
-          {language === 'bn' ? 'অনুমোদন ও সেশন যাচাই করা হচ্ছে...' : 'Verifying authorization session...'}
-        </p>
-        <button
-          onClick={() => setBypassAuthLoading(true)}
-          className="mt-6 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs rounded-xl border border-slate-700 cursor-pointer transition-all flex items-center gap-1.5"
-        >
-          <span>{language === 'bn' ? 'অ্যাপে প্রবেশ করুন' : 'Enter App'}</span>
-          <span>→</span>
-        </button>
-        {/* 5 Dec 2026 (audit fix, Problem 4): a guardian heading to
-            log in can reach the admission form from here too — the
-            loading screen previously showed only "অ্যাপে প্রবেশ করুন". */}
-        <button
-          onClick={() => setUnauthScreen('admission')}
-          className="mt-3 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs rounded-xl cursor-pointer transition-all flex items-center gap-1.5"
-        >
-          <span>{language === 'bn' ? 'ভর্তির আবেদন' : 'Apply for Admission'}</span>
-          <span>→</span>
-        </button>
       </div>
     );
   }
@@ -905,7 +935,7 @@ const AppContent = () => {
   if (!isAuthenticated) {
     return (
       <div className={language === 'bn' ? 'font-bangla' : ''}>
-       <Suspense fallback={<TabLoadingFallback />}>
+       <Suspense fallback={<SplashFallback />}>
         {unauthScreen === 'landing' && (
           <LandingView
             onViewResults={() => setUnauthScreen('results')}

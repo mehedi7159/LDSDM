@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#f7f5f0" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -16,29 +16,45 @@
     <meta property="og:title" content="LDSDM System · Madrasah Management Platform" />
     <meta property="og:description" content="LDSDM System - Modern SaaS Madrasah Management Platform for managing students, attendance, exams, marks, subjects, and financial operations." />
     <link rel="preconnect" href="https://cdn.tailwindcss.com" />
+    <link rel="preconnect" href="https://firestore.googleapis.com" />
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" />
+    <link rel="preconnect" href="https://securetoken.googleapis.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" />
-    <script src="https://cdn.tailwindcss.com"></script>
     <script>
-      tailwind.config = {
-        darkMode: 'class',
-        theme: {
-          extend: {
-            fontFamily: {
-              sans: ['Anek Bangla', 'Inter', 'sans-serif'],
-              inter: ['Inter', 'sans-serif'],
-              bangla: ['Anek Bangla', 'sans-serif'],
-              mono: ['Anek Bangla', 'Inter', 'monospace']
-            },
-            boxShadow: {
-              'soft': '0 1px 3px rgba(0,0,0,0.04), 0 6px 16px rgba(0,0,0,0.02)',
-              'card': '0 1px 3px rgba(0,0,0,0.05), 0 12px 24px -4px rgba(0,0,0,0.04)',
-              'elevated': '0 20px 25px -5px rgba(0,0,0,0.08), 0 8px 10px -6px rgba(0,0,0,0.06)'
-            }
+      // First-paint theme: apply the saved accent + dark preference
+      // before the splash paints, so the loading page already wears
+      // the user's colours (ThemeContext re-applies the same values
+      // when React mounts). Dark stays mobile-only, as in the app.
+      (function() {
+        try {
+          var themes = {
+            teal: ['#0d9488', '#0f766e', '#f0fdfa', '#14b8a6'],
+            emerald: ['#059669', '#047857', '#ecfdf5', '#10b981'],
+            blue: ['#2563eb', '#1d4ed8', '#eff6ff', '#3b82f6'],
+            amber: ['#d97706', '#b45309', '#fffbeb', '#f59e0b'],
+            rose: ['#f43f5e', '#e11d48', '#fff1f2', '#fb7185'],
+            indigo: ['#4f46e5', '#4338ca', '#eef2ff', '#6366f1'],
+            purple: ['#9333ea', '#7e22ce', '#faf5ff', '#a855f7'],
+            orange: ['#f97316', '#ea580c', '#fff7ed', '#fb923c'],
+            cyan: ['#06b6d4', '#0891b2', '#ecfeff', '#22d3ee'],
+            pink: ['#ec4899', '#db2777', '#fdf2f8', '#f472b6']
+          };
+          var saved = localStorage.getItem('ldsdm_accent_theme');
+          var t = themes[saved] || themes.teal;
+          var root = document.documentElement;
+          root.setAttribute('data-theme', themes[saved] ? saved : 'teal');
+          root.style.setProperty('--color-brand', t[0]);
+          root.style.setProperty('--color-brand-hover', t[1]);
+          root.style.setProperty('--color-brand-light', t[2]);
+          root.style.setProperty('--color-brand-ring', t[3]);
+          if (localStorage.getItem('ldsdm_dark_mode') === 'true' &&
+              window.matchMedia('(max-width: 767px)').matches) {
+            root.classList.add('dark');
           }
-        }
-      };
+        } catch (_) {}
+      })();
     </script>
     <script>
       // Filter transient Firestore offline / reconnect log notices from registering as runtime errors
@@ -282,6 +298,189 @@
         background: #94a3b8;
       }
 
+      /* Loading page (16 Dec 2026): one design for the first-paint
+         splash below and the App auth-loading screen — premium
+         palette (warm off-white / dark), flat saved accent, soft
+         decorative circles, no gradients. Inline here so the first
+         paint needs no bundle. */
+      .ldsdm-splash {
+        position: relative;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background-color: #f7f5f0;
+        color: #14201d;
+        font-family: 'Anek Bangla', 'Inter', sans-serif;
+        padding: 24px 16px;
+        box-sizing: border-box;
+      }
+      .ldsdm-splash::before,
+      .ldsdm-splash::after {
+        content: '';
+        position: absolute;
+        border-radius: 50%;
+        pointer-events: none;
+      }
+      .ldsdm-splash::before {
+        width: 52vmin; height: 52vmin;
+        top: -18vmin; right: -14vmin;
+        background-color: var(--color-brand-light);
+        opacity: 0.85;
+      }
+      .ldsdm-splash::after {
+        width: 38vmin; height: 38vmin;
+        bottom: -14vmin; left: -10vmin;
+        border: 1.5px solid var(--color-brand-ring);
+        opacity: 0.28;
+      }
+      html.dark .ldsdm-splash {
+        background-color: #0d1210;
+        color: #e8ece9;
+      }
+      html.dark .ldsdm-splash::before { opacity: 0.14; }
+      .ldsdm-splash-card {
+        position: relative;
+        z-index: 1;
+        width: min(430px, 92vw);
+        text-align: center;
+        background-color: #ffffff;
+        border: 1px solid #e7e2d9;
+        border-radius: 28px;
+        box-shadow: 0 1px 3px rgba(20,32,29,0.04), 0 18px 40px -18px rgba(20,32,29,0.18);
+        padding: clamp(32px, 7vw, 48px) clamp(22px, 6vw, 40px);
+        box-sizing: border-box;
+        animation: ldsdm-splash-rise 0.55s ease-out both;
+      }
+      html.dark .ldsdm-splash-card {
+        background-color: #161d1a;
+        border-color: rgba(255,255,255,0.07);
+        box-shadow: 0 18px 40px -18px rgba(0,0,0,0.6);
+      }
+      .ldsdm-splash-logo {
+        width: 88px; height: 88px;
+        margin: 0 auto 20px;
+        border-radius: 26px;
+        background-color: var(--color-brand);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 12px 26px -10px var(--color-brand-ring);
+        animation: ldsdm-splash-breathe 2.6s ease-in-out infinite;
+      }
+      .ldsdm-splash-name {
+        font-size: clamp(21px, 5.6vw, 27px);
+        font-weight: 800;
+        line-height: 1.35;
+        margin: 0;
+        letter-spacing: -0.01em;
+      }
+      .ldsdm-splash-system {
+        margin: 8px 0 0;
+        font-size: 12.5px;
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--color-brand);
+      }
+      .ldsdm-splash-rule {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        margin: 22px auto 24px;
+      }
+      .ldsdm-splash-rule i {
+        display: block;
+        width: 34px; height: 1.5px;
+        background-color: #e7e2d9;
+        border-radius: 2px;
+      }
+      html.dark .ldsdm-splash-rule i { background-color: rgba(255,255,255,0.14); }
+      .ldsdm-splash-rule b {
+        display: block;
+        width: 7px; height: 7px;
+        border-radius: 50%;
+        background-color: var(--color-brand);
+      }
+      .ldsdm-splash-track {
+        width: min(210px, 62vw);
+        height: 5px;
+        margin: 0 auto;
+        border-radius: 99px;
+        background-color: var(--color-brand-light);
+        overflow: hidden;
+      }
+      html.dark .ldsdm-splash-track { background-color: rgba(255,255,255,0.1); }
+      .ldsdm-splash-bar {
+        width: 42%;
+        height: 100%;
+        border-radius: 99px;
+        background-color: var(--color-brand);
+        animation: ldsdm-splash-slide 1.25s ease-in-out infinite;
+      }
+      .ldsdm-splash-status {
+        margin: 16px 0 0;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: #7a847e;
+      }
+      html.dark .ldsdm-splash-status { color: #9aa79f; }
+      .ldsdm-splash-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        justify-content: center;
+        margin-top: 24px;
+      }
+      .ldsdm-splash-btn {
+        font-family: inherit;
+        font-size: 13.5px;
+        font-weight: 700;
+        padding: 11px 20px;
+        min-height: 44px;
+        border-radius: 14px;
+        border: 1px solid #e7e2d9;
+        background-color: #ffffff;
+        color: #14201d;
+        cursor: pointer;
+        transition: transform 0.15s ease, background-color 0.15s ease;
+      }
+      .ldsdm-splash-btn:hover { background-color: #f7f5f0; }
+      .ldsdm-splash-btn:active { transform: scale(0.97); }
+      html.dark .ldsdm-splash-btn {
+        background-color: rgba(255,255,255,0.05);
+        border-color: rgba(255,255,255,0.12);
+        color: #e8ece9;
+      }
+      .ldsdm-splash-btn-primary {
+        background-color: var(--color-brand);
+        border-color: var(--color-brand);
+        color: #ffffff;
+      }
+      .ldsdm-splash-btn-primary:hover { background-color: var(--color-brand-hover); }
+      @keyframes ldsdm-splash-rise {
+        from { opacity: 0; transform: translateY(14px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      @keyframes ldsdm-splash-breathe {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.045); }
+      }
+      @keyframes ldsdm-splash-slide {
+        0% { transform: translateX(-110%); }
+        55% { transform: translateX(150%); }
+        100% { transform: translateX(260%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ldsdm-splash-card,
+        .ldsdm-splash-logo,
+        .ldsdm-splash-bar { animation: none; }
+        .ldsdm-splash-bar { width: 100%; opacity: 0.55; }
+      }
+
       /* Print Styles */
       @media print {
         @page {
@@ -372,23 +571,50 @@
   </head>
   <body class="bg-slate-50 text-slate-900 min-h-screen">
     <div id="root">
-      <div style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: #0f172a; color: #ffffff; font-family: system-ui, -apple-system, sans-serif; text-align: center; padding: 20px;">
-        <div style="width: 56px; height: 56px; border-radius: 16px; background: #0d9488; display: flex; align-items: center; justify-content: center; font-size: 28px; margin-bottom: 16px; animation: pulse 2s infinite;">
-          🕌
+      <div class="ldsdm-splash" role="status" aria-label="লোড হচ্ছে">
+        <div class="ldsdm-splash-card">
+          <div class="ldsdm-splash-logo" aria-hidden="true">
+            <svg width="52" height="52" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M32 6a7.5 7.5 0 1 0 6.8 11.4A9 9 0 0 1 32 6Z" fill="#ffffff" opacity="0.95"/>
+              <path d="M32 26c-4.5-3.2-10.5-4.4-17-3.4v24.6c6.5-1 12.5.2 17 3.4 4.5-3.2 10.5-4.4 17-3.4V22.6c-6.5-1-12.5.2-17 3.4Z" fill="#ffffff"/>
+              <path d="M32 26v24.6" stroke="var(--color-brand)" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M20 29.5c3-.4 6 0 8.5 1.2M20 35.5c3-.4 6 0 8.5 1.2M44 29.5c-3-.4-6 0-8.5 1.2M44 35.5c-3-.4-6 0-8.5 1.2" stroke="var(--color-brand)" stroke-width="2.2" stroke-linecap="round" opacity="0.75"/>
+            </svg>
+          </div>
+          <h1 class="ldsdm-splash-name">লস্করচালা দারুস সুন্নাহ দাখিল মাদ্রাসা</h1>
+          <p class="ldsdm-splash-system">মাদ্রাসা ম্যানেজমেন্ট সিস্টেম</p>
+          <div class="ldsdm-splash-rule" aria-hidden="true"><i></i><b></b><i></i></div>
+          <div class="ldsdm-splash-track" aria-hidden="true"><div class="ldsdm-splash-bar"></div></div>
+          <p class="ldsdm-splash-status">লোড হচ্ছে…</p>
         </div>
-        <h2 style="font-size: 18px; font-weight: 800; margin: 0 0 6px 0; color: #f8fafc; letter-spacing: -0.02em;">
-          মাদ্রাসা ম্যানেজমেন্ট সিস্টেম
-        </h2>
-        <p style="font-size: 12px; color: #94a3b8; margin: 0 0 20px 0;">
-          অ্যাপটি লোড হচ্ছে, অনুগ্রহ করে কিছুক্ষণ অপেক্ষা করুন...
-        </p>
-        <div style="width: 36px; height: 36px; border: 3px solid rgba(255,255,255,0.1); border-top-color: #14b8a6; border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
-        <style>
-          @keyframes spin { to { transform: rotate(360deg); } }
-          @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
-        </style>
       </div>
     </div>
+    <!-- Tailwind Play CDN after the splash markup: the loading page
+         paints instantly instead of waiting on this download+compile.
+         It still executes before the deferred module bundle, so the
+         app never renders unstyled. Build-time Tailwind remains the
+         bigger future win. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Anek Bangla', 'Inter', 'sans-serif'],
+              inter: ['Inter', 'sans-serif'],
+              bangla: ['Anek Bangla', 'sans-serif'],
+              mono: ['Anek Bangla', 'Inter', 'monospace']
+            },
+            boxShadow: {
+              'soft': '0 1px 3px rgba(0,0,0,0.04), 0 6px 16px rgba(0,0,0,0.02)',
+              'card': '0 1px 3px rgba(0,0,0,0.05), 0 12px 24px -4px rgba(0,0,0,0.04)',
+              'elevated': '0 20px 25px -5px rgba(0,0,0,0.08), 0 8px 10px -6px rgba(0,0,0,0.06)'
+            }
+          }
+        }
+      };
+    </script>
     <script type="module" src="/index.tsx"></script>
   </body>
 </html>
