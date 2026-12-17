@@ -665,6 +665,7 @@ export const ExamManager = () => {
                 const isArchived = exam.status === 'ARCHIVED';
                 const scheduledCount = scheduledExamSubjectIds(exam.id, examSubjectAssignments, subjects).size;
                 const prog = examMarksProgress(exam, examSubjectAssignments, subjects, students, marks, teachers);
+                        const entryOpen = markEntryEnabled !== false && exam.markEntryAllowed !== false;
 
                 return (
                   <div 
@@ -715,7 +716,7 @@ export const ExamManager = () => {
                             <span className={prog.pending > 0 ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-300'}>
                               নম্বর বাকি {prog.pendingPct}% ({prog.pending}/{prog.expected})
                             </span>
-                            <span className="ml-2 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300">{prog.statusLabel}</span>
+                            <span className="ml-2 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300">{prog.statusLabel}{entryOpen ? '' : ' · এন্ট্রি বন্ধ'}</span>
                           </button>
                         </div>
                         {expandedExamId === exam.id && (

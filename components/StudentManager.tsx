@@ -1696,9 +1696,9 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           {([
             ['all', language === 'bn' ? 'সবাই' : 'All', scopedBaseList.length],
-            ['male', language === 'bn' ? 'ছেলে' : 'Boys', desktopGenderCounts.male],
-            ['female', language === 'bn' ? 'মেয়ে' : 'Girls', desktopGenderCounts.female],
-            ['unknown', language === 'bn' ? 'তথ্য নেই' : 'No info', desktopGenderCounts.unknown],
+            ['male', 'ছেলে', desktopGenderCounts.male],
+            ['female', 'মেয়ে', desktopGenderCounts.female],
+            ['unknown', 'তথ্য নেই', desktopGenderCounts.unknown],
           ] as [GenderFilter, string, number][]).map(([id, label, n]) => (
             <button
               key={id}
@@ -1756,7 +1756,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
           <div className="flex flex-wrap gap-1.5">
             {desktopClassGender.map(r => (
               <span key={r.classLevel} className="text-[11px] font-bold px-2.5 py-1.5 rounded-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200">
-                {r.classLevel}: {language === 'bn' ? 'ছাত্র' : 'Boys'} {formatNumber(r.male, language)} · {language === 'bn' ? 'ছাত্রী' : 'Girls'} {formatNumber(r.female, language)}{r.unknown > 0 ? ` · ${language === 'bn' ? 'তথ্য নেই' : 'no info'} ${formatNumber(r.unknown, language)}` : ''}
+                {r.classLevel}: ছাত্র {formatNumber(r.male, 'bn')} · ছাত্রী {formatNumber(r.female, 'bn')}{r.unknown > 0 ? ` · তথ্য নেই ${formatNumber(r.unknown, 'bn')}` : ''}
               </span>
             ))}
           </div>

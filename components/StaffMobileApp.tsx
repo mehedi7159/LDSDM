@@ -4408,8 +4408,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <ArrowLeft size={15} />
             <span>হোম</span>
           </button>
-          <div className="flex flex-col items-center">
-            <span className="text-sm font-black text-[#14201d] dark:text-white truncate max-w-[200px]">
+          <div className="flex-1 min-w-0 flex flex-col items-center px-2">
+            <span className="text-sm font-black text-[#14201d] dark:text-white truncate max-w-full">
               {activeModuleLabel}
             </span>
             <span className="text-[10px] text-[#8a93a8]">{schoolProfile.nameBn || schoolProfile.name}</span>
@@ -6323,18 +6323,18 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   onChange={id => setStudentsGender(id as GenderFilter)}
                   options={[
                     { id: 'all', label: isEn ? 'All' : 'সবাই' },
-                    { id: 'male', label: `${isEn ? 'Boys' : 'ছেলে'} ${toBn(mobileGenderCounts.male)}` },
-                    { id: 'female', label: `${isEn ? 'Girls' : 'মেয়ে'} ${toBn(mobileGenderCounts.female)}` },
-                    { id: 'unknown', label: `${isEn ? 'No info' : 'তথ্য নেই'} ${toBn(mobileGenderCounts.unknown)}` },
+                    { id: 'male', label: `ছেলে ${toBn(mobileGenderCounts.male)}` },
+                    { id: 'female', label: `মেয়ে ${toBn(mobileGenderCounts.female)}` },
+                    { id: 'unknown', label: `তথ্য নেই ${toBn(mobileGenderCounts.unknown)}` },
                   ]}
                 />
                 {mobileClassGender.length > 0 && (
                   <div className={`${premiumCardCls} p-3 space-y-1.5`}>
-                    <p className={premiumSectionLabelCls}>{isEn ? 'Boys / girls by class' : 'শ্রেণি অনুযায়ী ছাত্র / ছাত্রী'}</p>
+                    <p className={premiumSectionLabelCls}>{'শ্রেণি অনুযায়ী ছাত্র / ছাত্রী'}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {mobileClassGender.map(r => (
                         <span key={r.classLevel} className="text-[11px] font-bold px-2.5 py-1.5 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10">
-                          {r.classLevel}: {isEn ? 'Boys' : 'ছাত্র'} {toBn(r.male)} · {isEn ? 'Girls' : 'ছাত্রী'} {toBn(r.female)}{r.unknown > 0 ? ` · ${isEn ? 'no info' : 'তথ্য নেই'} ${toBn(r.unknown)}` : ''}
+                          {r.classLevel}: ছাত্র {toBn(r.male)} · ছাত্রী {toBn(r.female)}{r.unknown > 0 ? ` · তথ্য নেই ${toBn(r.unknown)}` : ''}
                         </span>
                       ))}
                     </div>
@@ -7083,7 +7083,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     const pendingRows = prog.rows.filter(r => r.pending > 0);
                     return (
                       <section className={`${premiumCardCls} p-5 space-y-2`}>
-                        <h3 className={premiumSectionLabelCls}>নম্বর বাকি {toBn(prog.pendingPct)}% · {prog.statusLabel}</h3>
+                        <h3 className={premiumSectionLabelCls}>নম্বর বাকি {toBn(prog.pendingPct)}% · {prog.statusLabel}{open ? '' : ' · এন্ট্রি বন্ধ'}</h3>
                         {pendingRows.length === 0
                           ? <p className="text-[13px] font-bold text-[#059669] dark:text-emerald-300">সব বিষয়ে নম্বর উঠেছে।</p>
                           : pendingRows.slice(0, 30).map(r => (
@@ -7131,7 +7131,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         <span className={prog.pending > 0 ? 'text-[#d97706] dark:text-amber-300' : 'text-[#059669] dark:text-emerald-300'}>
                           নম্বর বাকি {toBn(prog.pendingPct)}% ({toBn(prog.pending)}/{toBn(prog.expected)})
                         </span>
-                        <span className="ml-2 px-2 py-0.5 rounded-full brand-soft text-[11px]">{prog.statusLabel}</span>
+                        <span className="ml-2 px-2 py-0.5 rounded-full brand-soft text-[11px]">{prog.statusLabel}{open ? '' : ' · এন্ট্রি বন্ধ'}</span>
                       </p>
                     </button>
                   );
@@ -8105,7 +8105,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <ArrowLeft size={15} />
             <span>হোম</span>
           </button>
-          <div className="flex flex-col items-center">
+          <div className="flex-1 min-w-0 flex flex-col items-center px-2">
             <span className="text-sm font-black text-[#14201d] dark:text-white truncate max-w-[180px]">সব মডিউল</span>
             <span className="text-[10px] text-[#8a93a8]">{schoolProfile.nameBn || schoolProfile.name}</span>
           </div>
@@ -8884,7 +8884,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <div className="flex items-center justify-between px-1 pb-1">
                 <h3 className="text-sm font-black flex items-center gap-2">
                   <ListChecks size={16} className="text-[var(--color-brand)]" />
-                  {isEn ? "Today's tasks" : 'আজকের করণীয়'}
+                  {'আজকের করণীয়'}
                 </h3>
                 <button type="button" onClick={() => handleOpenModule('principal_diary')} className="min-h-[36px] px-3 rounded-full brand-soft text-[11px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 flex items-center gap-1">
                   <ClipboardList size={13} /> অধ্যক্ষ ডায়েরি
@@ -10059,7 +10059,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 <p className="text-xs font-semibold text-[#8a93a8] py-1">{isEn ? 'No active students yet.' : 'এখনো কোনো সক্রিয় শিক্ষার্থী নেই।'}</p>
               ) : (
                 <div className="space-y-1.5" data-bar="gender">
-                  <p className={premiumSectionLabelCls}>{isEn ? 'Students by class' : 'শ্রেণি অনুযায়ী শিক্ষার্থী'}{principalReportExtras.genderSplit.male + principalReportExtras.genderSplit.female > 0 ? ` · ${isEn ? 'Boys' : 'ছাত্র'} ${toBn(principalReportExtras.genderSplit.male)} · ${isEn ? 'Girls' : 'ছাত্রী'} ${toBn(principalReportExtras.genderSplit.female)}` : ''}</p>
+                  <p className={premiumSectionLabelCls}>{isEn ? 'Students by class' : 'শ্রেণি অনুযায়ী শিক্ষার্থী'}{principalReportExtras.genderSplit.male + principalReportExtras.genderSplit.female > 0 ? ` · ছাত্র ${toBn(principalReportExtras.genderSplit.male)} · ছাত্রী ${toBn(principalReportExtras.genderSplit.female)}` : ''}</p>
                   {principalReportExtras.genderSplit.male + principalReportExtras.genderSplit.female > 0 && (
                     <StackedBar segments={[{ value: principalReportExtras.genderSplit.male, color: 'var(--color-brand)' }, { value: principalReportExtras.genderSplit.female, color: '#d97706' }]} />
                   )}
