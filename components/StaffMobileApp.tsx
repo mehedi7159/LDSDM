@@ -19,7 +19,7 @@ import { componentSpecs, componentTotal, examMarksProgress, type ComponentKey } 
 import { shouldAutoAdvance, matchesMarksSearch, marksDraftKey } from '../services/marksEntryUx';
 import { PWAInstallButton } from './ui/PWAInstallButton';
 import { ServerDataGate } from './ui/ServerDataGate';
-import { OfflineIndicator } from './ui/OfflineIndicator';
+import { SyncStatusDot } from './ui/SyncStatusDot';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { UnconfirmedBadge } from './ui/UnconfirmedBadge';
 import { SegmentedControl } from './ui/SegmentedControl';
@@ -4491,6 +4491,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             </span>
             <span className="text-[10px] text-[#8a93a8]">{schoolProfile.nameBn || schoolProfile.name}</span>
           </div>
+          <SyncStatusDot />
           {/* Profile avatar — a real button: opens the profile screen
               (name, email, role + logout live there already). */}
           <button
@@ -8288,6 +8289,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <span className="text-sm font-black text-[#14201d] dark:text-white truncate max-w-[180px]">সব মডিউল</span>
             <span className="text-[10px] text-[#8a93a8]">{schoolProfile.nameBn || schoolProfile.name}</span>
           </div>
+          <SyncStatusDot />
           <button
             type="button"
             onClick={() => { setShowAllModules(false); window.scrollTo(0, 0); setShowProfile(true); }}
@@ -8363,8 +8365,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   if (showProfile) {
     return (
       <div className={`min-h-screen ${premiumPageCls} flex flex-col pb-24`}>
-        <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3.5`}>
+        <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3.5 flex items-center justify-between`}>
           <h1 className="text-base font-black">আমার প্রোফাইল</h1>
+          <SyncStatusDot />
         </header>
 
         <main className="p-4 space-y-4">
@@ -8635,7 +8638,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
         {BottomNav}
         {MoreSheet}
-        <OfflineIndicator />
       </div>
     );
   }
@@ -8649,8 +8651,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const leaveDaysPreview = computeLeaveDays(leaveStart, leaveEnd);
     return (
       <div className={`min-h-screen ${premiumPageCls} flex flex-col pb-24`}>
-        <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3.5`}>
+        <header className={`sticky top-0 z-40 ${premiumHeaderCls} px-4 py-3.5 flex items-center justify-between`}>
           <h1 className="text-base font-black">{isEn ? 'Leave Request' : 'ছুটির আবেদন'}</h1>
+          <SyncStatusDot />
         </header>
 
         <main className="p-4 space-y-4">
@@ -8756,7 +8759,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
         {BottomNav}
         {MoreSheet}
-        <OfflineIndicator />
       </div>
     );
   }
@@ -8831,6 +8833,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         </button>
         {/* Tutor-style accent + mode picker — one tap applies app-wide
             via ThemeContext (accent + dark mode persist to localStorage). */}
+        <SyncStatusDot />
         <div className="relative shrink-0" ref={themePickerRef}>
           <button
             onClick={() => setShowThemePicker(o => !o)}
@@ -10649,7 +10652,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
       {BottomNav}
       {MoreSheet}
-      <OfflineIndicator />
     </div>
   );
 };

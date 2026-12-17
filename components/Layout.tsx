@@ -58,7 +58,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { useTheme } from '../context/ThemeContext';
 import { AdminAuthModal } from './AdminAuthModal';
-import { OfflineIndicator } from './ui/OfflineIndicator';
+import { SyncStatusDot } from './ui/SyncStatusDot';
 import { MobileMoreSheet } from './ui/MobileMoreSheet';
 import { ThemeSwitcherModal } from './ui/ThemeSwitcherModal';
 import { RailFlyoutMenu } from './ui/RailFlyoutMenu';
@@ -95,7 +95,6 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
     language, 
     setLanguage, 
     t, 
-    cloudStatus, 
     isAdmin, 
     isSuperAdmin,
     hasPermission,
@@ -774,33 +773,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
 
             {/* Right: small useful controls only, all one quiet size */}
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              {/* Cloud sync status — tiny dot only, display-only. The old
-                  pill's click-through to settings is gone; settings lives
-                  in the rail. */}
-              <span
-                title={
-                  cloudStatus === 'connected'
-                    ? (language === 'bn' ? 'সংযুক্ত' : 'Connected')
-                    : cloudStatus === 'syncing'
-                    ? (language === 'bn' ? 'সিঙ্ক হচ্ছে...' : 'Syncing...')
-                    : cloudStatus === 'offline'
-                    ? (language === 'bn' ? 'অফলাইন' : 'Offline')
-                    : cloudStatus === 'error'
-                    ? (language === 'bn' ? 'অনুমতি ত্রুটি' : 'Auth Error')
-                    : (language === 'bn' ? 'ক্লাউড স্ট্যাটাস' : 'Cloud status')
-                }
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  cloudStatus === 'connected'
-                    ? 'bg-emerald-500'
-                    : cloudStatus === 'syncing'
-                    ? 'bg-blue-500 animate-pulse'
-                    : cloudStatus === 'offline'
-                    ? 'bg-amber-500'
-                    : cloudStatus === 'error'
-                    ? 'bg-rose-500'
-                    : 'bg-slate-300'
-                }`}
-              />
+              <SyncStatusDot />
 
               {/* Theme Customizer (same modal trigger, icon only) */}
               <button
@@ -1028,7 +1001,6 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
       />
 
       {/* Connectivity & Offline Mode Indicator */}
-      <OfflineIndicator />
     </div>
   );
 };

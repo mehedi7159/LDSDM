@@ -38,7 +38,7 @@
  *   1. New dataSource state ('cache' | 'live' | 'empty', derived
  *      from the boot lists) + persisted ldsdm_cache_saved_at.
  *   2. ServerDataGate becomes non-blocking when cache exists:
- *      children + an honest saved-date banner; red panel only when
+ *      children, sync dot carries the state; red panel only when
  *      there is NO cache and the 30 s backstop fired.
  *   3. maybeSetHydrated(): one shared settled-check, called from
  *      applyRemoteData AND every mark*Settled — flips hydrated (and
@@ -64,7 +64,7 @@
  * the Batch F orphan guard and the 28 Nov delete tombstone.
  *
  * Checks:
- *   (1) Gate renders children + saved-date banner when cache
+ *   (1) Gate renders children when cache (sync dot, no banner)
  *       exists; red panel only when no cache AND timed out.
  *   (2) ldsdm_cache_saved_at written in applyRemoteData
  *       (non-public only) and read at boot.
@@ -145,15 +145,16 @@ const packageJson = readSource('package.json');
 
 console.log('--- (1) gate: cache opens, red panel only with no cache ---');
 
-await check("(1) gate renders children + saved-date banner when cache exists, red panel only after the cache branch", () => {
+await check("(1) gate renders children when cache exists (no big banner), red panel only after the cache branch", () => {
   const cacheBranch = gate.indexOf("dataSource === 'cache'");
   assert.ok(cacheBranch > -1, "gate must branch on dataSource === 'cache'");
   const timedOutBranch = gate.indexOf('cloudHydrationTimedOut', cacheBranch);
   assert.ok(timedOutBranch > cacheBranch, 'the cache branch must come before the timed-out branch, or the red panel still hides cached data');
   const cacheBlock = gate.slice(cacheBranch, timedOutBranch);
   assert.ok(cacheBlock.includes('{children}'), 'the cache branch must render children');
-  assert.ok(cacheBlock.includes('সংরক্ষিত তথ্য'), 'the cache branch must show an honest saved-data banner in Bangla');
-  assert.ok(cacheBlock.includes('cacheSavedAt'), 'the banner must show the saved cache time from cacheSavedAt');
+  assert.ok(!cacheBlock.includes('সংরক্ষিত তথ্য দেখানো হচ্ছে'), 'no big saved-data banner (Sagor 17 Dec) — topbar sync dot instead');
+  const dot = readSource('components/ui/SyncStatusDot.tsx');
+  assert.ok(dot.includes('শেষ সিঙ্ক') && dot.includes('cacheSavedAt'), 'sync dot popover must show last-sync time from cacheSavedAt');
   // Review (4 Dec 2026): hydrated with no snapshot and no cache (every
   // feed errored on a fresh device) must NOT render empty children —
   // the live branch must require 'live', not merely 'not cache'.
