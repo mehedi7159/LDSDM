@@ -17,3 +17,14 @@ export const SUPER_ADMIN_EMAIL: string =
   typeof envOwnerEmail === 'string' && envOwnerEmail.trim()
     ? envOwnerEmail.trim()
     : 'mehedihasansagor26@gmail.com';
+
+// Principal account (security step 2, 17 Dec 2026): the AI advisor
+// endpoint accepts a verified ID token from this email or the owner.
+// Same env-override pattern as above; fallback is the madrasa's
+// principal account.
+const envPrincipalEmail = process.env.PRINCIPAL_EMAIL || process.env.VITE_PRINCIPAL_EMAIL;
+
+export const PRINCIPAL_EMAIL: string =
+  typeof envPrincipalEmail === 'string' && envPrincipalEmail.trim()
+    ? envPrincipalEmail.trim()
+    : 'ldsdm.2003@gmail.com';

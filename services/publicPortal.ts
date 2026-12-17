@@ -78,7 +78,11 @@ export const PUBLIC_STUDENT_FIELDS = [
   'group',
   'fatherName',     // printed on the public verified marksheet
   'fatherNameBn',   // printed on the public verified marksheet
-  'guardianPhone',  // shown on the public student ID card / profile
+  // guardianPhone REMOVED 17 Dec 2026 (security step 1, Sagor's yes):
+  // the public doc is world-readable, so every guardian's phone number
+  // was bulk-downloadable. Public profile/ID card render the phone row
+  // only when present, so it simply disappears there; office pages read
+  // the logged-in student record and are unchanged.
   'bloodGroup',     // shown on the public student ID card / profile
   'photoUrl',       // shown on the public profile / ID card
 ];
