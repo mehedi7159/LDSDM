@@ -252,7 +252,7 @@ export const AcademicCalendarView: React.FC<{ variant?: 'desktop' | 'mobile' }> 
           <span className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0" style={{ backgroundColor: 'var(--color-brand, #0d9488)' }}>
             <Calendar size={20} />
           </span>
-          <h2 className="text-xl font-black text-[#1d2622] dark:text-slate-100">{isBn ? 'একাডেমিক ক্যালেন্ডার' : 'Academic Calendar'}</h2>
+          <h2 className="text-xl font-black text-[#1d2622] dark:text-slate-100">{'একাডেমিক ক্যালেন্ডার'}</h2>
         </div>
       )}
 
@@ -264,7 +264,7 @@ export const AcademicCalendarView: React.FC<{ variant?: 'desktop' | 'mobile' }> 
               <ChevronLeft size={18} />
             </button>
             <h3 className="text-lg font-black text-[#1d2622] dark:text-slate-100">
-              {isBn ? bnMonthYear(viewYear, viewMonth) : new Date(viewYear, viewMonth).toLocaleString('en', { month: 'long', year: 'numeric' })}
+              {bnMonthYear(viewYear, viewMonth)}
             </h3>
             <button type="button" onClick={() => moveMonth(1)} aria-label="পরের মাস"
               className="w-10 h-10 rounded-2xl bg-[#f7f5f0] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 flex items-center justify-center cursor-pointer active:scale-95 transition-transform">
@@ -299,7 +299,7 @@ export const AcademicCalendarView: React.FC<{ variant?: 'desktop' | 'mobile' }> 
                     } ${cell.isFriday && !isToday ? 'text-[#a3aba4] dark:text-slate-500' : ''}`}
                     style={isToday ? { backgroundColor: 'var(--color-brand, #0d9488)' } : undefined}
                   >
-                    {isBn ? toBnDigits(cell.day) : cell.day}
+                    {toBnDigits(cell.day)}
                   </span>
                   <span className="flex items-center gap-0.5 h-1.5">
                     {dayDots.slice(0, 3).map((kind) => (
@@ -325,7 +325,7 @@ export const AcademicCalendarView: React.FC<{ variant?: 'desktop' | 'mobile' }> 
 
         <section className="space-y-3">
           <h3 className="text-base font-black text-[#1d2622] dark:text-slate-100 px-1">
-            {isBn ? bnDateLong(selectedDate) : selectedDate}
+            {bnDateLong(selectedDate)}
             {selectedDate === today ? <span className="text-xs font-bold text-[#7a847e] dark:text-slate-400"> · আজ</span> : null}
           </h3>
           {selectedItems.length === 0 ? (

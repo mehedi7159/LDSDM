@@ -28,8 +28,8 @@ import {
   type TeacherEvaluationRecord,
 } from '../services/teacherEvaluation';
 
-const cardCls = 'rounded-3xl bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 p-5 space-y-4';
-const inputCls = 'w-full min-h-[48px] px-3.5 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-semibold focus:outline-none';
+const cardCls = 'rounded-3xl bg-white dark:bg-[#161d1a] text-[#14201d] dark:text-[#e8ece9] border border-[#e7e2d9] dark:border-white/10 p-5 space-y-4';
+const inputCls = 'w-full min-h-[48px] px-3.5 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-semibold text-[#14201d] dark:text-[#e8ece9] focus:outline-none';
 const labelCls = 'text-[11px] font-black uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400 block mb-1.5';
 const bn = (n: number | string) => toBengali(n);
 
@@ -207,7 +207,7 @@ export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
                 <button key={t.id} type="button" onClick={() => setSelectedId(t.id)}
                   className={`w-full min-h-[52px] rounded-2xl border px-4 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer ${selectedId === t.id ? 'border-[var(--color-brand)] bg-[#faf8f4] dark:bg-white/5' : 'border-[#e7e2d9] dark:border-white/10 bg-white dark:bg-white/5'}`}>
                   <span className="min-w-0">
-                    <span className="block text-sm font-black truncate">{t.nameBn || t.name}</span>
+                    <span className="block text-sm font-black truncate text-[#14201d] dark:text-[#e8ece9]">{t.nameBn || t.name}</span>
                     <span className="block text-[11px] font-semibold text-[#7a847e] dark:text-slate-400 truncate">
                       {[t.designation, t.employeeCode].filter(Boolean).join(' · ') || '—'}
                     </span>
@@ -233,7 +233,7 @@ export const TeacherEvaluationPage: React.FC<Props> = ({ ownTeacherId }) => {
       {selected && reg && (
         <div className={cardCls}>
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <h3 className="text-sm font-black">{selected.nameBn || selected.name}</h3>
+            <h3 className="text-sm font-black text-[#14201d] dark:text-[#e8ece9]">{selected.nameBn || selected.name}</h3>
             <p className="text-sm font-black tabular-nums whitespace-nowrap">
               মোট {bn(totalInfo.total)} / {bn(100)}{band ? ` · ${band.labelBn}` : ''}
             </p>

@@ -75,8 +75,8 @@ export function PrincipalDiary({ diary, onDoor, summary, dateLabelBn }: Principa
       {summary && summary.length > 0 && (
         <div className={`${cardCls} grid grid-cols-3 divide-x divide-[#e7e2d9] dark:divide-white/[0.07] overflow-hidden`}>
           {summary.slice(0, 3).map(item => (
-            <div key={item.labelBn} className="px-3 py-3.5 text-center min-w-0">
-              <p className="text-[17px] leading-tight font-extrabold tabular-nums tracking-tight truncate">{item.valueBn}</p>
+            <div key={item.labelBn} className="px-2 py-3.5 text-center min-w-0">
+              <p className="text-[clamp(13px,4vw,17px)] leading-tight font-extrabold tabular-nums tracking-tight whitespace-nowrap">{item.valueBn}</p>
               <p className="mt-1 text-[11px] font-bold text-[#7a847e] dark:text-slate-400 truncate">{item.labelBn}</p>
             </div>
           ))}
