@@ -23,11 +23,12 @@
  * reach guardians by WhatsApp/SMS — the PIN keeps the inbox scoped
  * to the right child and stops casual browsing, nothing more.
  *
- * shortcut: no server-side brute-force lock — a wrong PIN is only
- * rejected, never counted server-side (the client still locks the
- * ID for 15 minutes after 5 wrong tries on that phone). If the PIN
- * ever guards anything the public portal does not already show, add
- * a server-side lock collection first.
+ * Server-side brute-force lock added 17 Dec 2026 (security step 3,
+ * Sagor's yes): 5 wrong tries lock the student ID for 15 minutes,
+ * counted in a server-only record (guardianPinAttempts) written with
+ * the service account — no Firestore Rules publish needed. The pure
+ * lock decisions live below; the record IO lives in
+ * server/guardianTransportApi.ts.
  */
 
 /** The shape the server needs from a student doc — plain data, no Student import. */
@@ -75,6 +76,52 @@ export function verifyGuardianPinForTransport(
   const clean = normalizeGuardianPinValue(pin);
   if (clean.length !== GUARDIAN_TRANSPORT_PIN_LENGTH) return false;
   return clean === resolveGuardianPin(student.studentId, student.guardianPin);
+}
+
+/** Server PIN lock rule: 5 wrong tries -> 15 minutes (mirrors the client lock). */
+export const PIN_LOCK_MAX_FAILURES = 5;
+export const PIN_LOCK_MINUTES = 15;
+
+export interface PinAttemptState {
+  failCount: number;
+  lockedUntil: string; // ISO, '' when not locked
+  updatedAt: string;
+}
+
+/** Is this ID locked right now, and for how much longer (honest seconds)? */
+export function evaluatePinAttemptLock(
+  state: PinAttemptState | null | undefined,
+  nowMs: number
+): { locked: boolean; retryAfterSeconds: number } {
+  const until = state?.lockedUntil ? Date.parse(state.lockedUntil) : NaN;
+  if (!Number.isFinite(until) || until <= nowMs) return { locked: false, retryAfterSeconds: 0 };
+  return { locked: true, retryAfterSeconds: Math.ceil((until - nowMs) / 1000) };
+}
+
+/**
+ * Next attempt state after one try. Success clears everything (null =
+ * delete the record). The 5th wrong try sets the 15-minute lock and
+ * resets the counter, so after the lock expires counting starts fresh.
+ * A wrong try after an expired lock also starts from zero.
+ */
+export function nextPinAttemptState(
+  state: PinAttemptState | null | undefined,
+  success: boolean,
+  nowMs: number
+): PinAttemptState | null {
+  if (success) return null;
+  const wasLocked = !!state?.lockedUntil && Date.parse(state.lockedUntil) > nowMs;
+  const expired = !!state?.lockedUntil && !wasLocked;
+  const failCount = (expired ? 0 : Number(state?.failCount) || 0) + 1;
+  const nowIso = new Date(nowMs).toISOString();
+  if (failCount >= PIN_LOCK_MAX_FAILURES) {
+    return {
+      failCount: 0,
+      lockedUntil: new Date(nowMs + PIN_LOCK_MINUTES * 60_000).toISOString(),
+      updatedAt: nowIso,
+    };
+  }
+  return { failCount, lockedUntil: '', updatedAt: nowIso };
 }
 
 /** TrxIDs are compared trimmed + uppercased (bKash/Nagad TrxIDs are case-free). Non-string input is coerced, never throws. */

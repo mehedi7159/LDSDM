@@ -1,5 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { GoogleGenAI } from '@google/genai';
+import { PRINCIPAL_EMAIL, SUPER_ADMIN_EMAIL } from './serverConfig.js';
+import {
+  TokenVerificationError,
+  getServiceAccountCredential,
+  resolveProjectId,
+  getServiceAccountAccessToken,
+  verifyFirebaseIdToken,
+  lookupUserByUid,
+} from './firebaseRestAuth.js';
 
 let aiClient: GoogleGenAI | null = null;
 
@@ -21,7 +30,10 @@ function getAiClient(): GoogleGenAI | null {
 
 export interface AiAdvisorRequest {
   prompt: string;
-  userRole: string; // 'super_admin' | 'principal' | 'teacher' etc.
+  // Ignored for authorization since 17 Dec 2026 (security step 2):
+  // the caller's Firebase ID token decides, never this field.
+  userRole?: string;
+  idToken?: string;
   userName?: string;
   conversationHistory?: Array<{ role: 'user' | 'model'; text: string }>;
   context?: {
@@ -338,8 +350,23 @@ function generateHeuristicResponse(reqData: AiAdvisorRequest): AiAdvisorResponse
 /**
  * Main HTTP Handler for /api/ai/advisor
  */
+// Own site only (security step 2): the app is same-origin in
+// production; localhost stays for dev. No wildcard — a random website
+// must not be able to spend the madrasa's Gemini quota from a browser.
+const AI_ALLOWED_ORIGINS = new Set([
+  'https://ldsdma.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:3000',
+]);
+
 export async function handleAiAdvisorApi(req: IncomingMessage, res: ServerResponse) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const origin = String(req.headers.origin || '');
+  if (AI_ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
@@ -359,26 +386,58 @@ export async function handleAiAdvisorApi(req: IncomingMessage, res: ServerRespon
   try {
     const body = await parseJsonBody<AiAdvisorRequest>(req);
 
-    // SECURITY CHECK: Strictly only allow 'super_admin' or 'principal' (or roles containing principal/super_admin)
-    const role = (body.userRole || '').toLowerCase();
-    const isAllowedRole =
-      role.includes('admin') ||
-      role.includes('principal') ||
-      role.includes('মুহতামিম') ||
-      role.includes('সুপার') ||
-      role === 'role_principal' ||
-      role === 'role_super_admin' ||
-      role === 'super_admin';
-
-    if (!isAllowedRole) {
-      res.statusCode = 403;
+    // SECURITY (step 2, 17 Dec 2026): a real Firebase ID token decides
+    // who may call — the body's userRole is never trusted (anyone could
+    // write "principal" in it). Same verification pattern as
+    // server/adminApi.ts. Allowed: owner email, principal email, or an
+    // admin/principal custom claim.
+    const denyAi = (status: number, reply: string) => {
+      res.statusCode = status;
       res.setHeader('Content-Type', 'application/json');
-      res.end(
-        JSON.stringify({
-          status: 'unauthorized',
-          reply: 'দুঃখিত, এই ভার্চুয়াল প্রিন্সিপাল এআই সিস্টেমটি শুধুমাত্র প্রতিষ্ঠানের অধ্যক্ষ (Principal) এবং সুপার অ্যাডমিনদের প্রশাসনিক সিদ্ধান্তের জন্য সংরক্ষিত।'
-        } as AiAdvisorResponse)
-      );
+      res.end(JSON.stringify({ status: 'unauthorized', reply } as AiAdvisorResponse));
+    };
+    const authHeader = String(req.headers.authorization || '');
+    const idToken = authHeader.startsWith('Bearer ')
+      ? authHeader.slice('Bearer '.length).trim()
+      : String(body.idToken || '').trim();
+    if (!idToken) {
+      denyAi(401, 'দুঃখিত, AI সহকারী ব্যবহার করতে অধ্যক্ষ বা সুপার অ্যাডমিন অ্যাকাউন্টে লগইন থাকতে হবে।');
+      return;
+    }
+    const cred = getServiceAccountCredential();
+    if (!cred) {
+      // Cannot verify identity -> do not run open. Honest 503.
+      denyAi(503, 'AI সহকারীর পরিচয় যাচাই এখন সম্ভব হচ্ছে না — কিছুক্ষণ পর আবার চেষ্টা করুন।');
+      return;
+    }
+    const projectId = resolveProjectId(cred);
+    let decoded;
+    try {
+      const accessToken = await getServiceAccountAccessToken(cred);
+      decoded = await verifyFirebaseIdToken(idToken, projectId, {
+        lookupValidSince: async (uid: string) => {
+          const user = await lookupUserByUid(accessToken, projectId, uid);
+          return user ? (user.validSince ?? null) : null;
+        },
+      });
+    } catch (err: any) {
+      if (err instanceof TokenVerificationError) {
+        denyAi(err.statusCode, 'লগইনের মেয়াদ শেষ বা পরিচয় যাচাই হয়নি — আবার লগইন করে চেষ্টা করুন।');
+        return;
+      }
+      throw err;
+    }
+    const email = String(decoded.email || '').toLowerCase();
+    const claimRole = String(decoded.role || '').toLowerCase();
+    const isAllowedCaller =
+      email === SUPER_ADMIN_EMAIL.toLowerCase() ||
+      email === PRINCIPAL_EMAIL.toLowerCase() ||
+      decoded.isSuperAdmin === true ||
+      claimRole === 'admin' ||
+      claimRole === 'principal' ||
+      claimRole === 'super_admin';
+    if (!isAllowedCaller) {
+      denyAi(403, 'দুঃখিত, এই ভার্চুয়াল প্রিন্সিপাল এআই সিস্টেমটি শুধুমাত্র প্রতিষ্ঠানের অধ্যক্ষ (Principal) এবং সুপার অ্যাডমিনদের প্রশাসনিক সিদ্ধান্তের জন্য সংরক্ষিত।');
       return;
     }
 
