@@ -7,10 +7,16 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { toBengali } from '../../services/utils';
+import {
+  TRASH_GROUPS, TRASH_TYPE_LABELS, filterTrashItems, isRestorable, sortTrashItems,
+  trashGroupCounts, trashItemName, type TrashGroup, type TrashSort,
+} from '../../services/recycleBinView';
 import { getGoogleDriveBackupSettings } from '../../services/googleDriveBackupService';
 import type { AcademicTeacher, AppUser, Student, TrashItem } from '../../types';
 
@@ -264,47 +270,39 @@ export function StaffAnalyticsPage({ onDesktop }: Batch5SystemPageProps) {
 //    member_application entries are records only, never restored.
 // ---------------------------------------------------------------------------
 
-const TRASH_TYPE_LABELS: Record<TrashItem['type'], string> = {
-  student: 'শিক্ষার্থী',
-  subject: 'বিষয়',
-  exam: 'পরীক্ষা',
-  class: 'শ্রেণি',
-  transaction: 'লেনদেন',
-  section: 'শাখা',
-  teacher: 'শিক্ষক/কর্মী',
-  user: 'অ্যাকাউন্ট',
-  notice: 'নোটিশ',
-  member_application: 'বাতিল আবেদন',
-  calendar_event: 'ক্যালেন্ডার ঘটনা',
-};
-
-function trashItemName(item: TrashItem): string {
-  return (
-    item.data?.titleBn ||
-    item.data?.nameBn ||
-    item.data?.name ||
-    item.data?.title ||
-    item.data?.description ||
-    `আইটেম #${item.id.slice(0, 6)}`
-  );
-}
-
 export function RecycleBinPageMobile({ onDesktop }: Batch5SystemPageProps) {
-  const { trashBin, restoreFromTrash: restoreTrashItem, permanentlyDeleteTrashItem, isSuperAdmin } =
-    useApp();
+  const {
+    trashBin, restoreFromTrash: restoreTrashItem, permanentlyDeleteTrashItem,
+    restoreTrashItems, permanentlyDeleteTrashItems, emptyTrash, isSuperAdmin,
+  } = useApp();
+  const [group, setGroup] = useState<TrashGroup>('all');
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<TrashSort>('newest');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmBulk, setConfirmBulk] = useState<'restore' | 'delete' | null>(null);
+  // Two-step clear: 1 = explains with counts, 2 = final confirm.
+  const [clearStep, setClearStep] = useState<0 | 1 | 2>(0);
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const counts = useMemo(() => trashGroupCounts(trashBin), [trashBin]);
   const items = useMemo(
-    () =>
-      trashBin
-        .filter((t) => !t.removedAt)
-        .slice()
-        .sort((a, b) => String(b.deletedAt || '').localeCompare(String(a.deletedAt || ''))),
-    [trashBin],
+    () => sortTrashItems(filterTrashItems(trashBin, group, query), sort),
+    [trashBin, group, query, sort],
   );
+  const visibleCount = counts.all;
+  const selectedItems = items.filter((t) => selected.has(t.id));
+  const allVisibleSelected = items.length > 0 && items.every((t) => selected.has(t.id));
+
+  const toggleSelect = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const handleRestore = (item: TrashItem) => {
     const result = restoreTrashItem(item.id);
@@ -322,8 +320,8 @@ export function RecycleBinPageMobile({ onDesktop }: Batch5SystemPageProps) {
   };
 
   const handlePermanentDelete = async (item: TrashItem) => {
-    if (!isSuperAdmin || busyId) return;
-    setBusyId(item.id);
+    if (!isSuperAdmin || busy) return;
+    setBusy(true);
     try {
       const result = await permanentlyDeleteTrashItem(item.id);
       setConfirmDeleteId(null);
@@ -336,16 +334,73 @@ export function RecycleBinPageMobile({ onDesktop }: Batch5SystemPageProps) {
       setConfirmDeleteId(null);
       setMessage({ ok: false, text: 'স্থায়ীভাবে মোছা যায়নি — আবার চেষ্টা করুন।' });
     } finally {
-      setBusyId(null);
+      setBusy(false);
     }
   };
+
+  const handleBulk = async () => {
+    if (!confirmBulk || busy || selectedItems.length === 0) return;
+    const ids = selectedItems.map((t) => t.id);
+    setBusy(true);
+    try {
+      if (confirmBulk === 'restore') {
+        const result = restoreTrashItems(ids);
+        setConfirmBulk(null);
+        setSelected(new Set());
+        setMessage(
+          result.failed.length === 0
+            ? { ok: true, text: `${toBn(result.restoredCount)}টি আইটেম মূল সিস্টেমে ফিরিয়ে আনা হয়েছে।` }
+            : {
+                ok: false,
+                text: `${toBn(result.restoredCount)}টি ফিরিয়ে আনা হয়েছে, ${toBn(result.failed.length)}টি যায়নি — ${result.failed[0].message}`,
+              },
+        );
+      } else {
+        const result = await permanentlyDeleteTrashItems(ids);
+        setConfirmBulk(null);
+        if (!result.success) {
+          setMessage({ ok: false, text: result.message || 'স্থায়ীভাবে মোছা যায়নি — আবার চেষ্টা করুন।' });
+          return;
+        }
+        setSelected(new Set());
+        setMessage({ ok: true, text: `${toBn(result.deletedCount)}টি আইটেম স্থায়ীভাবে মুছে ফেলা হয়েছে।` });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (!isSuperAdmin || busy) return;
+    const count = visibleCount;
+    setBusy(true);
+    try {
+      const result = await emptyTrash();
+      setClearStep(0);
+      if (!result.success) {
+        setMessage({ ok: false, text: result.message || 'রিসাইকেল বিন পরিষ্কার করা যায়নি — আবার চেষ্টা করুন।' });
+        return;
+      }
+      setSelected(new Set());
+      setMessage({ ok: true, text: `রিসাইকেল বিনের ${toBn(count)}টি আইটেম স্থায়ীভাবে মুছে ফেলা হয়েছে।` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chipCls = (active: boolean) =>
+    `min-h-[36px] px-3 rounded-full text-[12px] font-black cursor-pointer active:scale-[0.97] transition-all border ${
+      active
+        ? 'bg-[var(--color-brand)] text-white border-transparent'
+        : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10 text-[#5b6478] dark:text-slate-300'
+    }`;
 
   return (
     <div className="space-y-3">
       <PageTitle
         icon={RotateCcw}
         title="রিসাইকেল বিন"
-        sub={`মোট ${toBn(items.length)}টি আইটেম · ভুল করে মোছা তথ্য এখান থেকে ফিরিয়ে আনা যায়`}
+        sub={`মোট ${toBn(visibleCount)}টি আইটেম · ভুল করে মোছা তথ্য এখান থেকে ফিরিয়ে আনা যায়`}
       />
 
       {message && (
@@ -360,116 +415,300 @@ export function RecycleBinPageMobile({ onDesktop }: Batch5SystemPageProps) {
         </section>
       )}
 
-      {!isSuperAdmin && (
+      {!isSuperAdmin && visibleCount > 0 && (
         <NoteCard>
           স্থায়ীভাবে মোছার অধিকার শুধু সুপার অ্যাডমিনের। আপনি আইটেম ফিরিয়ে আনতে পারবেন, কিন্তু
           স্থায়ীভাবে মুছতে পারবেন না।
         </NoteCard>
       )}
 
-      {items.length === 0 && (
-        <p className={`text-center text-xs font-bold py-6 ${mutedCls}`}>রিসাইকেল বিন সম্পূর্ণ ফাঁকা।</p>
+      {visibleCount > 0 && (
+        <section className={`${premiumCardCls} p-4 space-y-3`}>
+          <label className="flex items-center gap-2 px-3 min-h-[44px] rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10">
+            <Search size={15} className="text-[#7a847e] shrink-0" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="নাম, আইডি বা ইমেইল দিয়ে খুঁজুন…"
+              className="flex-1 min-w-0 bg-transparent outline-none text-[13px] font-semibold text-[#14201d] dark:text-white placeholder:text-[#7a847e]"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} className="text-[#7a847e] cursor-pointer" aria-label="খোঁজা মুছুন">
+                <X size={15} />
+              </button>
+            )}
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {TRASH_GROUPS.map((g) => (
+              <button key={g.id} type="button" className={chipCls(group === g.id)} onClick={() => setGroup(g.id)}>
+                {g.label} · {toBn(counts[g.id])}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {([
+              { id: 'newest', label: 'নতুন আগে' },
+              { id: 'oldest', label: 'পুরনো আগে' },
+              { id: 'name', label: 'নাম অনুযায়ী' },
+            ] as { id: TrashSort; label: string }[]).map((s) => (
+              <button key={s.id} type="button" className={chipCls(sort === s.id)} onClick={() => setSort(s.id)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
-      {items.map((item) => {
-        const name = trashItemName(item);
-        const restorable = item.type !== 'member_application';
-        return (
-          <article key={item.id} className={`${premiumCardCls} p-4 space-y-3`}>
-            <div className="flex items-start gap-3">
-              <span className="text-[10px] font-bold px-2 py-1 rounded-full shrink-0 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#5b6478] dark:text-slate-300">
-                {TRASH_TYPE_LABELS[item.type] || item.type}
-              </span>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-black truncate text-[#14201d] dark:text-white">{name}</p>
-                <p className={`text-[11px] font-semibold ${mutedCls}`}>
-                  {item.data?.studentId ? `আইডি: ${toBn(item.data.studentId)} · ` : ''}
-                  {item.data?.classLevel ? `${item.data.classLevel} · ` : ''}
-                  {item.deletedAt ? `মোছা হয়েছে: ${toBn(item.deletedAt)}` : 'মোছার তারিখ নেই'}
-                  {item.deletedBy ? ` · মুছেছেন: ${item.deletedBy}` : ''}
-                </p>
+      {visibleCount > 0 && items.length > 0 && (
+        <section className={`${premiumCardCls} p-4 space-y-2.5`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-[12px] font-black text-[#14201d] dark:text-[#e8ece9] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={() =>
+                  setSelected((prev) => {
+                    const next = new Set(prev);
+                    if (allVisibleSelected) items.forEach((t) => next.delete(t.id));
+                    else items.forEach((t) => next.add(t.id));
+                    return next;
+                  })
+                }
+                className="w-4 h-4 accent-teal-600 cursor-pointer"
+              />
+              দেখানো সব বাছুন
+            </label>
+            <span className={`text-[12px] font-semibold ${mutedCls}`}>নির্বাচিত {toBn(selectedItems.length)}টি</span>
+            {selectedItems.length > 0 && (
+              <button type="button" onClick={() => setSelected(new Set())} className="text-[12px] font-black text-[#7a847e] cursor-pointer">
+                নির্বাচন বাতিল
+              </button>
+            )}
+          </div>
+          {confirmBulk ? (
+            <div className="space-y-2">
+              <p className="text-[12px] font-bold text-rose-700 dark:text-rose-300">
+                {confirmBulk === 'restore'
+                  ? `নির্বাচিত ${toBn(selectedItems.length)}টি আইটেম মূল সিস্টেমে ফিরে যাবে। বাতিল আবেদন বা পরিচয়-সংঘর্ষ থাকলে সেগুলো বিনেই থাকবে।`
+                  : `সতর্কতা: নির্বাচিত ${toBn(selectedItems.length)}টি আইটেম স্থায়ীভাবে মুছে যাবে — আর ফিরিয়ে আনা যাবে না। নিশ্চিত তো?`}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={confirmBulk === 'restore' ? primaryBtnCls : dangerBtnCls}
+                  disabled={busy}
+                  onClick={() => void handleBulk()}
+                >
+                  {busy ? 'কাজ চলছে…' : confirmBulk === 'restore' ? 'হ্যাঁ, ফিরিয়ে আনুন' : 'হ্যাঁ, স্থায়ীভাবে মুছুন'}
+                </button>
+                <button type="button" className={softBtnCls} disabled={busy} onClick={() => setConfirmBulk(null)}>
+                  না, থাকুক
+                </button>
               </div>
             </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={primaryBtnCls}
+                disabled={selectedItems.length === 0 || busy}
+                onClick={() => setConfirmBulk('restore')}
+              >
+                <RotateCcw size={14} /> বাছাই করা ফিরিয়ে আনুন
+              </button>
+              <button
+                type="button"
+                className={dangerBtnCls}
+                disabled={selectedItems.length === 0 || busy || !isSuperAdmin}
+                onClick={() => setConfirmBulk('delete')}
+              >
+                <Trash2 size={14} /> বাছাই করা স্থায়ীভাবে মুছুন
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
-            {confirmRestoreId === item.id ? (
-              <div className="space-y-2">
-                <p className="text-[12px] font-bold text-[#14201d] dark:text-[#e8ece9]">
-                  "{name}" মূল সিস্টেমে ফিরিয়ে আনবেন?
-                </p>
-                <div className="flex gap-2">
-                  <button type="button" className={primaryBtnCls} onClick={() => handleRestore(item)}>
-                    হ্যাঁ, ফিরিয়ে আনুন
-                  </button>
-                  <button
-                    type="button"
-                    className={softBtnCls}
-                    onClick={() => setConfirmRestoreId(null)}
-                  >
-                    না
-                  </button>
+      {visibleCount === 0 ? (
+        <section className={`${premiumCardCls} p-8 flex flex-col items-center text-center space-y-2`}>
+          <span className="w-16 h-16 rounded-full bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center">
+            <Sparkles size={28} className="text-emerald-500 dark:text-emerald-400" />
+          </span>
+          <p className="text-sm font-black text-[#14201d] dark:text-white">রিসাইকেল বিন সম্পূর্ণ ফাঁকা</p>
+          <p className={`text-[12px] font-semibold ${mutedCls}`}>মুছে ফেলা তথ্য এখানে জমা হবে — দরকার হলে ফিরিয়ে আনা যাবে।</p>
+        </section>
+      ) : items.length === 0 ? (
+        <section className={`${premiumCardCls} p-8 flex flex-col items-center text-center space-y-2`}>
+          <Search size={24} className="text-[#7a847e]" />
+          <p className="text-sm font-black text-[#14201d] dark:text-white">এই খোঁজায় কিছু পাওয়া যায়নি</p>
+          <p className={`text-[12px] font-semibold ${mutedCls}`}>অন্য নাম বা আইডি দিয়ে খুঁজুন, অথবা ফিল্টার বদলান।</p>
+        </section>
+      ) : (
+        items.map((item) => {
+          const name = trashItemName(item);
+          const restorable = isRestorable(item);
+          return (
+            <article
+              key={item.id}
+              className={`${premiumCardCls} p-4 space-y-3 ${selected.has(item.id) ? 'border-teal-400 dark:border-teal-500/60' : ''}`}
+            >
+              <div className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={selected.has(item.id)}
+                  onChange={() => toggleSelect(item.id)}
+                  className="w-4 h-4 mt-1 accent-teal-600 cursor-pointer shrink-0"
+                  aria-label={`${name} বাছুন`}
+                />
+                <span className="text-[10px] font-bold px-2 py-1 rounded-full shrink-0 bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#5b6478] dark:text-slate-300">
+                  {TRASH_TYPE_LABELS[item.type] || item.type}
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-black truncate text-[#14201d] dark:text-white">{name}</p>
+                  <p className={`text-[11px] font-semibold ${mutedCls}`}>
+                    {item.data?.studentId ? `আইডি: ${toBn(item.data.studentId)} · ` : ''}
+                    {item.data?.employeeCode ? `কোড: ${item.data.employeeCode} · ` : ''}
+                    {item.data?.classLevel ? `${item.data.classLevel} · ` : ''}
+                    {item.deletedAt ? `মোছা হয়েছে: ${toBn(item.deletedAt)}` : 'মোছার তারিখ নেই'}
+                    {item.deletedBy ? ` · মুছেছেন: ${item.deletedBy}` : ''}
+                  </p>
                 </div>
               </div>
-            ) : confirmDeleteId === item.id ? (
-              <div className="space-y-2">
-                <p className="text-[12px] font-bold text-rose-700 dark:text-rose-300">
-                  সতর্কতা: "{name}" স্থায়ীভাবে মুছে যাবে — এরপর আর কোনোভাবেই ফিরিয়ে আনা যাবে না।
-                  নিশ্চিত তো?
-                </p>
+
+              {confirmRestoreId === item.id ? (
+                <div className="space-y-2">
+                  <p className="text-[12px] font-bold text-[#14201d] dark:text-[#e8ece9]">
+                    "{name}" মূল সিস্টেমে ফিরিয়ে আনবেন?
+                  </p>
+                  <div className="flex gap-2">
+                    <button type="button" className={primaryBtnCls} onClick={() => handleRestore(item)}>
+                      হ্যাঁ, ফিরিয়ে আনুন
+                    </button>
+                    <button type="button" className={softBtnCls} onClick={() => setConfirmRestoreId(null)}>
+                      না
+                    </button>
+                  </div>
+                </div>
+              ) : confirmDeleteId === item.id ? (
+                <div className="space-y-2">
+                  <p className="text-[12px] font-bold text-rose-700 dark:text-rose-300">
+                    সতর্কতা: "{name}" স্থায়ীভাবে মুছে যাবে — এরপর আর কোনোভাবেই ফিরিয়ে আনা যাবে না।
+                    নিশ্চিত তো?
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className={dangerBtnCls}
+                      disabled={busy}
+                      onClick={() => void handlePermanentDelete(item)}
+                    >
+                      <Trash2 size={14} />
+                      {busy ? 'মোছা হচ্ছে…' : 'হ্যাঁ, স্থায়ীভাবে মুছুন'}
+                    </button>
+                    <button
+                      type="button"
+                      className={softBtnCls}
+                      disabled={busy}
+                      onClick={() => setConfirmDeleteId(null)}
+                    >
+                      না, থাকুক
+                    </button>
+                  </div>
+                </div>
+              ) : (
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={dangerBtnCls}
-                    disabled={busyId === item.id}
-                    onClick={() => void handlePermanentDelete(item)}
-                  >
-                    <Trash2 size={14} />
-                    {busyId === item.id ? 'মোছা হচ্ছে…' : 'হ্যাঁ, স্থায়ীভাবে মুছুন'}
-                  </button>
-                  <button
-                    type="button"
-                    className={softBtnCls}
-                    disabled={busyId === item.id}
-                    onClick={() => setConfirmDeleteId(null)}
-                  >
-                    না, থাকুক
-                  </button>
+                  {restorable ? (
+                    <button
+                      type="button"
+                      className={primaryBtnCls}
+                      onClick={() => {
+                        setConfirmDeleteId(null);
+                        setConfirmRestoreId(item.id);
+                      }}
+                    >
+                      <RotateCcw size={14} /> ফিরিয়ে আনুন
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-bold px-3 py-2 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#7a847e] dark:text-slate-400">
+                      শুধু রেকর্ড — ফিরিয়ে আনা যায় না
+                    </span>
+                  )}
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      className="min-h-[44px] px-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-[12px] font-black cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+                      onClick={() => {
+                        setConfirmRestoreId(null);
+                        setConfirmDeleteId(item.id);
+                      }}
+                    >
+                      <Trash2 size={14} /> স্থায়ীভাবে মুছুন
+                    </button>
+                  )}
                 </div>
-              </div>
-            ) : (
+              )}
+            </article>
+          );
+        })
+      )}
+
+      {visibleCount > 0 && (
+        <section className="rounded-[20px] border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-4 space-y-2.5">
+          {clearStep === 0 ? (
+            <>
+              <button
+                type="button"
+                className={`${dangerBtnCls} w-full min-h-[48px]`}
+                disabled={!isSuperAdmin || busy}
+                onClick={() => setClearStep(1)}
+              >
+                <Trash2 size={15} /> সব পরিষ্কার করুন ({toBn(visibleCount)}টি)
+              </button>
+              {!isSuperAdmin && (
+                <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                  সব পরিষ্কার করতে সুপার অ্যাডমিন লগইন প্রয়োজন।
+                </p>
+              )}
+            </>
+          ) : clearStep === 1 ? (
+            <>
+              <p className="text-[12px] font-bold text-rose-800 dark:text-rose-200">
+                রিসাইকেল বিনের মোট {toBn(visibleCount)}টি আইটেম স্থায়ীভাবে মুছে যাবে — শিক্ষার্থী{' '}
+                {toBn(counts.student)}টি, শিক্ষক {toBn(counts.teacher)}টি, বিষয় {toBn(counts.subject)}টি,
+                পরীক্ষা {toBn(counts.exam)}টি, অন্যান্য {toBn(counts.other)}টি। এরপর আর কোনোটাই ফিরিয়ে
+                আনা যাবে না।
+              </p>
               <div className="flex flex-wrap gap-2">
-                {restorable ? (
-                  <button
-                    type="button"
-                    className={primaryBtnCls}
-                    onClick={() => {
-                      setConfirmDeleteId(null);
-                      setConfirmRestoreId(item.id);
-                    }}
-                  >
-                    <RotateCcw size={14} /> ফিরিয়ে আনুন
-                  </button>
-                ) : (
-                  <span className="text-[11px] font-bold px-3 py-2 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#7a847e] dark:text-slate-400">
-                    শুধু রেকর্ড — ফিরিয়ে আনা যায় না
-                  </span>
-                )}
-                {isSuperAdmin && (
-                  <button
-                    type="button"
-                    className="min-h-[44px] px-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-[12px] font-black cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
-                    onClick={() => {
-                      setConfirmRestoreId(null);
-                      setConfirmDeleteId(item.id);
-                    }}
-                  >
-                    <Trash2 size={14} /> স্থায়ীভাবে মুছুন
-                  </button>
-                )}
+                <button type="button" className={dangerBtnCls} disabled={busy} onClick={() => setClearStep(2)}>
+                  বুঝেছি, পরের ধাপে যান
+                </button>
+                <button type="button" className={softBtnCls} disabled={busy} onClick={() => setClearStep(0)}>
+                  না, থাকুক
+                </button>
               </div>
-            )}
-          </article>
-        );
-      })}
+            </>
+          ) : (
+            <>
+              <p className="text-[12px] font-black text-rose-800 dark:text-rose-200">
+                শেষ নিশ্চিতকরণ: নিশ্চিত তো? {toBn(visibleCount)}টি আইটেম এখনই স্থায়ীভাবে মুছে যাবে।
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={dangerBtnCls}
+                  disabled={busy}
+                  onClick={() => void handleClearAll()}
+                >
+                  <Trash2 size={14} /> {busy ? 'পরিষ্কার হচ্ছে…' : 'হ্যাঁ, সব পরিষ্কার করুন'}
+                </button>
+                <button type="button" className={softBtnCls} disabled={busy} onClick={() => setClearStep(0)}>
+                  না, থাকুক
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
       <DesktopDoor onDesktop={onDesktop} tab="recycle_bin" label="রিসাইকেল বিনের বিস্তারিত" />
     </div>
