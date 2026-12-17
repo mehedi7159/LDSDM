@@ -49,7 +49,7 @@ check('dues class chips', duesPage.includes('duesPageClass'));
 check('dues sort amount/oldest', duesPage.includes('duesPageSort') && duesPage.includes('সবচেয়ে পুরনো আগে'));
 check('dues cards: oldest month + amount', duesPage.includes('সবচেয়ে পুরনো') && duesPage.includes('totalAged'));
 check('collect preselected existing flow', duesPage.includes('handleSelectFeeStudent') && duesPage.includes("handleOpenModule('cashier_collect')"));
-check('call + WhatsApp on dues cards', duesPage.includes('tel:') && duesPage.includes('agedWhatsappLink'));
+check('call + SMS + WhatsApp on dues cards', duesPage.includes('callReminderLink') && duesPage.includes('smsReminderLink') && duesPage.includes('buildWhatsAppLink'));
 check('dues premium + dark parity', duesPage.includes('premiumCardCls') && duesPage.includes('dark:'));
 
 // 5. Finance page dues door routes to the dues page, no inline list.

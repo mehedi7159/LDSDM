@@ -1717,7 +1717,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                   <th className="py-3 px-3">শিক্ষার্থীর নাম ও জামাত</th>
                   <th className="py-3 px-3 text-center">আইডি / রোল</th>
                   <th className="py-3 px-3 text-center">পেমেন্ট প্যাটার্ন</th>
-                  <th className="py-3 px-3 text-right">প্রদেয় ফি</th>
+                  <th className="py-3 px-3 text-right">মাসিক ফি</th>
                   <th className="py-3 px-3 text-right">পরিশোধিত</th>
                   <th className="py-3 px-3 text-right">মোট বকেয়া</th>
                   <th className="py-3 px-3 text-center">অ্যাকশন</th>
@@ -1738,7 +1738,7 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                     // fee — aged-only ৳0 read as "Paid ✅" while the behavior
                     // badge said Chronic (never paid + owes this month).
                     const hasDue = item.totalDue > 0 || item.dueThisMonth > 0;
-                    const dueShown = item.totalDue > 0 ? item.totalDue : item.dueThisMonth;
+                    const dueShown = item.totalDue;
                     // Finished months only — the current month is not dues yet.
                     const dueMonthCount = item.agedMonths;
                     const hist = dueHistoryById.get(s.id);
@@ -1771,8 +1771,10 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                             <span>{isBn ? item.behaviorLabelBn : item.behaviorLabelEn}</span>
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-right font-mono font-bold text-slate-800 dark:text-slate-100">
-                          ৳{isBn ? formatBanglaNumber(item.monthlyExpected) : item.monthlyExpected.toLocaleString('en-IN')}
+                        <td className="py-3 px-3 text-right">
+                          <span className="inline-block rounded-lg bg-[var(--color-brand-light)] px-2 py-1 font-mono text-sm font-black text-[var(--color-brand)]">
+                            ৳{isBn ? formatBanglaNumber(item.monthlyExpected) : item.monthlyExpected.toLocaleString('en-IN')}
+                          </span>
                         </td>
                         <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
                           ৳{isBn ? formatBanglaNumber(item.paidThisMonth) : item.paidThisMonth.toLocaleString('en-IN')}
@@ -1780,13 +1782,14 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                         <td className="py-3 px-3 text-right font-mono font-black">
                           {hasDue ? (
                             <span className="inline-block text-right">
-                              <span className="text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 rounded border border-rose-200 dark:border-rose-800">
+                              <span className="text-base text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 rounded border border-rose-200 dark:border-rose-800">
                                 ৳{isBn ? formatBanglaNumber(dueShown) : dueShown.toLocaleString('en-IN')}
                               </span>
                               <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
                                 {item.totalDue > 0
                                   ? (isBn ? `${formatBanglaNumber(dueMonthCount)} মাসের বকেয়া` : `${dueMonthCount}-month due`)
-                                  : (isBn ? 'এই মাসের বকেয়া' : "This month's due")}
+                                  : (isBn ? 'শেষ হওয়া মাসের বকেয়া নেই' : 'No finished-month due')}
+                                {item.dueThisMonth > 0 && (isBn ? ` + চলতি মাস ৳${formatBanglaNumber(item.dueThisMonth)}` : ` + current month ৳${item.dueThisMonth.toLocaleString('en-IN')}`)}
                               </span>
                             </span>
                           ) : (
