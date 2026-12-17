@@ -6,10 +6,9 @@ import { useApp } from '../../context/AppContext';
 // reverses his 1 Nov server-only rule: ONLY server data was visible).
 //
 // - While the feeds have not hydrated but a saved local copy exists:
-//   children render over the saved copy + a slim banner naming the
-//   copy's saved date/time. The banner stays until a snapshot lands
-//   (dataSource flips to 'live') — and also when every feed settled
-//   by error, so no snapshot arrived at all.
+//   children render over the saved copy. No banner (Sagor, 17 Dec
+//   2026) — the topbar SyncStatusDot carries the honest state
+//   (yellow while on the saved copy, tap for last-sync time).
 // - Once hydrated with server data: children render directly
 //   (fragment) so parent layout classes like space-y keep working.
 // - No saved copy at all: a plain syncing panel naming the data
@@ -53,30 +52,16 @@ export const ServerUnavailablePanel: React.FC<{ dataNameBn?: string; dataNameEn?
 };
 
 export const ServerDataGate: React.FC<{ dataNameBn: string; dataNameEn: string; children: React.ReactNode }> = ({ dataNameBn, dataNameEn, children }) => {
-  const { cloudHydrated, cloudHydrationTimedOut, dataSource, cacheSavedAt, language } = useApp();
+  const { cloudHydrated, cloudHydrationTimedOut, dataSource, language } = useApp();
   const isBn = language === 'bn';
-  // Live data: children directly, no banner. The 'live' test matters:
+  // Live data: children directly. The 'live' test matters:
   // hydrated with no snapshot and no cache (every feed errored on a
   // fresh device) must NOT render empty children — it falls through
   // to the spinner / red panel instead.
   if (cloudHydrated && dataSource === 'live') return <>{children}</>;
-  // Saved copy: children over the cached rows + an honest banner
-  // naming the copy's saved date/time.
-  if (dataSource === 'cache') {
-    const savedAt = cacheSavedAt
-      ? new Date(cacheSavedAt).toLocaleString(isBn ? 'bn-BD' : 'en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-      : '—';
-    return (
-      <>
-        <div className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-2xl px-4 py-2.5 text-center">
-          <p className="text-xs font-bold text-teal-800 dark:text-teal-200">
-            {isBn ? `সংরক্ষিত তথ্য দেখানো হচ্ছে — শেষ সিঙ্ক ${savedAt}` : `Showing saved data — last synced ${savedAt}`}
-          </p>
-        </div>
-        {children}
-      </>
-    );
-  }
+  // Saved copy: children over the cached rows; the topbar sync dot
+  // (yellow, tap for last-sync time) is the honest signal now.
+  if (dataSource === 'cache') return <>{children}</>;
   if (cloudHydrationTimedOut) return <ServerUnavailablePanel dataNameBn={dataNameBn} dataNameEn={dataNameEn} />;
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 flex flex-col items-center gap-3 text-center">
