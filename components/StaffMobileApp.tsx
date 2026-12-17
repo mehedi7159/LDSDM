@@ -45,7 +45,7 @@ import { toAsciiDigits, resolveUniqueStudentId, nextFreeRoll } from '../services
 import { normalizeFeeArrangement, classFeeBase, toFeeNumber } from '../services/studentFeeArrangement';
 import { nextEmployeeCode } from '../services/staffCode';
 import { DESIGNATION_OPTIONS } from '../services/staffRole';
-import { ATTENDANCE_CLOUD_FAILURE_MESSAGE, MARKS_CLOUD_FAILURE_MESSAGE, LEAVE_CLOUD_FAILURE_MESSAGE, STAFF_CLOUD_FAILURE_MESSAGE, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE, feeCloudFailureMessage, RECEIPT_LOCAL_ONLY_NOTE, RETRY_LABEL } from '../services/cloudConfirm';
+import { ATTENDANCE_CLOUD_FAILURE_MESSAGE, MARKS_CLOUD_FAILURE_MESSAGE, LEAVE_CLOUD_FAILURE_MESSAGE, STAFF_CLOUD_FAILURE_MESSAGE, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE, EXAMS_CLOUD_FAILURE_MESSAGE, MARK_ENTRY_CLOUD_FAILURE_MESSAGE, feeCloudFailureMessage, RECEIPT_LOCAL_ONLY_NOTE, RETRY_LABEL } from '../services/cloudConfirm';
 import { paidExamFeeKeys, examFeePaidKey } from '../services/examFeeService';
 import { isMarkEntryAllowedForExam } from '../services/markEntryGate';
 import { STAFF_LEAVE_TYPE_OPTIONS, computeLeaveDays, buildStaffLeaveRequest, decideStaffLeave, sanitizeProfileEdit } from '../services/staffSelfService';
@@ -510,6 +510,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     bulkUpdateMarks,
     isRecordUnconfirmed,
     markEntryEnabled,
+    setMarkEntryEnabled,
+    confirmMarkEntryEnabledCloudSync,
+    updateExam,
+    confirmExamsCloudSync,
     language,
     setLanguage,
     hasPermission,
@@ -2098,6 +2102,71 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // card — তথ্য/যোগাযোগ on the front, সম্পাদনা/ডিলিট in the menu,
   // principal/admin home only (plain admin + super admin share it).
   const canManageTeachers = userRole === 'principal';
+  // Mobile marks-entry toggle (17 Dec 2026): principal/admin home only,
+  // same two switches desktop uses — global markEntryEnabled AND the
+  // exam's own markEntryAllowed. Opening an exam turns both on (other
+  // exams with their own toggle off stay closed); closing turns only
+  // this exam off. Confirm first; success only after cloud confirms;
+  // failure stays amber with Retry of the SAME payload (never a
+  // second toggle).
+  const canToggleMarkEntry = userRole === 'principal';
+  const [pendingMarkEntryToggle, setPendingMarkEntryToggle] = useState<{ exam: Exam; nextOpen: boolean } | null>(null);
+  const [markEntryToggleBusy, setMarkEntryToggleBusy] = useState(false);
+  const [markEntryToggleFailure, setMarkEntryToggleFailure] = useState<string | null>(null);
+  const [markEntryToggleSuccess, setMarkEntryToggleSuccess] = useState<string | null>(null);
+  const [markEntryToggleRetry, setMarkEntryToggleRetry] = useState<{ examId: string; nextOpen: boolean; exams: Exam[]; globalNext: boolean | null } | null>(null);
+  const confirmMarkEntryToggle = async (payload: { examId: string; nextOpen: boolean; exams?: Exam[]; globalNext?: boolean | null }) => {
+    if (markEntryToggleBusy) return;
+    setMarkEntryToggleBusy(true);
+    setMarkEntryToggleFailure(null);
+    setMarkEntryToggleSuccess(null);
+    let examsPayload = payload.exams || null;
+    let globalNext = payload.globalNext ?? null;
+    if (!examsPayload) {
+      const exam = exams.find(e => e.id === payload.examId);
+      if (!exam) {
+        setMarkEntryToggleBusy(false);
+        setMarkEntryToggleFailure(isEn ? 'Exam not found — nothing was changed.' : 'পরীক্ষাটি পাওয়া যায়নি — কিছু বদলায়নি।');
+        return;
+      }
+      const saved = updateExam(payload.nextOpen ? { ...exam, markEntryAllowed: true } : { ...exam, markEntryAllowed: false });
+      if (saved.error || !saved.exam) {
+        setMarkEntryToggleBusy(false);
+        setMarkEntryToggleFailure(saved.error || EXAMS_CLOUD_FAILURE_MESSAGE);
+        return;
+      }
+      examsPayload = saved.exams;
+      if (payload.nextOpen && markEntryEnabled === false) {
+        globalNext = true;
+        setMarkEntryEnabled(true);
+      }
+    }
+    let failure: string | null = null;
+    if (globalNext !== null) {
+      try {
+        const r = await confirmMarkEntryEnabledCloudSync(globalNext);
+        if (!r.success) failure = r.message || MARK_ENTRY_CLOUD_FAILURE_MESSAGE;
+      } catch { failure = MARK_ENTRY_CLOUD_FAILURE_MESSAGE; }
+    }
+    try {
+      const r = await confirmExamsCloudSync(examsPayload);
+      if (!r.success) failure = failure || r.message || EXAMS_CLOUD_FAILURE_MESSAGE;
+    } catch { failure = failure || EXAMS_CLOUD_FAILURE_MESSAGE; }
+    setMarkEntryToggleBusy(false);
+    setPendingMarkEntryToggle(null);
+    if (!failure) {
+      setMarkEntryToggleRetry(null);
+      setMarkEntryToggleSuccess(payload.nextOpen
+        ? (isEn ? 'Marks entry opened — confirmed in the cloud.' : 'নম্বর এন্ট্রি খোলা হয়েছে — cloud-এ নিশ্চিত হয়েছে।')
+        : (isEn ? 'Marks entry closed — confirmed in the cloud.' : 'নম্বর এন্ট্রি বন্ধ করা হয়েছে — cloud-এ নিশ্চিত হয়েছে।'));
+    } else {
+      setMarkEntryToggleRetry({ examId: payload.examId, nextOpen: payload.nextOpen, exams: examsPayload, globalNext });
+      setMarkEntryToggleFailure(failure);
+    }
+  };
+  const retryMarkEntryToggle = () => {
+    if (markEntryToggleRetry) void confirmMarkEntryToggle(markEntryToggleRetry);
+  };
   const [teacherMenuId, setTeacherMenuId] = useState<string | null>(null);
   const [selectedMobileTeacher, setSelectedMobileTeacher] = useState<typeof teachers[number] | null>(null);
   const [teacherToDelete, setTeacherToDelete] = useState<typeof teachers[number] | null>(null);
@@ -7247,6 +7316,45 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <span className={`inline-block px-3 py-1.5 rounded-full text-[11px] font-black ${open ? 'bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300' : 'bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300'}`}>
                       নম্বর এন্ট্রি {open ? 'খোলা' : 'বন্ধ'}
                     </span>
+                    {canToggleMarkEntry && (
+                      <div className="pt-1 space-y-2">
+                        <button
+                          type="button"
+                          data-mobile-mark-entry-toggle
+                          aria-pressed={open}
+                          disabled={markEntryToggleBusy}
+                          onClick={() => { setMarkEntryToggleFailure(null); setMarkEntryToggleSuccess(null); setPendingMarkEntryToggle({ exam: selected, nextOpen: !open }); }}
+                          className={`w-full min-h-[48px] rounded-2xl text-sm font-black cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 ${open ? 'bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300' : 'brand-flat text-white'}`}
+                        >
+                          {markEntryToggleBusy ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : open ? (isEn ? 'Close marks entry' : 'নম্বর এন্ট্রি বন্ধ করুন') : (isEn ? 'Open marks entry' : 'নম্বর এন্ট্রি খুলুন')}
+                        </button>
+                        {markEntryEnabled === false && (
+                          <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">{isEn ? 'The master switch for all exams is off. Opening this exam turns it on too; exams closed individually stay closed.' : 'সব পরীক্ষার সার্বিক সুইচ বন্ধ আছে। এই পরীক্ষা খুললে সেটাও খুলে যাবে; যেসব পরীক্ষা আলাদাভাবে বন্ধ, সেগুলো বন্ধই থাকবে।'}</p>
+                        )}
+                        {markEntryToggleFailure && (
+                          <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold flex items-start gap-2">
+                            <span className="flex-1">{markEntryToggleFailure}</span>
+                            <button type="button" onClick={retryMarkEntryToggle} disabled={markEntryToggleBusy} className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold disabled:opacity-50 cursor-pointer">{RETRY_LABEL}</button>
+                          </div>
+                        )}
+                        {markEntryToggleSuccess && (
+                          <p className="p-3 rounded-2xl bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300 text-xs font-bold">{markEntryToggleSuccess}</p>
+                        )}
+                      </div>
+                    )}
+                    <ConfirmDialog
+                      isOpen={!!pendingMarkEntryToggle}
+                      onClose={() => { if (!markEntryToggleBusy) setPendingMarkEntryToggle(null); }}
+                      onConfirm={() => { if (pendingMarkEntryToggle) void confirmMarkEntryToggle({ examId: pendingMarkEntryToggle.exam.id, nextOpen: pendingMarkEntryToggle.nextOpen }); }}
+                      title={pendingMarkEntryToggle?.nextOpen ? (isEn ? 'Open marks entry?' : 'নম্বর এন্ট্রি খুলবেন?') : (isEn ? 'Close marks entry?' : 'নম্বর এন্ট্রি বন্ধ করবেন?')}
+                      message={pendingMarkEntryToggle?.nextOpen
+                        ? (isEn ? 'Teachers will be able to enter marks for this exam. If the master switch is off, it will be turned on too; exams closed individually stay closed.' : 'শিক্ষকরা এই পরীক্ষায় নম্বর তুলতে পারবেন। সার্বিক সুইচ বন্ধ থাকলে সেটাও খুলে যাবে; যেসব পরীক্ষা আলাদাভাবে বন্ধ, সেগুলো বন্ধই থাকবে।')
+                        : (isEn ? 'Nobody will be able to enter marks for this exam. Other exams stay as they are.' : 'এই পরীক্ষায় কেউ নম্বর তুলতে পারবে না। অন্য পরীক্ষাগুলো আগের মতোই থাকবে।')}
+                      highlightText={pendingMarkEntryToggle ? (pendingMarkEntryToggle.exam.nameBn || pendingMarkEntryToggle.exam.name) : undefined}
+                      variant={pendingMarkEntryToggle?.nextOpen ? 'primary' : 'warning'}
+                      confirmLabel={pendingMarkEntryToggle?.nextOpen ? (isEn ? 'Open' : 'খুলুন') : (isEn ? 'Close' : 'বন্ধ করুন')}
+                      isLoading={markEntryToggleBusy}
+                    />
                     <div className="grid grid-cols-2 gap-2 pt-2">
                       <button type="button" onClick={() => { setSelectedExamId(selected.id); handleOpenModule('teacher_marks'); }} className="min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">নম্বর এন্ট্রি</button>
                       <button type="button" onClick={() => openDesktopModule('results')} className="min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">ফলাফল ও মার্কশিট</button>
