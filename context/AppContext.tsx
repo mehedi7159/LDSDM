@@ -498,6 +498,8 @@ interface AppContextType extends AppState {
   togglePinNotice: (id: string) => void;
   restoreFromTrash: (trashId: string) => { success: boolean; message?: string; pairedRestored?: boolean };
   permanentlyDeleteTrashItem: (trashId: string) => Promise<CloudConfirmResult>;
+  restoreTrashItems: (trashIds: string[]) => { success: boolean; restoredCount: number; failed: { id: string; message: string }[] };
+  permanentlyDeleteTrashItems: (trashIds: string[]) => Promise<CloudConfirmResult & { deletedCount: number }>;
   restoreAllFromTrash: () => void;
   emptyTrash: () => Promise<CloudConfirmResult>;
   bulkPromoteStudents: (updatedStudents: Student[], historyRecord: PromotionHistoryRecord) => Promise<void>;
@@ -9169,7 +9171,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const restoreFieldByType: Record<string, string> = {
       student: 'students', subject: 'subjects', exam: 'exams', class: 'classes',
       transaction: 'transactions', section: 'sections', teacher: 'teachers',
-      user: 'users', notice: 'notices',
+      user: 'users', notice: 'notices', calendar_event: 'calendarEvents',
     };
     trashBin.forEach(item => {
       const field = restoreFieldByType[item.type];
@@ -9203,6 +9205,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       } else if (item.type === 'notice') {
         setNotices(prev => [...prev, item.data]);
         pushUpsert('notices', item.data);
+      } else if (item.type === 'calendar_event') {
+        setCalendarEvents(prev => [...prev, item.data]);
+        pushUpsert('calendarEvents', item.data);
+        academicScheduleService.saveCalendarEvent(item.data);
       }
       // member_application items are records, not restores — skipped
       // here and kept in the bin below (see restoreFromTrash).
@@ -9232,6 +9238,97 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       setTrashBin(prev => [...removed.filter(t => !prev.some(p => p.id === t.id)), ...prev]);
     }
     return result;
+  };
+
+  // Bulk restore (17 Dec 2026 recycle-bin upgrade): the same
+  // planTrashRestore rules as a single restore — paired teacher/login,
+  // duplicate clash blocks that item only, member_application stays a
+  // record — planned against EVOLVING working lists so selecting both
+  // halves of a pair (or two clashing records) can never duplicate.
+  // One trash-op cloud write for the whole selection; failures are
+  // reported per item, never claimed as restored.
+  const restoreTrashItems = (trashIds: string[]) => {
+    const fieldByType: Record<string, string> = {
+      student: 'students', subject: 'subjects', exam: 'exams', class: 'classes',
+      transaction: 'transactions', section: 'sections', teacher: 'teachers',
+      user: 'users', notice: 'notices', calendar_event: 'calendarEvents',
+    };
+    let workingBin = trashBin.filter(t => !(t as any).removedAt);
+    const live: Record<string, any[]> = {
+      students: [...students], teachers: [...teachers], users: [...users],
+      subjects: [...subjects], exams: [...exams], classes: [...classes],
+      sections: [...sections], transactions: [...transactions], notices: [...notices],
+      calendarEvents: [...calendarEvents],
+    };
+    const changed = new Set<string>();
+    const upserts: Record<string, any[]> = {};
+    const restoreIds: string[] = [];
+    const failed: { id: string; message: string }[] = [];
+    let restoredCount = 0;
+
+    for (const trashId of trashIds) {
+      const item = workingBin.find(t => t.id === trashId);
+      if (!item) continue; // already came back as a pair partner
+      if (item.type === 'member_application') {
+        failed.push({ id: trashId, message: 'বাতিল আবেদন শুধু রেকর্ড — ফিরিয়ে আনা যায় না।' });
+        continue;
+      }
+      const plan = planTrashRestore(workingBin, item, live);
+      if (plan.clash) {
+        failed.push({ id: trashId, message: plan.clash });
+        continue;
+      }
+      for (const entry of plan.toRestore) {
+        const field = fieldByType[entry.type];
+        if (!field) continue;
+        if (entry.data?.id) removePendingDeletePayload(field, [String(entry.data.id)]);
+        const restoredData = entry.type === 'student' && plan.reassignedStudentId?.trashId === entry.id
+          ? { ...entry.data, studentId: plan.reassignedStudentId.newStudentId }
+          : entry.data;
+        if (field === 'transactions') live[field].unshift(restoredData);
+        else live[field].push(restoredData);
+        changed.add(field);
+        (upserts[field] || (upserts[field] = [])).push(restoredData);
+        if (entry.type === 'calendar_event') academicScheduleService.saveCalendarEvent(restoredData);
+        restoreIds.push(entry.id);
+        restoredCount++;
+      }
+      workingBin = workingBin.filter(t => !plan.toRestore.some(p => p.id === t.id));
+    }
+
+    if (restoreIds.length > 0) {
+      if (changed.has('students')) setStudents(live.students);
+      if (changed.has('teachers')) setTeachers(live.teachers);
+      if (changed.has('users')) setUsers(live.users);
+      if (changed.has('subjects')) setSubjects(live.subjects);
+      if (changed.has('exams')) setExams(live.exams);
+      if (changed.has('classes')) setClasses(live.classes);
+      if (changed.has('sections')) setSections(live.sections);
+      if (changed.has('transactions')) setTransactions(live.transactions);
+      if (changed.has('notices')) setNotices(live.notices);
+      if (changed.has('calendarEvents')) setCalendarEvents(live.calendarEvents);
+      setTrashBin(prev => prev.filter(t => !restoreIds.includes(t.id)));
+      void confirmTrashOpCloudSync(restoreIds, upserts, TRASH_CLOUD_FAILURE_MESSAGE);
+    }
+    return { success: failed.length === 0, restoredCount, failed };
+  };
+
+  // Bulk permanent delete: one awaited trash-op confirm for the whole
+  // selection (super-admin gate stays at the UI + Firestore Rules —
+  // a denied write restores every entry visibly, same as single).
+  const permanentlyDeleteTrashItems = async (trashIds: string[]) => {
+    const removed = trashBin.filter(t => trashIds.includes(t.id) && !(t as any).removedAt);
+    if (removed.length === 0) return { success: true, deletedCount: 0 };
+    const dataIds = removed.map(t => t.data?.id).filter(Boolean).map(String);
+    if (dataIds.length > 0) voidQueuedRestoreUpsertsForKeys(dataIds);
+    const removedIds = removed.map(t => t.id);
+    setTrashBin(prev => prev.filter(t => !removedIds.includes(t.id)));
+    const result = await confirmTrashOpCloudSync(removedIds, {}, TRASH_CLOUD_FAILURE_MESSAGE);
+    if (!result.success) {
+      setTrashBin(prev => [...removed.filter(t => !prev.some(p => p.id === t.id)), ...prev]);
+      return { ...result, deletedCount: 0 };
+    }
+    return { ...result, deletedCount: removed.length };
   };
 
   const updateRemark = (studentId: string, examId: string, data: Partial<RemarkRecord>) => {
@@ -9470,6 +9567,8 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       updateFeeTypes,
       restoreFromTrash,
       permanentlyDeleteTrashItem,
+      restoreTrashItems,
+      permanentlyDeleteTrashItems,
       restoreAllFromTrash,
       emptyTrash,
       bulkPromoteStudents,
