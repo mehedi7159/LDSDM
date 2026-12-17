@@ -79,6 +79,7 @@ import {
   validateDeleteOp,
 } from './mainStoreWrite';
 import { fieldKeyFn, markRecordsDeleted, unmarkRecordsDeleted, isRecordDeleted } from './payloadQueue';
+import { syncStaffRoleDocs } from './staffRoles';
 
 export const ATTENDANCE_CLOUD_FAILURE_MESSAGE =
   'হাজিরা এই ফোনে সংরক্ষিত হয়েছে, কিন্তু cloud-এ যায়নি — ইন্টারনেট/লগইন যাচাই করে আবার চেষ্টা করুন।';
@@ -845,6 +846,8 @@ export async function writeStaffFieldsToCloud(
     if (safeUsers.length > 0) {
       assertUpsertRecords('users', safeUsers as any, fieldKeyFn('users'));
       await writeUsersToCollection(safeUsers);
+      // Security step 5: keep the rules role registry in step.
+      await syncStaffRoleDocs(safeUsers);
     }
   };
   await withTimeout(
