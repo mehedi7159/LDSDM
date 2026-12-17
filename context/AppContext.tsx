@@ -59,6 +59,7 @@ import {
   isRoleResolvedFor
 } from '../services/roleResolution';
 import { SUPER_ADMIN_EMAIL } from '../services/appConfig';
+import { syncStaffRoleDocs } from '../services/staffRoles';
 import type { FeeTypeDef } from '../services/feeTypes';
 import { DEFAULT_FEE_TYPES, BANNER_CLASS_FEES, isUnmigratedLegacyPlayStructure } from '../services/feeTypes';
 import {
@@ -1179,6 +1180,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // compute locally (super_admin, or the owner's email).
   const isOwnerAdmin = isSuperAdmin || (authUser?.email || adminEmail || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
 
+
   // NOTE: `currentRole`, `authContext` and `hasPermission` are derived
   // further below, immediately after `currentUser` is computed — role
   // resolution must read the signed-in account (built from `users`
@@ -1469,6 +1471,17 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     } catch (e) {}
     return defaultAppUsers;
   });
+  // Security step 5 backfill: principal/owner opening the app fills the
+  // staffRoles registry for every existing staff account, so publishing
+  // the role rules never locks out current teachers/cashiers.
+  const staffRolesBackfilledRef = useRef(false);
+  useEffect(() => {
+    if (staffRolesBackfilledRef.current || !authUser?.email || users.length === 0) return;
+    const email = authUser.email.toLowerCase();
+    if (email !== SUPER_ADMIN_EMAIL.toLowerCase() && email !== 'ldsdm.2003@gmail.com') return;
+    staffRolesBackfilledRef.current = true;
+    void syncStaffRoleDocs(users);
+  }, [authUser?.email, users]);
 
   useEffect(() => {
     try {

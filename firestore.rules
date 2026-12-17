@@ -1,7 +1,25 @@
 rules_version = '2';
 
 // ============================================================================
-// LDSDM — Corrected Firestore Rules
+// LDSDM — Firestore Rules, security steps 4-5 (17 Dec 2026, PREPARED,
+// publish only on Sagor's word after staffRoles backfill is verified).
+//
+// Step 4: main_store no longer world-readable; backup delete owner-only;
+//         public_portal write principal/owner only.
+//         NOTE: main_store read/write stays principal+owner (not owner
+//         only) because trash/delete writers still read-modify-write it
+//         (services/cloudConfirm.ts writeDeleteOp/writeTrashOp). Owner-
+//         only would break principal delete/restore. Public exposure —
+//         the actual hole — is closed either way.
+// Step 5: role-based writes. Role registry:
+//         institutions/{id}/staffRoles/{email-lowercase} { roles: [...] }
+//         written only by principal/owner (app syncs it on staff save +
+//         principal-login backfill). Principal/owner are recognised by
+//         email directly, so a missing/wrong role doc can never lock
+//         them out. No role doc = read-only (writes queue amber in app,
+//         data not lost). Reads stay authenticated (step 6 later).
+//         Permanent delete stays owner-only everywhere.
+// Rollback: republish the previous rules text (kept with date) — 1 min.
 // ============================================================================
 
 service cloud.firestore {
@@ -12,38 +30,112 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Owner = super_admin. The null guard keeps anonymous requests denied
-    // instead of erroring on request.auth.token.
-    function isSuperAdmin() {
-      return request.auth != null
-        && request.auth.token.email.lower() == 'mehedihasansagor26@gmail.com';
+    function authEmail() {
+      return request.auth != null && request.auth.token.email != null
+        ? request.auth.token.email.lower()
+        : '';
     }
 
-    // ---------- public portal (no login needed) ----------
+    // Owner = super_admin.
+    function isSuperAdmin() {
+      return authEmail() == 'mehedihasansagor26@gmail.com';
+    }
+
+    function isPrincipal() {
+      return authEmail() == 'ldsdm.2003@gmail.com';
+    }
+
+    function isPrincipalOrOwner() {
+      return isPrincipal() || isSuperAdmin();
+    }
+
+    // Role registry lookup. Missing doc / missing email => no roles.
+    function staffRoles(institutionId) {
+      let path = /databases/$(database)/documents/institutions/$(institutionId)/staffRoles/$(authEmail());
+      return authEmail() != '' && exists(path)
+        ? get(path).data.get('roles', [])
+        : [];
+    }
+
+    function hasRole(institutionId, role) {
+      return role in staffRoles(institutionId);
+    }
+
+    function isTeacher(institutionId) {
+      return hasRole(institutionId, 'teacher') || hasRole(institutionId, 'staff');
+    }
+
+    function isCashier(institutionId) {
+      return hasRole(institutionId, 'accountant') || hasRole(institutionId, 'cashier');
+    }
+
+    // Teacher: attendance + marks + own leave + guardian alerts + trash.
+    function teacherCanWrite(collectionName) {
+      return collectionName in [
+        'dailyStudentAttendance', 'marks', 'remarks',
+        'staffLeaves', 'guardianMessages', 'trash'
+      ];
+    }
+
+    // Cashier: finance + payment submissions + alerts + trash.
+    function cashierCanWrite(collectionName) {
+      return collectionName in [
+        'transactions', 'trxSubmissions',
+        'guardianMessages', 'staffLeaves', 'trash'
+      ];
+    }
+
+    function canWriteCollection(institutionId, collectionName) {
+      return isPrincipalOrOwner()
+        || (isTeacher(institutionId) && teacherCanWrite(collectionName))
+        || (isCashier(institutionId) && cashierCanWrite(collectionName));
+    }
+
+    // ---------- public portal (no login needed to READ) ----------
     match /institution/public_portal {
       allow read: if true;
-      allow create, update: if isAuthenticated();
+      allow create, update: if isPrincipalOrOwner();
       allow delete: if isSuperAdmin();
     }
 
-    // ---------- full store ----------
+    // ---------- legacy full store (frozen; trash writers still touch) ----------
     match /institution/main_store {
-      allow read: if true;
-      allow create, update: if isAuthenticated();
+      allow read, create, update: if isPrincipalOrOwner();
       allow delete: if isSuperAdmin();
     }
 
     // ---------- admin marker documents ----------
     match /admins/{uid} {
       allow read: if isSuperAdmin() || (isAuthenticated() && request.auth.uid == uid);
-      allow create, update: if isAuthenticated() && request.auth.uid == uid;
+      allow create, update: if isPrincipalOrOwner()
+        || (isAuthenticated() && request.auth.uid == uid);
       allow delete: if isSuperAdmin();
     }
 
-    // ---------- RBAC: members + roles ----------
+    // ---------- role registry (step 5) ----------
+    match /institutions/{institutionId}/staffRoles/{email} {
+      allow read: if isAuthenticated();
+      allow create, update: if isPrincipalOrOwner();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---------- institution data: role-based writes ----------
+    match /institutions/{institutionId}/{collectionName}/{docId} {
+      allow read: if isAuthenticated();
+      allow create, update: if canWriteCollection(institutionId, collectionName);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Institution root doc + anything deeper than one collection level:
+    // principal/owner write, authenticated read, owner delete.
+    match /institutions/{institutionId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isPrincipalOrOwner();
+      allow delete: if isSuperAdmin();
+    }
     match /institutions/{institutionId}/{document=**} {
       allow read: if isAuthenticated();
-      allow create, update: if isAuthenticated();
+      allow create, update: if isPrincipalOrOwner();
       allow delete: if isSuperAdmin();
     }
 
@@ -51,7 +143,7 @@ service cloud.firestore {
     match /cloud_snapshots/{snapshotId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated();
-      allow delete: if isAuthenticated();
+      allow delete: if isSuperAdmin();
     }
 
     // ---------- platform audit log (append-only) ----------
