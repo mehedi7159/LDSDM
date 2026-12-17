@@ -52,6 +52,7 @@ import { ServerDataGate } from '../ui/ServerDataGate';
 import { useTheme } from '../../context/ThemeContext';
 import { SchoolProfile } from '../../types';
 import { RETRY_LABEL, SCHOOL_PROFILE_CLOUD_FAILURE_MESSAGE } from '../../services/cloudConfirm';
+import { TEACHER_HOME_PHASES, resolveTeacherHomeAction } from '../../services/teacherHomeAction';
 
 export type ReportsSettingsSubTab = 
   | 'notices' 
@@ -859,6 +860,62 @@ export const ReportsSettingsManager: React.FC<ReportsSettingsManagerProps> = ({
                 />
               </div>
 
+            </div>
+
+            {/* Teacher home big button (Sagor, 17 Dec): principal/admin
+                picks the phase + exam; saved with the profile form. */}
+            <div className="pt-6 border-t border-slate-100 dark:border-slate-800">
+              <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                {isBn ? 'শিক্ষকের হোম বাটন' : 'Teacher Home Button'}
+              </h4>
+              <p className="text-[12px] font-semibold text-slate-500 dark:text-slate-400 mb-3">
+                {isBn
+                  ? 'শিক্ষকের হোমে এখন কোন বড় বাটন থাকবে, তা এখান থেকে ঠিক করুন।'
+                  : 'Choose the big button on the teacher home right now.'}
+                {resolveTeacherHomeAction(profileData.teacherHomeAction, exams).isDefault
+                  ? (isBn ? ' এখনো কিছু বাছাই হয়নি — আপাতত নম্বর এন্ট্রি (বার্ষিক পরীক্ষা) চলছে।' : ' Nothing chosen yet — marks entry (annual exam) for now.')
+                  : ''}
+              </p>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {TEACHER_HOME_PHASES.map(p => {
+                  const active = resolveTeacherHomeAction(profileData.teacherHomeAction, exams).phase === p.id;
+                  return (
+                    <button key={p.id} type="button"
+                      onClick={() => setProfileData(prev => ({
+                        ...prev,
+                        teacherHomeAction: {
+                          phase: p.id,
+                          examId: prev.teacherHomeAction?.examId || resolveTeacherHomeAction(prev.teacherHomeAction, exams).exam?.id,
+                        },
+                      }))}
+                      className={`min-h-[44px] px-4 rounded-full text-[13px] font-black cursor-pointer border ${active ? 'bg-[var(--color-brand)] text-white border-transparent' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800'}`}>
+                      {isBn ? p.labelBn : p.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
+              {resolveTeacherHomeAction(profileData.teacherHomeAction, exams).phase !== 'off' && (
+                <div className="max-w-md">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1.5">
+                    {isBn ? 'কোন পরীক্ষার জন্য' : 'For Which Exam'}
+                  </label>
+                  <select
+                    value={profileData.teacherHomeAction?.examId || resolveTeacherHomeAction(profileData.teacherHomeAction, exams).exam?.id || ''}
+                    onChange={e => setProfileData(prev => ({
+                      ...prev,
+                      teacherHomeAction: {
+                        phase: resolveTeacherHomeAction(prev.teacherHomeAction, exams).phase,
+                        examId: e.target.value,
+                      },
+                    }))}
+                    className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)] bg-slate-50 dark:bg-slate-800/60 focus:bg-white"
+                  >
+                    {exams.filter(e => e.status !== 'ARCHIVED').map(e => (
+                      <option key={e.id} value={e.id}>{e.nameBn || e.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             {/* Official Letterhead Live Preview */}
