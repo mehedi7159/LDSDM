@@ -44,7 +44,8 @@ import { StaffAnalyticsPage, RecycleBinPageMobile, SuperadminAuditPage, Diagnost
 import { toAsciiDigits, resolveUniqueStudentId, nextFreeRoll } from '../services/studentService';
 import { normalizeFeeArrangement, classFeeBase, toFeeNumber } from '../services/studentFeeArrangement';
 import { nextEmployeeCode } from '../services/staffCode';
-import { dueMonthChipLabel, dueCardTotals, smsReminderLink } from '../services/feeDueCard';
+import { dueMonthChipLabel, dueCardTotals, smsReminderLink, callReminderLink } from '../services/feeDueCard';
+import { buildWhatsAppLink } from '../services/guardianMessageRules';
 import { DESIGNATION_OPTIONS } from '../services/staffRole';
 import { ATTENDANCE_CLOUD_FAILURE_MESSAGE, MARKS_CLOUD_FAILURE_MESSAGE, LEAVE_CLOUD_FAILURE_MESSAGE, STAFF_CLOUD_FAILURE_MESSAGE, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE, EXAMS_CLOUD_FAILURE_MESSAGE, MARK_ENTRY_CLOUD_FAILURE_MESSAGE, feeCloudFailureMessage, RECEIPT_LOCAL_ONLY_NOTE, RETRY_LABEL } from '../services/cloudConfirm';
 import { paidExamFeeKeys, examFeePaidKey } from '../services/examFeeService';
@@ -4160,6 +4161,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (!feeStudentId) return null;
     return allDuesSummary.profiles.find(p => p.student.id === feeStudentId) || null;
   }, [allDuesSummary, feeStudentId]);
+  const selectedFeeAging = selectedFeeProfile ? agingByStudent.get(selectedFeeProfile.student.id) : undefined;
 
   const handleSelectFeeStudent = (profile: StudentDueProfile) => {
     setFeeStudentId(profile.student.id);
@@ -5428,28 +5430,24 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                               <p className="text-[11px] text-[#8a93a8]">রোল: {toBn(st.roll || st.rollNumber || '—')} • পিতা: {st.fatherNameBn || st.fatherName || '—'}</p>
                             </div>
                           </div>
-                          <span className={`text-[11px] font-black px-2.5 py-1.5 rounded-xl shrink-0 ${
-                            hasDue ? 'bg-[#fee2e2] text-[#991b1b] dark:bg-rose-500/15 dark:text-rose-300' : 'bg-[#d1fae5] text-[#065f46] dark:bg-emerald-500/15 dark:text-emerald-300'
-                          }`}>
-                            {hasDue ? `${duesViewMonth === currentMonthStr ? 'চলতি মাসের ফি' : 'বকেয়া'} ৳${toBn(p.dueThisMonth.toLocaleString('en-IN'))}` : 'পরিশোধিত ✓'}
-                          </span>
+                          <div className="text-right shrink-0">
+                            <p className="text-[10px] font-black text-[#8a93a8]">মোট বকেয়া</p>
+                            <p className={`text-[20px] font-black tabular-nums leading-tight ${agedTotal > 0 ? 'text-[#dc2626] dark:text-rose-300' : 'text-[#059669] dark:text-emerald-300'}`}>৳{toBn(agedTotal.toLocaleString('en-IN'))}</p>
+                          </div>
                         </div>
 
-                        <div className={`grid grid-cols-2 gap-2 p-2.5 rounded-2xl ${softBg} text-[11px]`}>
-                          <div>
-                            <span className="text-[#8a93a8]">মাসিক ধার্য: </span>
-                            <span className="font-bold">৳{toBn(p.monthlyExpected.toLocaleString('en-IN'))}</span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="rounded-2xl brand-soft px-3 py-2.5">
+                            <span className="block text-[10px] font-black opacity-75">মাসিক ফি</span>
+                            <span className="text-[16px] font-black tabular-nums">৳{toBn(p.monthlyExpected.toLocaleString('en-IN'))}</span>
                           </div>
-                          <div className="text-right">
-                            <span className="text-[#8a93a8]">পরিশোধিত: </span>
-                            <span className="font-bold text-[#059669] dark:text-emerald-300">৳{toBn(p.paidThisMonth.toLocaleString('en-IN'))}</span>
+                          <div className={`rounded-2xl ${softBg} px-3 py-2.5 text-right text-[11px] font-semibold text-[#8a93a8]`}>
+                            <p>পরিশোধিত: <span className="font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(p.paidThisMonth.toLocaleString('en-IN'))}</span></p>
+                            <p className="mt-0.5">চলতি মাসের বকেয়া: <span className="font-bold tabular-nums">৳{toBn(p.dueThisMonth.toLocaleString('en-IN'))}</span></p>
                           </div>
                         </div>
                         {agedTotal > 0 && aging && (
                           <div className="space-y-1.5">
-                            <p className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300">
-                              পুরনো বকেয়া: ৳{toBn(agedTotal.toLocaleString('en-IN'))}
-                            </p>
                             <div className="flex flex-wrap gap-1.5" aria-label="বকেয়া মাস">
                               {aging.byMonth.map(m => (
                                 <span key={m.month} className="px-2.5 py-1 rounded-full bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-300 text-[11px] font-black">{dueMonthChipLabel(m.month)}</span>
@@ -6225,19 +6223,21 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         </p>
                       </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 text-center">
-                      <div className={`${softBg} p-2.5 rounded-2xl`}>
-                        <span className="text-[10px] font-semibold text-[#5b6478] dark:text-slate-400 block">{isEn ? 'Monthly fee' : 'মাসিক ধার্য'}</span>
-                        <span className="text-[13px] font-black">৳{toBn(selectedFeeProfile.monthlyExpected.toLocaleString('en-IN'))}</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="bg-[#fee2e2] dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 p-3 rounded-2xl">
+                        <span className="text-[10px] font-black text-[#dc2626] dark:text-rose-300 block">{isEn ? 'Total due' : 'মোট বকেয়া'}</span>
+                        <span className="text-[24px] font-black tabular-nums leading-tight text-[#dc2626] dark:text-rose-300">৳{toBn((selectedFeeAging?.totalAged || 0).toLocaleString('en-IN'))}</span>
+                        <span className="block text-[10px] font-semibold text-[#8a93a8]">{selectedFeeAging?.byMonth.length ? `${toBn(selectedFeeAging.byMonth.length)} ${isEn ? 'finished months' : 'শেষ হওয়া মাসের বকেয়া'}` : (isEn ? 'Finished months' : 'শেষ হওয়া মাসের বকেয়া')}</span>
                       </div>
-                      <div className="bg-[#d1fae5] dark:bg-emerald-500/10 p-2.5 rounded-2xl">
-                        <span className="text-[10px] font-semibold text-[#059669] block">{isEn ? 'Paid' : 'পরিশোধিত'}</span>
-                        <span className="text-[13px] font-black text-[#059669] dark:text-emerald-300">৳{toBn(selectedFeeProfile.paidThisMonth.toLocaleString('en-IN'))}</span>
+                      <div className="brand-soft p-3 rounded-2xl">
+                        <span className="text-[10px] font-black opacity-75 block">{isEn ? 'Monthly fee' : 'মাসিক ফি'}</span>
+                        <span className="text-[18px] font-black tabular-nums leading-tight">৳{toBn(selectedFeeProfile.monthlyExpected.toLocaleString('en-IN'))}</span>
+                        <span className="block text-[10px] font-semibold opacity-75">{isEn ? 'Every month' : 'প্রতি মাসে'}</span>
                       </div>
-                      <div className="bg-[#fee2e2] dark:bg-rose-500/10 p-2.5 rounded-2xl">
-                        <span className="text-[10px] font-semibold text-[#dc2626] block">{isEn ? 'Due' : 'বকেয়া'}</span>
-                        <span className="text-[13px] font-black text-[#dc2626] dark:text-rose-300">৳{toBn(selectedFeeProfile.dueThisMonth.toLocaleString('en-IN'))}</span>
-                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 text-[11px] font-semibold text-[#8a93a8]">
+                      <span>{isEn ? 'Due this month' : 'চলতি মাসের বকেয়া'}: <span className="font-bold tabular-nums">৳{toBn(selectedFeeProfile.dueThisMonth.toLocaleString('en-IN'))}</span></span>
+                      <span>{isEn ? 'Paid this month' : 'চলতি মাসে পরিশোধিত'}: <span className="font-bold tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(selectedFeeProfile.paidThisMonth.toLocaleString('en-IN'))}</span></span>
                     </div>
                   </div>
 
@@ -6272,7 +6272,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           onClick={() => setFeeAmount(String(selectedFeeProfile.dueThisMonth))}
                           className="mt-1.5 text-[11px] font-bold brand-text cursor-pointer"
                         >
-                          {isEn ? `Full due: ৳${toBn(selectedFeeProfile.dueThisMonth.toLocaleString('en-IN'))}` : `পুরো বকেয়া নিন: ৳${toBn(selectedFeeProfile.dueThisMonth.toLocaleString('en-IN'))}`}
+                          {isEn ? 'Use this month’s full amount' : 'চলতি মাসের পুরো টাকা বসান'}
                         </button>
                       )}
                     </div>
@@ -6416,23 +6416,25 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                               <p className="text-[11px] text-[#8a93a8] truncate">
                                 {st.classLevel} • {isEn ? 'Roll' : 'রোল'}: {toBn(st.roll || st.rollNumber || '—')}
                               </p>
+                              <p className="text-[12px] font-black brand-text truncate">
+                                {isEn ? 'Monthly fee' : 'মাসিক ফি'}: ৳{toBn(p.monthlyExpected.toLocaleString('en-IN'))}
+                              </p>
+                              <p className="text-[11px] font-semibold text-[#8a93a8] truncate">
+                                {hasDue
+                                  ? `${cashierViewMonth === localMonthStr() ? (isEn ? 'This month' : 'চলতি মাস') : (isEn ? 'Selected month' : 'বাছাই করা মাস')}: ৳${toBn(p.dueThisMonth.toLocaleString('en-IN'))}`
+                                  : (isEn ? 'This month paid ✓' : 'চলতি মাস পরিশোধিত ✓')}
+                              </p>
                               {agedTotal > 0 && (
-                                <>
-                                  <p className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300 truncate">
-                                    {isEn ? 'Old due: ' : 'পুরনো বকেয়া: '}৳{toBn(agedTotal.toLocaleString('en-IN'))}
-                                  </p>
-                                  <span className="flex flex-wrap gap-1 mt-1">
-                                    {(agingByStudent.get(st.id)?.byMonth || []).map(m => (
-                                      <span key={m.month} className="px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-300 text-[10px] font-black">{dueMonthChipLabel(m.month)}</span>
-                                    ))}
-                                  </span>
-                                </>
+                                <span className="flex flex-wrap gap-1 mt-1">
+                                  {(agingByStudent.get(st.id)?.byMonth || []).map(m => (
+                                    <span key={m.month} className="px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-300 text-[10px] font-black">{dueMonthChipLabel(m.month)}</span>
+                                  ))}
+                                </span>
                               )}
                             </div>
-                            <span className={`text-[11px] font-black px-2.5 py-1.5 rounded-xl shrink-0 ${
-                              hasDue ? 'bg-[#fee2e2] text-[#991b1b] dark:bg-rose-500/15 dark:text-rose-300' : 'bg-[#d1fae5] text-[#065f46] dark:bg-emerald-500/15 dark:text-emerald-300'
-                            }`}>
-                              {hasDue ? `${cashierViewMonth === localMonthStr() ? (isEn ? "This month's fee" : 'চলতি মাসের ফি') : (isEn ? 'Due' : 'বকেয়া')} ৳${toBn(p.dueThisMonth.toLocaleString('en-IN'))}` : (isEn ? 'Paid ✓' : 'পরিশোধিত ✓')}
+                            <span className="text-right shrink-0">
+                              <span className="block text-[10px] font-black text-[#8a93a8]">{isEn ? 'Total due' : 'মোট বকেয়া'}</span>
+                              <span className={`block text-[18px] font-black tabular-nums leading-tight ${agedTotal > 0 ? 'text-[#dc2626] dark:text-rose-300' : 'text-[#059669] dark:text-emerald-300'}`}>৳{toBn(agedTotal.toLocaleString('en-IN'))}</span>
                             </span>
                             <ChevronRight size={15} className="text-[#c3c9d9] shrink-0" />
                           </button>
@@ -6726,16 +6728,21 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         </div>
                         <button type="button" onClick={() => setSelectedMobileStudent(null)} className="w-11 h-11 rounded-full bg-[#f7f5f0] dark:bg-white/5 font-bold cursor-pointer" aria-label="বন্ধ করুন">✕</button>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 text-center">
-                        <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 p-3">
-                          <p className={premiumSectionLabelCls}>{isEn ? 'Monthly fee' : 'মাসিক ফি'}</p>
-                          <p className={`text-lg font-black ${premiumNumberCls}`}>৳{toBn(due.monthlyExpected.toLocaleString('en-IN'))}</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="rounded-2xl bg-[#fee2e2] dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 p-3">
+                          <p className="text-[10px] font-black text-[#dc2626] dark:text-rose-300">{isEn ? 'Total due' : 'মোট বকেয়া'}</p>
+                          <p className="text-[24px] font-black tabular-nums leading-tight text-[#dc2626] dark:text-rose-300">৳{toBn((agingByStudent.get(st.id)?.totalAged || 0).toLocaleString('en-IN'))}</p>
+                          <p className="text-[10px] font-semibold text-[#8a93a8]">{isEn ? 'Finished months' : 'শেষ হওয়া মাসের বকেয়া'}</p>
                         </div>
-                        <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 p-3">
-                          <p className={premiumSectionLabelCls}>{isEn ? 'Due this month' : 'এই মাসের বকেয়া'}</p>
-                          <p className={`text-lg font-black ${premiumNumberCls}`}>৳{toBn(due.dueThisMonth.toLocaleString('en-IN'))}</p>
+                        <div className="rounded-2xl brand-soft p-3">
+                          <p className="text-[10px] font-black opacity-75">{isEn ? 'Monthly fee' : 'মাসিক ফি'}</p>
+                          <p className="text-[18px] font-black tabular-nums leading-tight">৳{toBn(due.monthlyExpected.toLocaleString('en-IN'))}</p>
+                          <p className="text-[10px] font-semibold opacity-75">{isEn ? 'Every month' : 'প্রতি মাসে'}</p>
                         </div>
                       </div>
+                      <p className="text-[11px] font-semibold text-[#8a93a8]">
+                        {isEn ? 'Due this month' : 'চলতি মাসের বকেয়া'}: <span className="font-bold tabular-nums">৳{toBn(due.dueThisMonth.toLocaleString('en-IN'))}</span>
+                      </p>
                       {(st.guardianName || phone) && (
                         <p className="text-sm"><span className="text-[#7a847e]">{isEn ? 'Guardian' : 'অভিভাবক'}: </span><b>{st.guardianName || '—'}</b>{phone ? ` • ${toBn(phone)}` : ''}</p>
                       )}
@@ -7036,10 +7043,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </p>
                   </section>
                 ) : rows.map(r => {
-                  const wa = r.student.guardianPhone ? agedWhatsappLink(r.student, r.aging.totalAged) : null;
-                  const sms = smsReminderLink(r.student.guardianPhone, `আসসালামু আলাইকুম। ${schoolProfile.nameBn || schoolProfile.name}-এর শিক্ষার্থী ${r.student.nameBn || r.student.name} (${r.student.classLevel})-এর ৳${r.aging.totalAged.toLocaleString('en-IN')} বকেয়া রয়েছে। অনুগ্রহপূর্বক পরিশোধ করার অনুরোধ করা হলো।`);
+                  const reminderText = `আসসালামু আলাইকুম। ${schoolProfile.nameBn || schoolProfile.name}-এর শিক্ষার্থী ${r.student.nameBn || r.student.name} (${r.student.classLevel})-এর পুরনো মাসসহ মোট ৳${r.aging.totalAged.toLocaleString('en-IN')} বকেয়া রয়েছে। অনুগ্রহপূর্বক দ্রুত বকেয়া পরিশোধ করার অনুরোধ করা হলো। জাযাকাল্লাহু খাইরান।`;
+                  const call = callReminderLink(r.student.guardianPhone);
+                  const sms = smsReminderLink(r.student.guardianPhone, reminderText);
+                  const wa = buildWhatsAppLink(r.student.guardianPhone, reminderText);
                   const totals = dueCardTotals(r.profile?.monthlyExpected || 0, r.aging.byMonth, r.aging.totalAged);
-                  const btnCls = 'flex-1 min-h-[48px] rounded-2xl text-[13px] font-black flex items-center justify-center gap-1.5 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150';
+                  const feeActionBtnCls = 'flex-1 min-w-0 min-h-[56px] rounded-[18px] px-2 text-[14px] font-black flex items-center justify-center gap-1.5 shadow-[0_8px_18px_rgba(20,32,29,0.14)] active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)] focus-visible:ring-offset-2';
+                  const feeActionDisabledCls = `${feeActionBtnCls} bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#8a93a8] opacity-70 shadow-none`;
+                  const feePaymentLinkCls = 'min-h-[44px] -my-2 px-2 rounded-full text-[12px] font-black text-[var(--color-brand)] underline underline-offset-4 flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)]';
                   return (
                     <section key={r.student.id} className={`${premiumCardCls} p-4 space-y-3`}>
                       <div className="flex items-start gap-3">
@@ -7052,14 +7063,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             <span className="px-2.5 py-1 rounded-full brand-soft text-[11px] font-black">{r.student.classLevel}</span>
                             <span className="px-2.5 py-1 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{isEn ? 'Roll' : 'রোল'} {toBn(r.student.roll || r.student.rollNumber || '—')}{r.student.studentId ? ` · ID ${toBn(r.student.studentId)}` : ''}</span>
                             <span className="px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 text-amber-700 dark:text-amber-300 text-[11px] font-black">{toBn(r.aging.byMonth.length)} {isEn ? 'months due' : 'মাস বকেয়া'}</span>
-                            {r.student.guardianPhone && (
-                              <a href={`tel:${r.student.guardianPhone}`} aria-label={isEn ? 'Call guardian' : 'অভিভাবককে কল'} className="w-7 h-7 rounded-full brand-soft flex items-center justify-center active:scale-95 transition-transform duration-150"><Phone size={13} /></a>
-                            )}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <p className="text-[10px] font-black text-[#7a847e] dark:text-slate-400">{isEn ? 'Due' : 'বকেয়া'}</p>
-                          <p className="text-[19px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 leading-tight">৳{toBn(r.aging.totalAged.toLocaleString('en-IN'))}</p>
+                          <p className="text-[10px] font-black text-[#7a847e] dark:text-slate-400">{isEn ? 'Total due' : 'মোট বকেয়া'}</p>
+                          <p className="text-[24px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 leading-tight">৳{toBn(r.aging.totalAged.toLocaleString('en-IN'))}</p>
                         </div>
                       </div>
                       {r.aging.byMonth.length > 0 && (
@@ -7071,44 +7079,60 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           ))}
                         </div>
                       )}
-                      <div className="flex items-center justify-between border-t border-dashed border-[#e7e2d9] dark:border-white/10 pt-2.5 text-[12px] font-bold">
-                        <span className="text-[#7a847e] dark:text-slate-400">{isEn ? 'Total fee (due months)' : 'বকেয়া মাসের মোট ফি'}: <span className="text-inherit font-black tabular-nums">৳{toBn(totals.totalFee.toLocaleString('en-IN'))}</span></span>
-                        <span className="text-[#7a847e] dark:text-slate-400">{isEn ? 'Paid' : 'পরিশোধিত'}: <span className="font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(totals.paid.toLocaleString('en-IN'))}</span></span>
+                      <div className="grid grid-cols-2 gap-2 border-t border-dashed border-[#e7e2d9] dark:border-white/10 pt-3">
+                        <div className="rounded-2xl brand-soft px-3 py-2.5">
+                          <span className="block text-[10px] font-black opacity-75">{isEn ? 'Monthly fee' : 'মাসিক ফি'}</span>
+                          <span className="text-[17px] font-black tabular-nums">৳{toBn((r.profile?.monthlyExpected || 0).toLocaleString('en-IN'))}</span>
+                        </div>
+                        <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2.5 text-right">
+                          <span className="block text-[10px] font-black text-[#059669] dark:text-emerald-300">{isEn ? 'Paid' : 'পরিশোধিত'}</span>
+                          <span className="text-[15px] font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(totals.paid.toLocaleString('en-IN'))}</span>
+                          <span className="block text-[10px] font-semibold text-[#8a93a8]">{isEn ? 'Total fee (due months)' : 'বকেয়া মাসের মোট ফি'}: ৳{toBn(totals.totalFee.toLocaleString('en-IN'))}</span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {canCollectFees && r.profile ? (
-                          <button type="button" onClick={() => { handleSelectFeeStudent(r.profile!); handleOpenModule('cashier_collect'); }}
-                            className={`${btnCls} brand-flat text-white cursor-pointer`}>
-                            {isEn ? 'Take payment' : 'পেমেন্ট নাও'}
-                          </button>
+                      {(r.profile?.dueThisMonth || 0) > 0 && (
+                        <p className="text-[11px] font-semibold text-[#8a93a8]">
+                          {isEn ? 'Due this month (outside total due)' : 'চলতি মাসের বকেয়া (মোট বকেয়ার বাইরে)'}: <span className="font-bold tabular-nums">৳{toBn((r.profile?.dueThisMonth || 0).toLocaleString('en-IN'))}</span>
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2.5">
+                        {call ? (
+                          <a href={call} className={`${feeActionBtnCls} brand-flat text-white`} aria-label={isEn ? 'Call guardian' : 'অভিভাবককে কল করুন'}><Phone size={16} /><span>{isEn ? 'Call' : 'কল'}</span></a>
                         ) : (
-                          <span className={`${btnCls} bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] text-[#7a847e] dark:text-slate-400 px-2 text-center`}>
-                            {isEn ? 'No fee permission' : 'আদায়ের অনুমতি নেই'}
-                          </span>
+                          <span className={feeActionDisabledCls} aria-disabled="true"><Phone size={16} /><span>{isEn ? 'Call' : 'কল'}</span></span>
                         )}
                         {sms ? (
-                          <a href={sms} className={`${btnCls} brand-soft`}><Send size={14} /> SMS</a>
+                          <a href={sms} className={`${feeActionBtnCls} brand-soft`} aria-label={isEn ? 'Send SMS from this phone' : 'এই ফোনের SMS অ্যাপে তাগাদা পাঠান'}><Send size={15} /><span>SMS</span></a>
                         ) : (
-                          <span className={`${btnCls} bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#8a93a8] opacity-70`} aria-disabled="true"><Send size={14} /> SMS</span>
+                          <span className={feeActionDisabledCls} aria-disabled="true"><Send size={15} /><span>SMS</span></span>
                         )}
                         {wa ? (
-                          <a href={wa} target="_blank" rel="noreferrer" className={`${btnCls} bg-[#25D366] text-white`}><MessageCircle size={15} /> WhatsApp</a>
+                          <a href={wa} target="_blank" rel="noreferrer" className={`${feeActionBtnCls} bg-[#25D366] text-white`} aria-label={isEn ? 'Send WhatsApp reminder' : 'WhatsApp-এ তাগাদা পাঠান'}><MessageCircle size={16} /><span>WhatsApp</span></a>
                         ) : (
-                          <span className={`${btnCls} bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#8a93a8] opacity-70`} aria-disabled="true"><MessageCircle size={15} /> WhatsApp</span>
+                          <span className={feeActionDisabledCls} aria-disabled="true"><MessageCircle size={16} /><span>WhatsApp</span></span>
                         )}
                       </div>
-                      {(() => {
-                        const lastPaid = lastPaidByStudent.get(r.student.id) || (r.student.studentId ? lastPaidByStudent.get(r.student.studentId) : undefined);
-                        return (
-                          <p className="text-[11px] font-semibold text-[#8a93a8]">
-                            {lastPaid
-                              ? `${isEn ? 'Last payment' : 'শেষ পেমেন্ট'}: ${toBn(lastPaid)}`
-                              : (isEn ? 'No payment recorded yet' : 'শেষ পেমেন্ট: এখনো কোনো পেমেন্ট নেই')}
-                          </p>
-                        );
-                      })()}
-                      {!r.student.guardianPhone && (
-                        <p className="text-[11px] font-bold text-[#8a93a8]">{isEn ? 'No guardian phone — SMS/WhatsApp unavailable' : 'ফোন নম্বর নেই — SMS/WhatsApp পাঠানো যাবে না'}</p>
+                      <div className="flex items-center justify-between gap-3">
+                        {(() => {
+                          const lastPaid = lastPaidByStudent.get(r.student.id) || (r.student.studentId ? lastPaidByStudent.get(r.student.studentId) : undefined);
+                          return (
+                            <p className="text-[11px] font-semibold text-[#8a93a8] min-w-0">
+                              {lastPaid
+                                ? `${isEn ? 'Last payment' : 'শেষ পেমেন্ট'}: ${toBn(lastPaid)}`
+                                : (isEn ? 'No payment recorded yet' : 'শেষ পেমেন্ট: এখনো কোনো পেমেন্ট নেই')}
+                            </p>
+                          );
+                        })()}
+                        {canCollectFees && r.profile ? (
+                          <button type="button" onClick={() => { handleSelectFeeStudent(r.profile!); handleOpenModule('cashier_collect'); }} className={feePaymentLinkCls}>
+                            {isEn ? 'Take payment' : 'পেমেন্ট নাও'} <ChevronRight size={13} />
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-bold text-[#8a93a8] shrink-0">{isEn ? 'No fee permission' : 'আদায়ের অনুমতি নেই'}</span>
+                        )}
+                      </div>
+                      {!call && (
+                        <p className="text-[11px] font-bold text-[#8a93a8]">{isEn ? 'No valid guardian phone — call/SMS/WhatsApp unavailable' : 'সঠিক ফোন নম্বর নেই — কল/SMS/WhatsApp করা যাবে না'}</p>
                       )}
                     </section>
                   );

@@ -1,4 +1,6 @@
 import { BN_MONTH_FULL } from './studentDuesHistory';
+import { buildSmsLink, canShareViaPhone } from './guardianMessageRules';
+import { normalizePhoneNumber } from './smsNotificationService';
 
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
 const toBnDigits = (s: string) => s.replace(/[0-9]/g, d => BN_DIGITS[Number(d)]);
@@ -22,7 +24,9 @@ export function dueCardTotals(
 }
 
 export function smsReminderLink(phone: string | undefined | null, text: string): string | null {
-  const digits = String(phone || '').replace(/[^0-9+]/g, '');
-  if (!digits) return null;
-  return `sms:${digits}?&body=${encodeURIComponent(text)}`;
+  return buildSmsLink(phone || undefined, text);
+}
+
+export function callReminderLink(phone: string | undefined | null): string | null {
+  return canShareViaPhone(phone || undefined) ? `tel:${normalizePhoneNumber(phone || undefined)}` : null;
 }
