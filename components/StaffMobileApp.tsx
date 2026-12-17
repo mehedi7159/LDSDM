@@ -499,6 +499,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     updateStudent,
     bulkUpdateStudents,
     deleteStudent,
+    deleteTeacher,
     addStudent,
     addTeacher,
     addSubject,
@@ -2093,6 +2094,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const mobileInputCls = 'w-full min-h-[48px] px-3.5 rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]';
   const mobileLabelCls = 'text-[11px] font-black uppercase tracking-[0.08em] text-[#7a847e] dark:text-slate-400 block mb-1.5';
   const [studentMenuId, setStudentMenuId] = useState<string | null>(null);
+  // Teacher card ⋮ menu (17 Dec audit): same design as the student
+  // card — তথ্য/যোগাযোগ on the front, সম্পাদনা/ডিলিট in the menu,
+  // principal/admin home only (plain admin + super admin share it).
+  const canManageTeachers = userRole === 'principal';
+  const [teacherMenuId, setTeacherMenuId] = useState<string | null>(null);
+  const [selectedMobileTeacher, setSelectedMobileTeacher] = useState<typeof teachers[number] | null>(null);
+  const [teacherToDelete, setTeacherToDelete] = useState<typeof teachers[number] | null>(null);
+  const [teacherDeleteFailure, setTeacherDeleteFailure] = useState<string | null>(null);
+  const [editingTeacherId, setEditingTeacherId] = useState<string | null>(null);
   // বকেয়া আদায় page (15 Dec): search + class filter + sort.
   const [duesPageSearch, setDuesPageSearch] = useState('');
   const [duesPageClass, setDuesPageClass] = useState('ALL');
@@ -2218,7 +2228,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       setTchError(isEn ? 'A real email is required for login.' : 'লগইনের জন্য আসল ইমেইল আবশ্যক।');
       return;
     }
-    if (tchPassword && tchPassword.length < 6) {
+    if (!editingTeacherId && tchPassword && tchPassword.length < 6) {
       setTchError(isEn ? 'Password must be at least 6 characters (or leave blank).' : 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে (অথবা খালি রাখুন)।');
       return;
     }
@@ -2226,6 +2236,40 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setTchError(null);
     setTeacherCloudFailure(null);
     const role = DESIGNATION_OPTIONS.find(o => o.value === tchDesignation)?.role as any;
+    if (editingTeacherId) {
+      const existing = teachers.find(t => t.id === editingTeacherId);
+      if (!existing) {
+        setTchSaving(false);
+        setTchError(isEn ? 'Teacher record not found.' : 'শিক্ষকের রেকর্ড পাওয়া যায়নি।');
+        return;
+      }
+      const res = await updateTeacher({ ...existing,
+        name: nameEn || nameBn,
+        nameBn: nameBn || nameEn,
+        designation: tchDesignation,
+        phone: tchPhone.trim(),
+        email: tchEmail.trim().toLowerCase(),
+        assignedClasses: tchClasses,
+      } as any, role);
+      if (res.error) {
+        setTchSaving(false);
+        setTchError(res.error);
+        return;
+      }
+      const confirmResult = await confirmStaffCloudSync(res.nextTeachers, res.nextUsers);
+      setTchSaving(false);
+      if (!confirmResult.success) {
+        // Saved on device + queued — amber, never a false success.
+        setTeacherCloudFailure(confirmResult.message || STAFF_CLOUD_FAILURE_MESSAGE);
+        return;
+      }
+      setEditingTeacherId(null);
+      setTchNameBn(''); setTchNameEn(''); setTchPhone(''); setTchEmail(''); setTchPassword(''); setTchClasses([]);
+      setSaveSuccessNotice(isEn ? 'Teacher updated.' : 'শিক্ষকের তথ্য আপডেট হয়েছে।');
+      setTimeout(() => setSaveSuccessNotice(null), 4000);
+      handleOpenModule('staff');
+      return;
+    }
     const res = await addTeacher({
       name: nameEn || nameBn,
       nameBn: nameBn || nameEn,
@@ -2258,6 +2302,39 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         : (isEn ? 'Teacher added.' : 'শিক্ষক যুক্ত হয়েছে।'));
     setTimeout(() => setSaveSuccessNotice(null), 4000);
     handleOpenModule('staff');
+  };
+
+  // Edit reuses the add-teacher form prefilled (password/code stay
+  // untouched — code is shown in তথ্য, password reset is desktop).
+  const startMobileTeacherEdit = (t: typeof teachers[number]) => {
+    setEditingTeacherId(t.id);
+    setTchNameBn(t.nameBn || '');
+    setTchNameEn(t.name || '');
+    setTchDesignation(DESIGNATION_OPTIONS.some(o => o.value === t.designation) ? String(t.designation) : DESIGNATION_OPTIONS[0].value);
+    setTchPhone(t.phone || '');
+    setTchEmail(t.email || '');
+    setTchPassword('');
+    setTchClasses(t.assignedClasses || []);
+    setTchError(null);
+    setTeacherCloudFailure(null);
+    handleOpenModule('mobile_teacher_form');
+  };
+
+  // Teacher delete confirm: deleteTeacher trashes first and confirms
+  // the cloud delete before success; on failure the record is
+  // restored visibly and the dialog stays open — confirm retries.
+  const handleConfirmTeacherDelete = async () => {
+    if (!teacherToDelete || !deleteTeacher) return;
+    const target = teacherToDelete;
+    const res = await deleteTeacher(target.id);
+    if (res.success) {
+      setTeacherDeleteFailure(null);
+      setTeacherToDelete(null);
+      setSaveSuccessNotice(res.message || (isEn ? '✓ Teacher deleted!' : '✓ শিক্ষক ডিলিট হয়েছে!'));
+      setTimeout(() => setSaveSuccessNotice(null), 3500);
+    } else {
+      setTeacherDeleteFailure(res.message || STAFF_CLOUD_FAILURE_MESSAGE);
+    }
   };
 
   const [showSubjectForm, setShowSubjectForm] = useState(false);
@@ -7013,7 +7090,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       {isEn ? `Teachers & staff (${activeTeachers.length})` : `শিক্ষক ও কর্মী (${toBn(activeTeachers.length)})`}
                     </h3>
                     <button type="button"
-                      onClick={() => handleOpenModule('mobile_teacher_form')}
+                      onClick={() => { setEditingTeacherId(null); setTchNameBn(''); setTchNameEn(''); setTchPhone(''); setTchEmail(''); setTchPassword(''); setTchClasses([]); setTchError(null); handleOpenModule('mobile_teacher_form'); }}
                       className={`px-3.5 min-h-[44px] rounded-full text-[11px] font-black shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer ${premiumIconChipCls}`}>
                       {isEn ? 'Add teacher' : 'নতুন শিক্ষক যোগ করুন'}
                     </button>
@@ -7023,26 +7100,124 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       {isEn ? 'No staff records.' : 'কোনো শিক্ষক/কর্মীর রেকর্ড নেই।'}
                     </div>
                   ) : activeTeachers.map(t => (
-                    <article key={t.id} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
-                      <span className="w-11 h-11 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
-                        {(t.nameBn || t.name || '?').charAt(0)}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-black truncate">{t.nameBn || t.name}</p>
-                        <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">
-                          {[t.designation, (t.assignedClasses || []).join(', '), (t.assignedSubjects || []).join(', ')].filter(Boolean).join(' · ') || '—'}
-                        </p>
-                        {t.employeeCode && <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{t.employeeCode}</p>}
+                    <article key={t.id} className={`${premiumCardCls} p-4 space-y-3`}>
+                      <div className="flex items-center gap-3">
+                        <span className="w-11 h-11 rounded-full brand-flat text-white font-bold flex items-center justify-center text-sm shrink-0">
+                          {(t.nameBn || t.name || '?').charAt(0)}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-black truncate">{t.nameBn || t.name}</p>
+                          <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">
+                            {[t.designation, (t.assignedClasses || []).join(', '), (t.assignedSubjects || []).join(', ')].filter(Boolean).join(' · ') || '—'}
+                          </p>
+                          {t.employeeCode && <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{t.employeeCode}</p>}
+                        </div>
                       </div>
-                      {t.phone && (
-                        <a href={`tel:${t.phone}`} aria-label={isEn ? 'Call' : 'কল করুন'}
-                          className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 ${premiumIconChipCls}`}>
-                          <Phone size={15} />
-                        </a>
+                      {/* Card front (same design as student card):
+                          তথ্য + যোগাযোগ only. সম্পাদনা/ডিলিট live in
+                          the 3-dot menu, principal/admin only. */}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMobileTeacher(t)}
+                          className="flex-1 min-h-[44px] rounded-2xl brand-flat text-white text-[12px] font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150"
+                        >
+                          <Info size={14} /> {isEn ? 'Details' : 'তথ্য'}
+                        </button>
+                        {t.phone ? (
+                          <a href={`tel:${t.phone}`} className="flex-1 min-h-[44px] rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] font-black flex items-center justify-center gap-1.5 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
+                            <Phone size={14} /> {isEn ? 'Contact' : 'যোগাযোগ'}
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!t.phone}
+                            title={isEn ? 'No phone number' : 'ফোন নম্বর নেই'}
+                            className="flex-1 min-h-[44px] rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] font-black flex items-center justify-center gap-1.5 opacity-45 cursor-not-allowed"
+                          >
+                            <Phone size={14} /> {isEn ? 'Contact' : 'যোগাযোগ'}
+                          </button>
+                        )}
+                        {canManageTeachers && (
+                          <button
+                            type="button"
+                            aria-label={isEn ? 'More actions' : 'আরও অপশন'}
+                            aria-expanded={teacherMenuId === t.id}
+                            onClick={() => setTeacherMenuId(cur => cur === t.id ? null : t.id)}
+                            className="w-11 h-11 rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150"
+                          >
+                            <MoreVertical size={17} />
+                          </button>
+                        )}
+                      </div>
+                      {canManageTeachers && teacherMenuId === t.id && (
+                        <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 p-2 space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => { setTeacherMenuId(null); startMobileTeacherEdit(t); }}
+                            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[12px] font-bold cursor-pointer active:bg-white dark:active:bg-white/10"
+                          >
+                            {isEn ? 'Edit' : 'সম্পাদনা'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setTeacherMenuId(null); setTeacherDeleteFailure(null); setTeacherToDelete(t); }}
+                            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[12px] font-bold text-[#dc2626] dark:text-rose-300 cursor-pointer active:bg-[#fee2e2] dark:active:bg-rose-500/10"
+                          >
+                            {isEn ? 'Delete' : 'ডিলিট'}
+                          </button>
+                        </div>
                       )}
                     </article>
                   ))}
                 </section>
+
+                {selectedMobileTeacher && (() => {
+                  const t = selectedMobileTeacher;
+                  const phone = t.phone ? String(t.phone).replace(/[^0-9+]/g, '') : '';
+                  const wa = phone.replace(/^\+?880/, '880').replace(/^0/, '880');
+                  return (
+                    <div className="fixed inset-0 z-50 bg-black/40 flex items-end" onClick={() => setSelectedMobileTeacher(null)}>
+                      <div className={`${premiumCardCls} w-full rounded-b-none p-5 space-y-4 max-h-[85vh] overflow-y-auto`} onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center gap-3">
+                          <span className="w-12 h-12 rounded-full brand-flat text-white font-bold flex items-center justify-center text-base shrink-0">{(t.nameBn || t.name || '?').charAt(0)}</span>
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-base font-black truncate">{t.nameBn || t.name}</h3>
+                            <p className="text-xs text-[#7a847e] dark:text-slate-400 truncate">{[t.designation, t.employeeCode].filter(Boolean).join(' · ') || '—'}</p>
+                          </div>
+                          <button type="button" onClick={() => setSelectedMobileTeacher(null)} className="w-11 h-11 rounded-full bg-[#f7f5f0] dark:bg-white/5 font-bold cursor-pointer" aria-label="বন্ধ করুন">✕</button>
+                        </div>
+                        <div className="space-y-1.5 text-sm">
+                          <p><span className="text-[#7a847e] dark:text-slate-400">{isEn ? 'Phone' : 'মোবাইল'}: </span><b>{phone ? toBn(phone) : (isEn ? 'No phone number' : 'ফোন নম্বর নেই')}</b></p>
+                          {t.email && <p className="truncate"><span className="text-[#7a847e] dark:text-slate-400">{isEn ? 'Email' : 'ইমেইল'}: </span><b>{t.email}</b></p>}
+                          <p><span className="text-[#7a847e] dark:text-slate-400">{isEn ? 'Classes' : 'দায়িত্বপ্রাপ্ত শ্রেণি'}: </span><b>{(t.assignedClasses || []).join(', ') || '—'}</b></p>
+                          <p><span className="text-[#7a847e] dark:text-slate-400">{isEn ? 'Subjects' : 'বিষয়'}: </span><b>{(t.assignedSubjects || []).join(', ') || '—'}</b></p>
+                        </div>
+                        {phone && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <a href={`tel:${phone}`} className="min-h-[44px] rounded-2xl brand-flat text-white text-sm font-bold flex items-center justify-center gap-2"><Phone size={15} /> {isEn ? 'Call' : 'কল করুন'}</a>
+                            <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="min-h-[44px] rounded-2xl bg-[#25d366] text-white text-sm font-bold flex items-center justify-center gap-2"><MessageCircle size={15} /> WhatsApp</a>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <ConfirmDialog
+                  isOpen={!!teacherToDelete}
+                  onClose={() => { setTeacherToDelete(null); setTeacherDeleteFailure(null); }}
+                  onConfirm={handleConfirmTeacherDelete}
+                  title={isEn ? 'Confirm teacher deletion' : 'শিক্ষক ডিলিট নিশ্চিতকরণ'}
+                  message={teacherDeleteFailure
+                    ? teacherDeleteFailure
+                    : (isEn
+                      ? 'Are you sure you want to delete this teacher record? (It will be moved to the Trash Bin and can be restored later)'
+                      : 'আপনি কি নিশ্চিত যে এই শিক্ষকের রেকর্ড ডিলিট করতে চান? (এটি ট্র্যাশ বিনে জমা হবে এবং পরে প্রয়োজনে রিস্টোর করা যাবে)')}
+                  highlightText={teacherToDelete ? `${teacherToDelete.nameBn || teacherToDelete.name}${teacherToDelete.employeeCode ? ` • ${teacherToDelete.employeeCode}` : ''}` : undefined}
+                  variant="danger"
+                  confirmLabel={teacherDeleteFailure ? RETRY_LABEL : undefined}
+                />
               </div>
             );
           })()}
@@ -7649,7 +7824,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           {activeSubModule === 'mobile_teacher_form' && (
             <div className="space-y-4">
               <section className={`${premiumCardCls} p-5 space-y-3`}>
-                <h3 className={premiumSectionLabelCls}>নতুন শিক্ষক / কর্মী</h3>
+                <h3 className={premiumSectionLabelCls}>{editingTeacherId ? 'শিক্ষক সম্পাদনা' : 'নতুন শিক্ষক / কর্মী'}</h3>
                 {tchError && (
                   <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold">{tchError}</div>
                 )}
@@ -7680,10 +7855,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   <label className={mobileLabelCls}>আসল ইমেইল (লগইনের জন্য) *</label>
                   <input value={tchEmail} onChange={e => setTchEmail(e.target.value)} inputMode="email" className={mobileInputCls} placeholder="name@gmail.com" />
                 </div>
-                <div>
-                  <label className={mobileLabelCls}>পাসওয়ার্ড (খালি রাখা যাবে)</label>
-                  <input type="password" value={tchPassword} onChange={e => setTchPassword(e.target.value)} className={mobileInputCls} autoComplete="new-password" />
-                </div>
+                {!editingTeacherId && (
+                  <div>
+                    <label className={mobileLabelCls}>পাসওয়ার্ড (খালি রাখা যাবে)</label>
+                    <input type="password" value={tchPassword} onChange={e => setTchPassword(e.target.value)} className={mobileInputCls} autoComplete="new-password" />
+                  </div>
+                )}
                 <div>
                   <label className={mobileLabelCls}>দায়িত্বপ্রাপ্ত শ্রেণি</label>
                   <div className="flex flex-wrap gap-1.5">
@@ -7700,11 +7877,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
                 </div>
                 <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">
-                  কর্মী কোড স্বয়ংক্রিয় হবে ({nextEmployeeCode(teachers, trashBin as any)})। বিষয় বণ্টন পরে ডেস্কটপে করা যাবে।
+                  {editingTeacherId
+                    ? 'কর্মী কোড আগেরটাই থাকবে। বিষয় বণ্টন ডেস্কটপে করা যাবে।'
+                    : `কর্মী কোড স্বয়ংক্রিয় হবে (${nextEmployeeCode(teachers, trashBin as any)})। বিষয় বণ্টন পরে ডেস্কটপে করা যাবে।`}
                 </p>
                 <button type="button" disabled={tchSaving} onClick={() => void handleMobileTeacherSubmit()}
                   className="w-full min-h-[52px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
-                  {tchSaving ? 'যোগ হচ্ছে…' : 'শিক্ষক যোগ করুন'}
+                  {tchSaving ? 'সংরক্ষণ হচ্ছে…' : editingTeacherId ? 'পরিবর্তন সংরক্ষণ করুন' : 'শিক্ষক যোগ করুন'}
                 </button>
               </section>
             </div>
