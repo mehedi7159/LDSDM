@@ -60,6 +60,7 @@ import { Button } from '../ui/Button';
 import { ProgressBar } from '../ui/ProgressBar';
 import { DuesPrintModal } from './DuesPrintModal';
 import { computeDueHistory, monthShort, monthFull, type DueHistory } from '../../services/studentDuesHistory';
+import { dueMonthChipLabel } from '../../services/feeDueCard';
 import { amountFor } from '../../services/feeTypes';
 import { paymentMethodLabel, PAYMENT_METHOD_ORDER } from '../../services/paymentMethod';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -1753,6 +1754,13 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                               <span className="font-mono text-slate-400 dark:text-slate-500">📞 {s.guardianPhone}</span>
                             )}
                           </div>
+                          {hist && hist.months.some(c => c.status === 'unpaid' || c.status === 'partial') && (
+                            <div className="flex flex-wrap gap-1 mt-1.5" aria-label={isBn ? 'বকেয়া মাস' : 'Due months'}>
+                              {hist.months.filter(c => c.status === 'unpaid' || c.status === 'partial').map(c => (
+                                <span key={c.month} className="px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[10px] font-bold">{dueMonthChipLabel(c.month)}</span>
+                              ))}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-3 text-center font-mono font-bold text-slate-700 dark:text-slate-200">
                           {s.studentId || getStudentRoll(s) || '---'}

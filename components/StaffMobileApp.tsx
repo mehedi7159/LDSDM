@@ -44,6 +44,7 @@ import { StaffAnalyticsPage, RecycleBinPageMobile, SuperadminAuditPage, Diagnost
 import { toAsciiDigits, resolveUniqueStudentId, nextFreeRoll } from '../services/studentService';
 import { normalizeFeeArrangement, classFeeBase, toFeeNumber } from '../services/studentFeeArrangement';
 import { nextEmployeeCode } from '../services/staffCode';
+import { dueMonthChipLabel, dueCardTotals, smsReminderLink } from '../services/feeDueCard';
 import { DESIGNATION_OPTIONS } from '../services/staffRole';
 import { ATTENDANCE_CLOUD_FAILURE_MESSAGE, MARKS_CLOUD_FAILURE_MESSAGE, LEAVE_CLOUD_FAILURE_MESSAGE, STAFF_CLOUD_FAILURE_MESSAGE, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE, EXAMS_CLOUD_FAILURE_MESSAGE, MARK_ENTRY_CLOUD_FAILURE_MESSAGE, feeCloudFailureMessage, RECEIPT_LOCAL_ONLY_NOTE, RETRY_LABEL } from '../services/cloudConfirm';
 import { paidExamFeeKeys, examFeePaidKey } from '../services/examFeeService';
@@ -5445,9 +5446,16 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           </div>
                         </div>
                         {agedTotal > 0 && aging && (
-                          <p className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300">
-                            পুরনো বকেয়া: ৳{toBn(agedTotal.toLocaleString('en-IN'))} (১ মাস আগের ৳{toBn(aging.oneMonthOld.toLocaleString('en-IN'))} • ২+ মাস আগের ৳{toBn(aging.twoPlusMonthsOld.toLocaleString('en-IN'))})
-                          </p>
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300">
+                              পুরনো বকেয়া: ৳{toBn(agedTotal.toLocaleString('en-IN'))}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5" aria-label="বকেয়া মাস">
+                              {aging.byMonth.map(m => (
+                                <span key={m.month} className="px-2.5 py-1 rounded-full bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-300 text-[11px] font-black">{dueMonthChipLabel(m.month)}</span>
+                              ))}
+                            </div>
+                          </div>
                         )}
 
                         <div className="flex items-center justify-between pt-0.5">
@@ -6409,9 +6417,16 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                 {st.classLevel} • {isEn ? 'Roll' : 'রোল'}: {toBn(st.roll || st.rollNumber || '—')}
                               </p>
                               {agedTotal > 0 && (
-                                <p className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300 truncate">
-                                  {isEn ? 'Old due: ' : 'পুরনো বকেয়া: '}৳{toBn(agedTotal.toLocaleString('en-IN'))}
-                                </p>
+                                <>
+                                  <p className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300 truncate">
+                                    {isEn ? 'Old due: ' : 'পুরনো বকেয়া: '}৳{toBn(agedTotal.toLocaleString('en-IN'))}
+                                  </p>
+                                  <span className="flex flex-wrap gap-1 mt-1">
+                                    {(agingByStudent.get(st.id)?.byMonth || []).map(m => (
+                                      <span key={m.month} className="px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-300 text-[10px] font-black">{dueMonthChipLabel(m.month)}</span>
+                                    ))}
+                                  </span>
+                                </>
                               )}
                             </div>
                             <span className={`text-[11px] font-black px-2.5 py-1.5 rounded-xl shrink-0 ${
@@ -6949,6 +6964,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               .sort((a, b) => duesPageSort === 'oldest'
                 ? String(a.aging.byMonth[0]?.month || '9999').localeCompare(String(b.aging.byMonth[0]?.month || '9999')) || b.aging.totalAged - a.aging.totalAged
                 : b.aging.totalAged - a.aging.totalAged);
+            const lastPaidByStudent = new Map<string, string>();
+            transactions.forEach(tx => {
+              if (tx.type !== 'INCOME' || !tx.studentId || !tx.date) return;
+              const prev = lastPaidByStudent.get(tx.studentId);
+              if (!prev || tx.date > prev) lastPaidByStudent.set(tx.studentId, tx.date);
+            });
             const chipCls = (active: boolean) =>
               `min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95 ${active ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`;
             return (
@@ -7016,50 +7037,79 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </section>
                 ) : rows.map(r => {
                   const wa = r.student.guardianPhone ? agedWhatsappLink(r.student, r.aging.totalAged) : null;
+                  const sms = smsReminderLink(r.student.guardianPhone, `আসসালামু আলাইকুম। ${schoolProfile.nameBn || schoolProfile.name}-এর শিক্ষার্থী ${r.student.nameBn || r.student.name} (${r.student.classLevel})-এর ৳${r.aging.totalAged.toLocaleString('en-IN')} বকেয়া রয়েছে। অনুগ্রহপূর্বক পরিশোধ করার অনুরোধ করা হলো।`);
+                  const totals = dueCardTotals(r.profile?.monthlyExpected || 0, r.aging.byMonth, r.aging.totalAged);
+                  const btnCls = 'flex-1 min-h-[48px] rounded-2xl text-[13px] font-black flex items-center justify-center gap-1.5 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150';
                   return (
                     <section key={r.student.id} className={`${premiumCardCls} p-4 space-y-3`}>
-                      <div className="flex items-center gap-3">
-                        <span className="w-11 h-11 rounded-full brand-flat text-white font-black flex items-center justify-center text-[15px] shrink-0">
+                      <div className="flex items-start gap-3">
+                        <span className="w-12 h-12 rounded-2xl brand-flat text-white font-black flex items-center justify-center text-[17px] shrink-0">
                           {(r.student.nameBn || r.student.name || 'শ').charAt(0)}
                         </span>
                         <div className="flex-1 min-w-0">
-                          <p className="text-[14px] font-black truncate">{r.student.nameBn || r.student.name}</p>
-                          <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">
-                            {r.student.classLevel}
-                            {r.aging.byMonth.length > 0 ? ` • ${isEn ? 'oldest' : 'সবচেয়ে পুরনো'} ${toBn(bnMonthLabel(r.aging.byMonth[0].month))}` : ''}
-                            {` • ${toBn(r.aging.byMonth.length)} ${isEn ? 'months' : 'মাস'}`}
-                          </p>
+                          <p className="text-[15px] font-black truncate">{r.student.nameBn || r.student.name}</p>
+                          <div className="flex flex-wrap gap-1.5 mt-1">
+                            <span className="px-2.5 py-1 rounded-full brand-soft text-[11px] font-black">{r.student.classLevel}</span>
+                            <span className="px-2.5 py-1 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[11px] font-bold text-[#7a847e] dark:text-slate-400">{isEn ? 'Roll' : 'রোল'} {toBn(r.student.roll || r.student.rollNumber || '—')}{r.student.studentId ? ` · ID ${toBn(r.student.studentId)}` : ''}</span>
+                            <span className="px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 text-amber-700 dark:text-amber-300 text-[11px] font-black">{toBn(r.aging.byMonth.length)} {isEn ? 'months due' : 'মাস বকেয়া'}</span>
+                            {r.student.guardianPhone && (
+                              <a href={`tel:${r.student.guardianPhone}`} aria-label={isEn ? 'Call guardian' : 'অভিভাবককে কল'} className="w-7 h-7 rounded-full brand-soft flex items-center justify-center active:scale-95 transition-transform duration-150"><Phone size={13} /></a>
+                            )}
+                          </div>
                         </div>
-                        <span className="text-[16px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 shrink-0">৳{toBn(r.aging.totalAged.toLocaleString('en-IN'))}</span>
+                        <div className="text-right shrink-0">
+                          <p className="text-[10px] font-black text-[#7a847e] dark:text-slate-400">{isEn ? 'Due' : 'বকেয়া'}</p>
+                          <p className="text-[19px] font-black tabular-nums text-[#dc2626] dark:text-rose-300 leading-tight">৳{toBn(r.aging.totalAged.toLocaleString('en-IN'))}</p>
+                        </div>
+                      </div>
+                      {r.aging.byMonth.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5" aria-label={isEn ? 'Due months' : 'বকেয়া মাস'}>
+                          {r.aging.byMonth.map(m => (
+                            <span key={m.month} className="px-2.5 py-1 rounded-full bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-300 text-[11px] font-black">
+                              {isEn ? bnMonthLabel(m.month) : dueMonthChipLabel(m.month)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between border-t border-dashed border-[#e7e2d9] dark:border-white/10 pt-2.5 text-[12px] font-bold">
+                        <span className="text-[#7a847e] dark:text-slate-400">{isEn ? 'Total fee (due months)' : 'বকেয়া মাসের মোট ফি'}: <span className="text-inherit font-black tabular-nums">৳{toBn(totals.totalFee.toLocaleString('en-IN'))}</span></span>
+                        <span className="text-[#7a847e] dark:text-slate-400">{isEn ? 'Paid' : 'পরিশোধিত'}: <span className="font-black tabular-nums text-[#059669] dark:text-emerald-300">৳{toBn(totals.paid.toLocaleString('en-IN'))}</span></span>
                       </div>
                       <div className="flex items-center gap-2">
                         {canCollectFees && r.profile ? (
                           <button type="button" onClick={() => { handleSelectFeeStudent(r.profile!); handleOpenModule('cashier_collect'); }}
-                            className="flex-1 min-h-[46px] rounded-2xl brand-flat text-white text-[13px] font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
-                            <Wallet size={15} /> {isEn ? 'Collect' : 'আদায় করুন'}
+                            className={`${btnCls} brand-flat text-white cursor-pointer`}>
+                            {isEn ? 'Take payment' : 'পেমেন্ট নাও'}
                           </button>
                         ) : (
-                          <span className="flex-1 min-h-[46px] rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] font-bold text-[#7a847e] dark:text-slate-400 flex items-center justify-center px-3 text-center">
-                            {isEn ? 'Collecting needs fee permission' : 'আদায়ের অনুমতি নেই'}
+                          <span className={`${btnCls} bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[12px] text-[#7a847e] dark:text-slate-400 px-2 text-center`}>
+                            {isEn ? 'No fee permission' : 'আদায়ের অনুমতি নেই'}
                           </span>
                         )}
-                        {r.student.guardianPhone ? (
-                          <>
-                            <a href={`tel:${r.student.guardianPhone}`} aria-label={isEn ? 'Call guardian' : 'অভিভাবককে কল'}
-                              className={`w-[46px] h-[46px] rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150 ${premiumIconChipCls}`}>
-                              <Phone size={17} />
-                            </a>
-                            {wa && (
-                              <a href={wa} target="_blank" rel="noreferrer" aria-label="WhatsApp reminder"
-                                className="w-[46px] h-[46px] rounded-2xl bg-[#25D366] text-white flex items-center justify-center shrink-0 active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150">
-                                <MessageCircle size={17} />
-                              </a>
-                            )}
-                          </>
+                        {sms ? (
+                          <a href={sms} className={`${btnCls} brand-soft`}><Send size={14} /> SMS</a>
                         ) : (
-                          <span className="text-[11px] font-bold text-[#8a93a8] shrink-0">{isEn ? 'No phone' : 'ফোন নম্বর নেই'}</span>
+                          <span className={`${btnCls} bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#8a93a8] opacity-70`} aria-disabled="true"><Send size={14} /> SMS</span>
+                        )}
+                        {wa ? (
+                          <a href={wa} target="_blank" rel="noreferrer" className={`${btnCls} bg-[#25D366] text-white`}><MessageCircle size={15} /> WhatsApp</a>
+                        ) : (
+                          <span className={`${btnCls} bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[#8a93a8] opacity-70`} aria-disabled="true"><MessageCircle size={15} /> WhatsApp</span>
                         )}
                       </div>
+                      {(() => {
+                        const lastPaid = lastPaidByStudent.get(r.student.id) || (r.student.studentId ? lastPaidByStudent.get(r.student.studentId) : undefined);
+                        return (
+                          <p className="text-[11px] font-semibold text-[#8a93a8]">
+                            {lastPaid
+                              ? `${isEn ? 'Last payment' : 'শেষ পেমেন্ট'}: ${toBn(lastPaid)}`
+                              : (isEn ? 'No payment recorded yet' : 'শেষ পেমেন্ট: এখনো কোনো পেমেন্ট নেই')}
+                          </p>
+                        );
+                      })()}
+                      {!r.student.guardianPhone && (
+                        <p className="text-[11px] font-bold text-[#8a93a8]">{isEn ? 'No guardian phone — SMS/WhatsApp unavailable' : 'ফোন নম্বর নেই — SMS/WhatsApp পাঠানো যাবে না'}</p>
+                      )}
                     </section>
                   );
                 })}
