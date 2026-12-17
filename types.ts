@@ -29,6 +29,16 @@ export interface SchoolProfile {
   /** On-screen UI Bengali font (Phase 3 font settings). Drives --ui-font. */
   uiFont?: string;
   gradingSystem?: GradingSystem[];
+  /** Teacher home big button (17 Dec 2026): principal/admin picks the
+   *  phase + exam; absent = default marks entry on the annual exam. */
+  teacherHomeAction?: TeacherHomeActionSetting;
+}
+
+export type TeacherHomePhase = 'marks_entry' | 'exam_fee' | 'result' | 'off';
+
+export interface TeacherHomeActionSetting {
+  phase: TeacherHomePhase;
+  examId?: string;
 }
 
 export interface SchoolClass {

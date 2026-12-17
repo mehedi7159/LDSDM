@@ -48,11 +48,12 @@ import { DESIGNATION_OPTIONS } from '../services/staffRole';
 import { ATTENDANCE_CLOUD_FAILURE_MESSAGE, MARKS_CLOUD_FAILURE_MESSAGE, LEAVE_CLOUD_FAILURE_MESSAGE, STAFF_CLOUD_FAILURE_MESSAGE, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE, EXAMS_CLOUD_FAILURE_MESSAGE, MARK_ENTRY_CLOUD_FAILURE_MESSAGE, feeCloudFailureMessage, RECEIPT_LOCAL_ONLY_NOTE, RETRY_LABEL } from '../services/cloudConfirm';
 import { paidExamFeeKeys, examFeePaidKey } from '../services/examFeeService';
 import { isMarkEntryAllowedForExam } from '../services/markEntryGate';
+import { TEACHER_HOME_PHASES, resolveTeacherHomeAction, teacherHomeActionLabel } from '../services/teacherHomeAction';
 import { STAFF_LEAVE_TYPE_OPTIONS, computeLeaveDays, buildStaffLeaveRequest, decideStaffLeave, sanitizeProfileEdit } from '../services/staffSelfService';
 import { DAYS_OF_WEEK } from '../services/academicScheduleService';
 import { DayOfWeek } from '../types/academic';
 import { calculateClassDuesSummary, calculateTotalDues, calculateSingleStudentDue, getDueReminderMessage, calculateFeeAging, academicYearFallbackStartMonth, StudentDueProfile, FeeAging } from '../services/studentDuesService';
-import { Student, MarkRecord, Exam, Subject, FinanceTransaction, PaymentMethod, StaffLeaveRecord, TrashItem } from '../types';
+import { Student, MarkRecord, Exam, Subject, FinanceTransaction, PaymentMethod, StaffLeaveRecord, TrashItem, TeacherHomePhase } from '../types';
 import {
   Home,
   LayoutGrid,
@@ -512,6 +513,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     markEntryEnabled,
     setMarkEntryEnabled,
     confirmMarkEntryEnabledCloudSync,
+    updateSchoolProfile,
+    confirmSchoolProfileCloudSync,
     updateExam,
     confirmExamsCloudSync,
     language,
@@ -2110,6 +2113,39 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // failure stays amber with Retry of the SAME payload (never a
   // second toggle).
   const canToggleMarkEntry = userRole === 'principal';
+  // Teacher home big button (Sagor, 17 Dec): principal/admin picks the
+  // phase + exam in settings; the teacher hero shows that one button.
+  // Stored on schoolProfile → existing cloud confirm, amber + retry.
+  const teacherHomeAction = resolveTeacherHomeAction(schoolProfile.teacherHomeAction, exams);
+  const [teacherHomePhaseDraft, setTeacherHomePhaseDraft] = useState<TeacherHomePhase | null>(null);
+  const [teacherHomeExamDraft, setTeacherHomeExamDraft] = useState<string | null>(null);
+  const [teacherHomeActionBusy, setTeacherHomeActionBusy] = useState(false);
+  const [teacherHomeActionFailure, setTeacherHomeActionFailure] = useState<string | null>(null);
+  const [teacherHomeActionSuccess, setTeacherHomeActionSuccess] = useState<string | null>(null);
+  const saveTeacherHomeAction = async () => {
+    if (teacherHomeActionBusy) return;
+    const nextProfile = {
+      ...schoolProfile,
+      teacherHomeAction: {
+        phase: teacherHomePhaseDraft ?? teacherHomeAction.phase,
+        examId: teacherHomeExamDraft ?? teacherHomeAction.exam?.id,
+      },
+    };
+    setTeacherHomeActionBusy(true);
+    setTeacherHomeActionFailure(null);
+    setTeacherHomeActionSuccess(null);
+    updateSchoolProfile(nextProfile);
+    const result = await confirmSchoolProfileCloudSync(nextProfile);
+    setTeacherHomeActionBusy(false);
+    if (result.success) {
+      setTeacherHomePhaseDraft(null);
+      setTeacherHomeExamDraft(null);
+      setTeacherHomeActionSuccess(isEn ? 'Teacher home button saved — confirmed in the cloud.' : 'শিক্ষকের হোম বাটন সংরক্ষিত হয়েছে — cloud-এ নিশ্চিত হয়েছে।');
+    } else {
+      // Amber, never false success; Retry re-sends the same profile.
+      setTeacherHomeActionFailure(result.message || (isEn ? 'Could not confirm in the cloud.' : 'Cloud-এ নিশ্চিত করা যায়নি।'));
+    }
+  };
   const [pendingMarkEntryToggle, setPendingMarkEntryToggle] = useState<{ exam: Exam; nextOpen: boolean } | null>(null);
   const [markEntryToggleBusy, setMarkEntryToggleBusy] = useState(false);
   const [markEntryToggleFailure, setMarkEntryToggleFailure] = useState<string | null>(null);
@@ -7688,6 +7724,54 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {!!schoolProfile.phone && <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">{schoolProfile.phone}</p>}
                 {!!schoolProfile.email && <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">{schoolProfile.email}</p>}
               </section>
+              {/* Teacher home big button (Sagor, 17 Dec): principal/admin
+                  picks what the teacher home button is right now. */}
+              <section className={`${premiumCardCls} p-5 space-y-3`}>
+                <h3 className={premiumSectionLabelCls}>শিক্ষকের হোম বাটন</h3>
+                <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400">
+                  শিক্ষকের হোমে এখন কোন বড় বাটন থাকবে, তা এখান থেকে ঠিক করুন।
+                  {teacherHomeAction.isDefault ? ' এখনো কিছু বাছাই হয়নি — আপাতত নম্বর এন্ট্রি (বার্ষিক পরীক্ষা) চলছে।' : ''}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {TEACHER_HOME_PHASES.map(p => {
+                    const active = (teacherHomePhaseDraft ?? teacherHomeAction.phase) === p.id;
+                    return (
+                      <button key={p.id} type="button" onClick={() => setTeacherHomePhaseDraft(p.id)}
+                        className={`min-h-[48px] px-3 rounded-2xl text-[13px] font-black cursor-pointer border active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 ${active ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}>
+                        {isEn ? p.labelEn : p.labelBn}
+                      </button>
+                    );
+                  })}
+                </div>
+                {(teacherHomePhaseDraft ?? teacherHomeAction.phase) !== 'off' && (
+                  <div>
+                    <label className={mobileLabelCls} htmlFor="teacher-home-exam">{isEn ? 'For which exam' : 'কোন পরীক্ষার জন্য'}</label>
+                    <select id="teacher-home-exam" className={mobileInputCls}
+                      value={teacherHomeExamDraft ?? teacherHomeAction.exam?.id ?? ''}
+                      onChange={e => setTeacherHomeExamDraft(e.target.value)}>
+                      {exams.filter(e => e.status !== 'ARCHIVED').map(e => (
+                        <option key={e.id} value={e.id}>{e.nameBn || e.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {teacherHomeActionFailure && (
+                  <div className="rounded-2xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-2">
+                    <p className="text-[12px] font-bold text-[#92400e] dark:text-amber-200">{teacherHomeActionFailure}</p>
+                    <button type="button" onClick={() => void saveTeacherHomeAction()} disabled={teacherHomeActionBusy}
+                      className="min-h-[44px] px-4 rounded-xl bg-amber-600 text-white text-xs font-black cursor-pointer disabled:opacity-50">
+                      {teacherHomeActionBusy ? (isEn ? 'Retrying…' : 'আবার চেষ্টা করা হচ্ছে…') : RETRY_LABEL}
+                    </button>
+                  </div>
+                )}
+                {teacherHomeActionSuccess && (
+                  <p className="text-[12px] font-bold text-emerald-700 dark:text-emerald-300">{teacherHomeActionSuccess}</p>
+                )}
+                <button type="button" onClick={() => void saveTeacherHomeAction()} disabled={teacherHomeActionBusy}
+                  className="w-full min-h-[48px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer disabled:opacity-50 active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
+                  {teacherHomeActionBusy ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : (isEn ? 'Save teacher home button' : 'শিক্ষকের হোম বাটন সংরক্ষণ করুন')}
+                </button>
+              </section>
               <section className={`${premiumCardCls} p-5 space-y-3`}>
                 <h3 className={premiumSectionLabelCls}>আমার সেটিংস</h3>
                 <div className="flex items-center justify-between gap-3">
@@ -9039,6 +9123,21 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             <p className="text-[12px] font-semibold tracking-wide text-white/75">{todayGreeting.fullDateText}</p>
             <h2 className="text-[28px] font-black mt-1.5 leading-tight tracking-tight">{todayGreeting.greeting}</h2>
             <p className="text-[13px] font-medium mt-1 text-white/85">{heroSummaryLine}</p>
+            {/* Teacher home big button (Sagor, 17 Dec): principal/admin
+                decides the phase in settings — marks entry / exam fee /
+                results / off. Teacher home only; other roles unchanged. */}
+            {userRole === 'teacher' && teacherHomeAction.phase !== 'off' && teacherHomeAction.moduleKey && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (teacherHomeAction.exam) setSelectedExamId(teacherHomeAction.exam.id);
+                  handleOpenModule(teacherHomeAction.moduleKey!);
+                }}
+                className="mt-5 w-full min-h-[56px] rounded-full bg-white text-[var(--color-brand)] text-[15px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 shadow-[0_6px_18px_rgba(20,32,29,0.18)]"
+              >
+                {teacherHomeActionLabel(teacherHomeAction.phase, teacherHomeAction.exam, isEn)}
+              </button>
+            )}
             {availableHomes.length > 1 && (
               <div className="flex gap-1 mt-5 p-1 rounded-full bg-white/15">
                 {availableHomes.map(h => {
