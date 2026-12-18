@@ -38,7 +38,7 @@ import { ClassFeeSettings } from './finance/ClassFeeSettings';
 import { VoucherPrintModal } from './finance/VoucherPrintModal';
 import { HighImpactSummaryCards } from './finance/HighImpactSummaryCards';
 import { FinanceReportView } from './FinanceReportView';
-import { formatNumber } from '../services/utils';
+import { formatNumber, formatGroupedNumber } from '../services/utils';
 import { calculateTotalDues, localMonthStr, academicYearFallbackStartMonth } from '../services/studentDuesService';
 
 interface FinanceManagerProps {
@@ -311,33 +311,33 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-2xl p-3">
             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">{isBn ? 'আজকের মোট আয়' : "Today's Income"}</div>
-            <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">৳{formatNumber(kpis.todayIncome, language)}</div>
+            <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">৳{formatGroupedNumber(kpis.todayIncome, language)}</div>
             <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">{isBn ? 'তাৎক্ষণিক ক্যাশ' : 'Cash In'}</div>
           </div>
 
           <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-2xl p-3">
             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">{isBn ? 'আজকের মোট ব্যয়' : "Today's Expense"}</div>
-            <div className="text-xl font-black text-rose-600 dark:text-rose-400 mt-0.5">৳{formatNumber(kpis.todayExpense, language)}</div>
+            <div className="text-xl font-black text-rose-600 dark:text-rose-400 mt-0.5">৳{formatGroupedNumber(kpis.todayExpense, language)}</div>
             <div className="text-[10px] text-rose-600 dark:text-rose-400 font-medium">{isBn ? 'ভাউচার অনুমোদিত' : 'Disbursed'}</div>
           </div>
 
           <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-2xl p-3">
             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">{isBn ? 'ক্যাশ ব্যালেন্স' : 'Net Balance'}</div>
             <div className={`text-xl font-black mt-0.5 ${kpis.netBalance >= 0 ? 'text-teal-600 dark:text-teal-400' : 'text-amber-600 dark:text-amber-400'}`}>
-              ৳{formatNumber(kpis.netBalance, language)}
+              ৳{formatGroupedNumber(kpis.netBalance, language)}
             </div>
             <div className="text-[10px] text-teal-600 dark:text-teal-400 font-medium">{isBn ? 'মোট তহবিল স্থিতি' : 'In Treasury'}</div>
           </div>
 
           <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-2xl p-3">
             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">{isBn ? 'চলতি মাসে আদায়' : 'Month Inflow'}</div>
-            <div className="text-xl font-black text-slate-900 dark:text-white mt-0.5">৳{formatNumber(kpis.monthIncome, language)}</div>
+            <div className="text-xl font-black text-slate-900 dark:text-white mt-0.5">৳{formatGroupedNumber(kpis.monthIncome, language)}</div>
             <div className="text-[10px] text-teal-600 dark:text-teal-400 font-medium">{isBn ? 'মাসিক জমা' : 'This Month'}</div>
           </div>
 
           <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-2xl p-3">
             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">{isBn ? 'বকেয়া ফি' : 'Pending Dues'}</div>
-            <div className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5">৳{formatNumber(kpis.totalDues, language)}</div>
+            <div className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5">৳{formatGroupedNumber(kpis.totalDues, language)}</div>
             <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">{isBn ? 'তাগাদা অ্যালার্ট' : 'Dues Alert'}</div>
           </div>
 

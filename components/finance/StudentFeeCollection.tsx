@@ -1818,6 +1818,16 @@ export const StudentFeeCollection: React.FC<StudentFeeCollectionProps> = ({
                                 </button>
                               </>
                             )}
+                            {s.guardianPhone && (
+                              <a
+                                href={`tel:${s.guardianPhone}`}
+                                title={isBn ? 'অভিভাবককে কল করুন' : 'Call guardian'}
+                                aria-label={isBn ? 'অভিভাবককে কল করুন' : 'Call guardian'}
+                                className="p-1 text-slate-600 dark:text-slate-300 hover:text-[var(--color-brand)] hover:bg-[var(--color-brand-light)] rounded-lg transition-colors"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                              </a>
+                            )}
                             {waLink && (
                               <a
                                 href={waLink}

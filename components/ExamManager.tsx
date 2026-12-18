@@ -394,7 +394,8 @@ export const ExamManager = () => {
   // Per-exam mark-entry toggle is an exam edit too — same background
   // confirm as the form save (Job 2).
   const handleToggleMarkEntry = (exam: Exam) => {
-    const saved = updateExam({ ...exam, markEntryAllowed: exam.markEntryAllowed === false });
+    const nextOpen = !(markEntryEnabled !== false && exam.markEntryAllowed !== false);
+    const saved = updateExam({ ...exam, markEntryAllowed: nextOpen });
     if (saved.error || !saved.exam) {
       showToast({
         type: 'error',
@@ -404,6 +405,14 @@ export const ExamManager = () => {
       return;
     }
     confirmExamsInBackground(saved.exams, saved.exam.id);
+    if (nextOpen && markEntryEnabled === false) {
+      setMarkEntryEnabled(true);
+      setPendingMarkEntryValue(true);
+      void confirmMarkEntryEnabledCloudSync(true).then(r => {
+        if (r.success) { setPendingMarkEntryValue(null); setPendingMarkEntryError(null); }
+        else setPendingMarkEntryError(markEntryConfirmErrorMessage(r));
+      }).catch(() => setPendingMarkEntryError(MARK_ENTRY_CLOUD_FAILURE_MESSAGE));
+    }
   };
 
   // Subject-schedule toggle: a refused build used to flip the tile back
@@ -689,7 +698,7 @@ export const ExamManager = () => {
                               <Lock size={12} /> চূড়ান্তকৃত (Finalized)
                             </span>
                           )}
-                          {exam.markEntryAllowed === false && (
+                          {!entryOpen && (
                             <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-rose-100 dark:bg-rose-900/50 text-rose-800 dark:text-rose-300 flex items-center gap-1">
                               <Lock size={12} /> {language === 'bn' ? 'মার্ক এন্ট্রি বন্ধ' : 'Mark entry closed'}
                             </span>
@@ -743,15 +752,15 @@ export const ExamManager = () => {
                           onClick={() => handleToggleMarkEntry(exam)}
                           title={language === 'bn' ? 'চাপ দিলে এই পরীক্ষার মার্ক এন্ট্রি খুলবে/বন্ধ হবে' : 'Toggle mark entry for this exam'}
                           className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer ${
-                            exam.markEntryAllowed === false
+                            !entryOpen
                               ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400 hover:bg-rose-100'
                               : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100'
                           }`}
                         >
                           <Lock size={14} />
                           {language === 'bn'
-                            ? (exam.markEntryAllowed === false ? 'মার্ক এন্ট্রি: বন্ধ' : 'মার্ক এন্ট্রি: খোলা')
-                            : (exam.markEntryAllowed === false ? 'Mark entry: Closed' : 'Mark entry: Open')}
+                            ? (entryOpen ? 'মার্ক এন্ট্রি: খোলা' : 'মার্ক এন্ট্রি: বন্ধ')
+                            : (entryOpen ? 'Mark entry: Open' : 'Mark entry: Closed')}
                         </button>
 
                         {/* Subject Scheduling Button */}
