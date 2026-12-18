@@ -146,6 +146,45 @@ const premiumNumberCls = 'tabular-nums tracking-tight text-[#14201d] dark:text-w
 // 3-col card amounts (16 Dec screenshot: ৳১,৭৬৮,০০০ broke out of its
 // card at fixed 15px): clamp to viewport, never wrap, tabular.
 const premiumAmountCls = 'font-black tabular-nums tracking-tight whitespace-nowrap text-[clamp(11px,3.4vw,15px)] leading-tight mt-1';
+// One-row filter chips (Sagor, 18 Dec): class filters used to wrap into
+// three rows and push the list down. Single horizontal scroll row, each
+// chip carries its count so the size of a class is visible before tapping.
+const FilterChipRow: React.FC<{
+  ariaLabel: string;
+  options: { id: string; label: string; count?: string }[];
+  value: string;
+  onChange: (id: string) => void;
+}> = ({ ariaLabel, options, value, onChange }) => (
+  <div
+    role="group"
+    aria-label={ariaLabel}
+    className="flex items-center gap-1.5 overflow-x-auto pb-1 -mb-1 snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+  >
+    {options.map(opt => {
+      const active = value === opt.id;
+      return (
+        <button
+          key={opt.id}
+          type="button"
+          aria-pressed={active}
+          onClick={() => onChange(opt.id)}
+          className={`snap-start shrink-0 min-h-[40px] pl-3.5 ${opt.count !== undefined ? 'pr-1.5' : 'pr-3.5'} rounded-full text-[12px] font-black flex items-center gap-1.5 whitespace-nowrap cursor-pointer border active:scale-95 transition-[transform,background-color,color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)] ${
+            active
+              ? 'brand-flat text-white border-transparent shadow-[0_6px_16px_rgba(20,32,29,0.16)]'
+              : 'bg-white dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-300 border-[#e7e2d9] dark:border-white/10'
+          }`}
+        >
+          {opt.label}
+          {opt.count !== undefined && (
+            <span data-chip-count className={`chip-count text-[10px] font-black tabular-nums px-1.5 py-0.5 rounded-full ${active ? 'bg-white/25 text-white' : 'brand-soft'}`}>
+              {opt.count}
+            </span>
+          )}
+        </button>
+      );
+    })}
+  </div>
+);
 // Small present-data visualisations, shared by dashboard cards.
 function Ring({ pct, size = 64, stroke = 'var(--color-brand)', children }: { pct: number | null; size?: number; stroke?: string; children?: React.ReactNode }) {
   const r = (size - 10) / 2, c = 2 * Math.PI * r;
@@ -2822,6 +2861,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     () => classGenderCounts(students.filter(isStudentActive), studentClassNames),
     [students, studentClassNames],
   );
+  const studentClassCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    students.forEach(s => { if (s.classLevel) counts.set(s.classLevel, (counts.get(s.classLevel) || 0) + 1); });
+    return counts;
+  }, [students]);
+  const studentStatusCounts = useMemo(() => {
+    const active = students.filter(isStudentActive).length;
+    return { all: students.length, active, inactive: students.length - active };
+  }, [students]);
 
   // Phase 3: Copy All Numbers — clipboard copy of the guardian phones
   // of the currently listed DUE students (same clipboard approach as
@@ -6498,51 +6546,68 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     className="w-full pl-10 pr-3 py-3 bg-white dark:bg-[#161d1a] border border-[#e7e2d9] dark:border-white/10 rounded-2xl text-xs font-medium placeholder:text-[#8a93a8] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setStudentsClass('all')}
-                    className={`px-3.5 py-2 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer ${studentsClass === 'all' ? 'brand-flat text-white' : 'bg-white dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'}`}
-                  >
-                    {isEn ? 'All classes' : 'সব শ্রেণি'}
-                  </button>
-                  {studentClassNames.map(cn => (
-                    <button
-                      key={cn}
-                      type="button"
-                      onClick={() => setStudentsClass(cn)}
-                      className={`px-3.5 py-2 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer ${studentsClass === cn ? 'brand-flat text-white' : 'bg-white dark:bg-[#161d1a] text-[#5b6478] dark:text-slate-300 border border-[#e7e2d9] dark:border-white/10'}`}
-                    >
-                      {cn}
-                    </button>
-                  ))}
-                </div>
+                <FilterChipRow
+                  ariaLabel={isEn ? 'Class filter' : 'শ্রেণি ফিল্টার'}
+                  value={studentsClass}
+                  onChange={setStudentsClass}
+                  options={[
+                    { id: 'all', label: isEn ? 'All classes' : 'সব শ্রেণি', count: toBn(students.length) },
+                    ...studentClassNames.map(cn => ({ id: cn, label: cn, count: toBn(studentClassCounts.get(cn) || 0) })),
+                  ]}
+                />
                 <SegmentedControl
+                  stretch
                   ariaLabel={isEn ? 'Boys girls filter' : 'ছেলে মেয়ে ফিল্টার'}
                   value={studentsGender}
                   onChange={id => setStudentsGender(id as GenderFilter)}
                   options={[
-                    { id: 'all', label: isEn ? 'All' : 'সবাই' },
-                    { id: 'male', label: `ছেলে ${toBn(mobileGenderCounts.male)}` },
-                    { id: 'female', label: `মেয়ে ${toBn(mobileGenderCounts.female)}` },
-                    { id: 'unknown', label: `তথ্য নেই ${toBn(mobileGenderCounts.unknown)}` },
+                    { id: 'all', label: isEn ? 'All' : 'সবাই', badge: toBn(mobileGenderCounts.male + mobileGenderCounts.female + mobileGenderCounts.unknown) },
+                    { id: 'male', label: isEn ? 'Boys' : 'ছেলে', badge: toBn(mobileGenderCounts.male) },
+                    { id: 'female', label: isEn ? 'Girls' : 'মেয়ে', badge: toBn(mobileGenderCounts.female) },
+                    { id: 'unknown', label: isEn ? 'No info' : 'তথ্য নেই', badge: toBn(mobileGenderCounts.unknown) },
                   ]}
                 />
                 {mobileClassGender.length > 0 && (
-                  <div className={`${premiumCardCls} p-3 space-y-1.5`}>
-                    <p className={premiumSectionLabelCls}>{'শ্রেণি অনুযায়ী ছাত্র / ছাত্রী'}</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {mobileClassGender.map(r => (
-                        <span key={r.classLevel} className="text-[11px] font-bold px-2.5 py-1.5 rounded-full bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10">
-                          {r.classLevel}: ছাত্র {toBn(r.male)} · ছাত্রী {toBn(r.female)}{r.unknown > 0 ? ` · তথ্য নেই ${toBn(r.unknown)}` : ''}
+                  <div className={`${premiumCardCls} px-3 py-1 space-y-1.5`}>
+                    <details className="group">
+                      <summary className="min-h-[44px] flex items-center gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)] rounded-xl">
+                        <span className={`${premiumSectionLabelCls} flex-1`}>{'শ্রেণি অনুযায়ী ছাত্র / ছাত্রী'}</span>
+                        <span className="text-[11px] font-black tabular-nums brand-soft px-2 py-0.5 rounded-full">
+                          {isEn ? 'Boys' : 'ছাত্র'} {toBn(mobileGenderCounts.male)} · {isEn ? 'Girls' : 'ছাত্রী'} {toBn(mobileGenderCounts.female)}
                         </span>
-                      ))}
-                    </div>
+                        <ChevronRight size={15} className="text-[#8a93a8] shrink-0 transition-transform duration-150 group-open:rotate-90" />
+                      </summary>
+                      <div className="flex gap-2 overflow-x-auto pb-2 snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        {mobileClassGender.map(r => {
+                          const total = r.male + r.female + r.unknown;
+                          return (
+                            <button
+                              key={r.classLevel}
+                              type="button"
+                              onClick={() => setStudentsClass(r.classLevel)}
+                              className={`snap-start shrink-0 w-[118px] text-left rounded-2xl border p-2.5 cursor-pointer active:scale-[0.98] transition-[transform,border-color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)] ${studentsClass === r.classLevel ? 'border-[var(--color-brand)] bg-[var(--color-brand-light)] dark:bg-white/[0.07]' : 'bg-[#faf8f4] dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`}
+                            >
+                              <span className="flex items-baseline justify-between gap-1">
+                                <span className="text-[12px] font-black truncate">{r.classLevel}</span>
+                                <span className="text-[11px] font-black tabular-nums text-[#7a847e] dark:text-slate-400">{toBn(total)}</span>
+                              </span>
+                              <span data-gender-bar className="gender-bar flex h-1.5 rounded-full overflow-hidden bg-[#e7e2d9] dark:bg-white/10 mt-2" aria-hidden="true">
+                                {r.male > 0 && <span className="brand-flat" style={{ width: `${(r.male / Math.max(1, total)) * 100}%` }} />}
+                                {r.female > 0 && <span className="bg-rose-300 dark:bg-rose-400/70" style={{ width: `${(r.female / Math.max(1, total)) * 100}%` }} />}
+                              </span>
+                              <span className="block text-[10px] font-bold text-[#7a847e] dark:text-slate-400 mt-1.5 tabular-nums">
+                                {isEn ? 'Boys' : 'ছাত্র'} {toBn(r.male)} · {isEn ? 'Girls' : 'ছাত্রী'} {toBn(r.female)}{r.unknown > 0 ? ` · ${isEn ? 'No info' : 'তথ্য নেই'} ${toBn(r.unknown)}` : ''}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </details>
                     {canManageStudents && (mobileGenderCounts.strongMale + mobileGenderCounts.strongFemale) > 0 && (
                       <button
                         type="button"
                         onClick={confirmStrongGenderSuggestions}
-                        className={`w-full min-h-[44px] rounded-2xl text-xs font-black cursor-pointer active:scale-[0.98] ${genderBulkArmed ? 'bg-amber-600 text-white' : 'brand-flat text-white'}`}
+                        className={`w-full min-h-[44px] mb-2 rounded-2xl text-xs font-black cursor-pointer active:scale-[0.98] ${genderBulkArmed ? 'bg-amber-600 text-white' : 'brand-flat text-white'}`}
                       >
                         {genderBulkArmed
                           ? (isEn ? 'Tap again to confirm' : 'নিশ্চিত করতে আবার চাপুন')
@@ -6550,7 +6615,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       </button>
                     )}
                     {mobileAmbiguousGender.length > 0 && (
-                      <div className="space-y-1.5 pt-1">
+                      <div className="space-y-1.5 pt-1 pb-2">
                         <p className={premiumSectionLabelCls}>
                           {isEn ? 'Decision needed' : 'সিদ্ধান্ত দরকার'} · {toBn(mobileAmbiguousGender.length)} {isEn ? 'names are unclear' : 'টি নামে দ্বিধা আছে'}
                         </p>
@@ -6572,13 +6637,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
                 )}
                 <SegmentedControl
+                  stretch
                   ariaLabel={isEn ? 'Student status filter' : 'শিক্ষার্থীর অবস্থা ফিল্টার'}
                   value={studentsStatus}
                   onChange={id => setStudentsStatus(id as 'all' | 'active' | 'inactive')}
                   options={[
-                    { id: 'all', label: isEn ? 'All' : 'সবাই' },
-                    { id: 'active', label: isEn ? 'Active' : 'সক্রিয়' },
-                    { id: 'inactive', label: isEn ? 'Inactive' : 'নিষ্ক্রিয়' },
+                    { id: 'all', label: isEn ? 'All' : 'সবাই', badge: toBn(studentStatusCounts.all) },
+                    { id: 'active', label: isEn ? 'Active' : 'সক্রিয়', badge: toBn(studentStatusCounts.active) },
+                    { id: 'inactive', label: isEn ? 'Inactive' : 'নিষ্ক্রিয়', badge: toBn(studentStatusCounts.inactive) },
                   ]}
                 />
               </div>
@@ -6964,6 +7030,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             const debtorClasses = classes
               .map(c => c.name)
               .filter(name => cashierAging.agedRows.some(r => r.student.classLevel === name));
+            const debtorClassCounts = new Map<string, number>();
+            cashierAging.agedRows.forEach(r => debtorClassCounts.set(r.student.classLevel, (debtorClassCounts.get(r.student.classLevel) || 0) + 1));
             const rows = cashierAging.agedRows
               .filter(r => duesPageClass === 'ALL' || r.student.classLevel === duesPageClass)
               .filter(r => !q || [r.student.nameBn, r.student.name, r.student.studentId, r.student.classLevel, r.student.guardianPhone]
@@ -6977,8 +7045,6 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               const prev = lastPaidByStudent.get(tx.studentId);
               if (!prev || tx.date > prev) lastPaidByStudent.set(tx.studentId, tx.date);
             });
-            const chipCls = (active: boolean) =>
-              `min-h-[40px] px-3.5 rounded-full text-[12px] font-black cursor-pointer border transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95 ${active ? 'brand-flat text-white border-transparent' : 'bg-white dark:bg-white/5 border-[#e7e2d9] dark:border-white/10'}`;
             return (
               <div className="space-y-4">
                 <section className={`${premiumCardCls} p-5 space-y-3`}>
@@ -7013,26 +7079,26 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   />
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  <button type="button" onClick={() => setDuesPageClass('ALL')} className={chipCls(duesPageClass === 'ALL')}>
-                    {isEn ? 'All classes' : 'সব শ্রেণি'}
-                  </button>
-                  {debtorClasses.map(name => (
-                    <button key={name} type="button" onClick={() => setDuesPageClass(name)} className={chipCls(duesPageClass === name)}>
-                      {name}
-                    </button>
-                  ))}
-                </div>
+                <FilterChipRow
+                  ariaLabel={isEn ? 'Class filter' : 'শ্রেণি ফিল্টার'}
+                  value={duesPageClass}
+                  onChange={setDuesPageClass}
+                  options={[
+                    { id: 'ALL', label: isEn ? 'All classes' : 'সব শ্রেণি', count: toBn(cashierAging.agedRows.length) },
+                    ...debtorClasses.map(name => ({ id: name, label: name, count: toBn(debtorClassCounts.get(name) || 0) })),
+                  ]}
+                />
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-black text-[#7a847e] dark:text-slate-400 mr-1">{isEn ? 'Sort' : 'সাজান'}</span>
-                  <button type="button" onClick={() => setDuesPageSort('amount')} className={chipCls(duesPageSort === 'amount')}>
-                    {isEn ? 'Highest amount first' : 'বেশি টাকা আগে'}
-                  </button>
-                  <button type="button" onClick={() => setDuesPageSort('oldest')} className={chipCls(duesPageSort === 'oldest')}>
-                    {isEn ? 'Oldest first' : 'সবচেয়ে পুরনো আগে'}
-                  </button>
-                </div>
+                <SegmentedControl
+                  stretch
+                  ariaLabel={isEn ? 'Sort dues' : 'বকেয়া সাজান'}
+                  value={duesPageSort}
+                  onChange={id => setDuesPageSort(id as 'amount' | 'oldest')}
+                  options={[
+                    { id: 'amount', label: isEn ? 'Highest amount first' : 'বেশি টাকা আগে' },
+                    { id: 'oldest', label: isEn ? 'Oldest first' : 'সবচেয়ে পুরনো আগে' },
+                  ]}
+                />
 
                 {rows.length === 0 ? (
                   <section className={`${premiumCardCls} p-6 text-center`}>
