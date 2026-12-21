@@ -10,16 +10,16 @@ import { scheduledExamSubjectIds } from './examService';
 export type ComponentKey = 'cq' | 'mcq' | 'practical';
 export interface ComponentSpec { key: ComponentKey; label: string; full: number }
 
-/** চালু অংশগুলোই, assignment-এর পূর্ণমান আগে (ডেস্কটপের একই নিয়ম)। */
+/** চালু অংশগুলোই, বিষয়ের বর্তমান পূর্ণমান আগে — assignment পুরনো কপি (21 Dec 2026)। */
 export function componentSpecs(
   subject?: Subject | null,
   assignment?: Partial<ExamSubjectAssignment> | null,
 ): ComponentSpec[] {
   if (!subject) return [];
   const specs: ComponentSpec[] = [];
-  if (subject.hasCQ) specs.push({ key: 'cq', label: 'সৃজনশীল', full: assignment?.cqFullMarks ?? subject.cqMarks ?? 0 });
-  if (subject.hasMCQ) specs.push({ key: 'mcq', label: 'নৈর্ব্যক্তিক', full: assignment?.mcqFullMarks ?? subject.mcqMarks ?? 0 });
-  if (subject.hasPractical) specs.push({ key: 'practical', label: 'ব্যবহারিক', full: assignment?.practicalFullMarks ?? subject.practicalMarks ?? 0 });
+  if (subject.hasCQ) specs.push({ key: 'cq', label: 'সৃজনশীল', full: subject.cqMarks ?? assignment?.cqFullMarks ?? 0 });
+  if (subject.hasMCQ) specs.push({ key: 'mcq', label: 'নৈর্ব্যক্তিক', full: subject.mcqMarks ?? assignment?.mcqFullMarks ?? 0 });
+  if (subject.hasPractical) specs.push({ key: 'practical', label: 'ব্যবহারিক', full: subject.practicalMarks ?? assignment?.practicalFullMarks ?? 0 });
   return specs.filter(s => s.full > 0);
 }
 

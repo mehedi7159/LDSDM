@@ -206,11 +206,11 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
 
   const currentSubject = subjects.find(s => s.id === selectedSubjectId);
   const currentExam = exams.find(e => e.id === selectedExamId);
-  // One source for marks limits: the exam assignment when one exists,
-  // else the subject — the same source buildUpsertMarkPayload uses, so
+  // One source for marks limits: the subject record first (the exam
+  // assignment is a schedule-time copy, stale after subject edits —
+  // 21 Dec 2026) — the same source buildUpsertMarkPayload uses, so
   // this screen can no longer accept a mark the builder then refuses
-  // (or refuse one the builder would accept). The header below shows
-  // the assignment's full marks when one exists.
+  // (or refuse one the builder would accept).
   const currentAssignment = useMemo(
     () => examSubjectAssignments.find(es => es.examId === selectedExamId && es.subjectId === selectedSubjectId),
     [examSubjectAssignments, selectedExamId, selectedSubjectId],

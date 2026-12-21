@@ -1397,8 +1397,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   }, [subjects, selectedClass, myAssignedSubjectKeys]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(() => classSubjects[0]?.id || '');
 
-  // The selected subject's own scale — the exam assignment first (the
-  // exam's copy of the subject's marks), else the subject. Never 100.
+  // The selected subject's own scale — the subject record first (the
+  // assignment is a schedule-time copy, stale after subject edits,
+  // 21 Dec 2026), else the assignment. Never 100 by default.
   const selectedSubject = useMemo(
     () => subjects.find(s => s.id === selectedSubjectId),
     [subjects, selectedSubjectId],
@@ -1407,8 +1408,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     () => examSubjectAssignments.find(es => es.examId === selectedExamId && es.subjectId === selectedSubjectId),
     [examSubjectAssignments, selectedExamId, selectedSubjectId],
   );
-  const selectedFullMarks = selectedSubjectAssignment?.fullMarks ?? selectedSubject?.fullMarks ?? 100;
-  const selectedPassMarks = selectedSubjectAssignment?.passMarks ?? selectedSubject?.passMarks ?? 33;
+  const selectedFullMarks = selectedSubject?.fullMarks ?? selectedSubjectAssignment?.fullMarks ?? 100;
+  const selectedPassMarks = selectedSubject?.passMarks ?? selectedSubjectAssignment?.passMarks ?? 33;
   // অংশভিত্তিক নম্বর (16 Dec 2026): CQ/MCQ/ব্যবহারিক আলাদা ঘর, ডেস্কটপের
   // একই পূর্ণমান। অংশ না থাকলে আগের মোট নম্বরের এক ঘরই।
   const selectedComponentSpecs = useMemo(
