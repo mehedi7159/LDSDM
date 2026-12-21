@@ -12,7 +12,7 @@ import { UnconfirmedBadge } from './ui/UnconfirmedBadge';
 import { calculateSubjectGrade, calculateSubjectGradePoint } from '../services/gradingEngine';
 import { resolveEffectiveSubject } from '../services/examService';
 import { EmptyState } from './ui/EmptyState';
-import { shouldAutoAdvance, parsePasteColumn, matchesMarksSearch } from '../services/marksEntryUx';
+import { shouldAutoAdvance, parsePasteColumn, matchesMarksSearch, compareStudentId } from '../services/marksEntryUx';
 import { PageHeader } from './ui/PageHeader';
 
 interface MarksEntryProps {
@@ -154,7 +154,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
   // explicit Save click — never a 'saved to cloud' claim.
   const [showLocalSaveNote, setShowLocalSaveNote] = useState(false);
   const localSaveNoteTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const [sortBy, setSortBy] = useState<'name' | 'id' | 'roll'>('roll');
+  const [sortBy, setSortBy] = useState<'name' | 'id' | 'roll'>('id');
   const [marksSearch, setMarksSearch] = useState('');
 
   // Local state to store edits for fast snappy input response
@@ -231,8 +231,8 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
   const isEntryClosedForOthers = isOwnerAdmin && !isMarkEntryAllowedForExam(currentExam, markEntryEnabled);
   const isEntryDisabled = isExamLocked || isEntryClosedByAdmin;
 
-  // Job 5: roll order is numeric (Bangla digits normalized first), so
-  // the roll-call list reads 1, 2, 3 ... instead of name order.
+  // Sagor 21 Dec: marks-entry list in student-ID order (numeric-aware).
+  // Search, paste-column and next/auto-advance all follow this order.
   const enrolledStudents = students
     .filter(s => classNamesMatch(s.classLevel, selectedClass) && s.status === 'Active' && !s.isFormer)
     .filter(s => {
@@ -248,7 +248,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
         return String(a.rollNumber ?? a.roll ?? '').localeCompare(String(b.rollNumber ?? b.roll ?? '')) || a.name.localeCompare(b.name);
       }
       if (sortBy === 'id') {
-        return (a.studentId || '').localeCompare(b.studentId || '');
+        return compareStudentId(a, b);
       }
       return a.name.localeCompare(b.name);
     });

@@ -16,7 +16,7 @@ import { resolveGuardianChildren } from '../services/guardianScope';
 import { getAdmissionApplications, updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
 import { scheduledExamSubjectIds } from '../services/examService';
 import { componentSpecs, componentTotal, examMarksProgress, type ComponentKey } from '../services/examProgress';
-import { shouldAutoAdvance, matchesMarksSearch, marksDraftKey } from '../services/marksEntryUx';
+import { shouldAutoAdvance, matchesMarksSearch, marksDraftKey, sortStudentsByStudentId } from '../services/marksEntryUx';
 import { PWAInstallButton } from './ui/PWAInstallButton';
 import { ServerDataGate } from './ui/ServerDataGate';
 import { SyncStatusDot } from './ui/SyncStatusDot';
@@ -5752,8 +5752,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </span>
                 </div>
 
-                {[...selectedClassStudents]
-                  .sort((a, b) => (Number(String(a.rollNumber ?? a.roll ?? '').replace(/[^0-9]/g, '')) || 9999) - (Number(String(b.rollNumber ?? b.roll ?? '').replace(/[^0-9]/g, '')) || 9999))
+                {sortStudentsByStudentId(selectedClassStudents) /* Sagor 21 Dec: ID order; search + next/auto-advance follow render order */
                   .filter(st => matchesMarksSearch(st, marksSearch))
                   .map(st => {
                   const currentVal = marksInputMap[st.id] ?? '';
