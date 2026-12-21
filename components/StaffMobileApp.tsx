@@ -23,6 +23,7 @@ import { SyncStatusDot } from './ui/SyncStatusDot';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { UnconfirmedBadge } from './ui/UnconfirmedBadge';
 import { SegmentedControl } from './ui/SegmentedControl';
+import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import { dailyAttendanceService, filterStudentRecordsByDateAndClass, calculateStudentAttendanceForExamFromRecords, getStudentMonthlySummaryFromRecords, isFridayDate, DailyStudentAttendanceRecord, DailyStaffAttendanceRecord, AttendanceStatus } from '../services/dailyAttendanceService';
 import { attCardCls, attAvatarTint, attInitials, RosterCard, RosterQuickActions, RosterSummaryChips } from './attendance/RosterCard';
 import { AverageTuitionFeeCard } from './finance/AverageTuitionFeeCard';
@@ -719,6 +720,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const mobileVisibleSections = userRole === 'principal' ? resolvedMobileSections : resolvedMobileSections.filter(id => id === 'hero' || id === 'mobileStats');
 
   const [activeBottomNav, setActiveBottomNav] = useState<string>('home');
+  const keyboardOpen = useKeyboardOpen();
   const [moreOpen, setMoreOpen] = useState(false);
   const [activeSubModule, setActiveSubModule] = useState<string | null>(null);
   // Job 3 G4: the guardian portal reads its tab from sessionStorage
@@ -4332,7 +4334,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // safe-area padding. The 5th tab is "More" (bottom sheet), not profile.
   const BottomNav = (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-50 bg-[#fdfcfa]/95 dark:bg-[#111714]/95 backdrop-blur-md border-t border-[#e7e2d9] dark:border-white/[0.07]"
+      className={`${keyboardOpen ? 'hidden' : ''} fixed bottom-0 left-0 right-0 z-50 bg-[#fdfcfa]/95 dark:bg-[#111714]/95 backdrop-blur-md border-t border-[#e7e2d9] dark:border-white/[0.07]`}
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       {brandCss}
@@ -4855,7 +4857,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
                       {/* Save bar — KEPT (LDSDM's own flow: save defaults unmarked to PRESENT) */}
                       {selectedClassStudents.length > 0 && (
-                        <div className="sticky bottom-[84px] z-30 pt-1">
+                        <div className="pt-1">
                           <button
                             onClick={handleSaveAttendance}
                             disabled={attendanceSaving}
@@ -5328,7 +5330,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
 
                   {/* Save bar */}
                   {teachers.length > 0 && (
-                    <div className="sticky bottom-[84px] z-30 pt-1">
+                    <div className="pt-1">
                       <button
                         onClick={handleSaveStaffAttendance}
                         disabled={staffSaving}
@@ -5880,7 +5882,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               )}
 
               {canEnterMarksForExam && selectedClassStudents.length > 0 && (
-                <div className="sticky bottom-[84px] z-30 pt-1 flex gap-2">
+                <div className="pt-1 flex gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -6388,7 +6390,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   )}
 
                   {canCollectFees && (
-                    <div className="sticky bottom-[84px] z-30 pt-1">
+                    <div className="pt-1">
                       <button
                         onClick={handleCollectFee}
                         disabled={!feeAmount || Number(feeAmount) <= 0 || feeCollecting}

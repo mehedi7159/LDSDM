@@ -5,6 +5,7 @@ import { findLinkedEmployeeCode } from '../services/staffCode';
 import { topbarAvatarKind } from '../services/profileAvatar';
 import type { ViewTransitionOrigin } from '../services/viewTransition';
 import React, { useState, useEffect, useRef } from 'react';
+import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import { 
   LayoutDashboard, 
   Users, 
@@ -143,6 +144,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
   // Theme & Mobile Navigation Sheet states
   useTheme();
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  const keyboardOpen = useKeyboardOpen();
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
 
   // Collapsible desktop rail: collapsed (icons only) by default; the
@@ -875,7 +877,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
         </main>
 
         {/* Modern Mobile Bottom Navigation Bar (Docked for Phone Screens with 44px min touch targets) */}
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-1 py-1 print:hidden">
+        <nav className={`${keyboardOpen ? 'hidden' : ''} md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-1 py-1 print:hidden`}>
           <div className="flex items-center justify-around max-w-lg mx-auto">
             {/* 1. Dashboard */}
             <button
