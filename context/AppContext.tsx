@@ -512,7 +512,8 @@ interface AppContextType extends AppState {
   setClasses: (classes: SchoolClass[]) => void;
   setExams: (exams: Exam[]) => void;
   // Admin global mark-entry switch (Nov 2026): false closes every exam
-  // for every role. Absent on old cloud docs = allowed (default true).
+  // for principal/teacher (admin always enters, Sagor 21 Dec). Absent
+  // on old cloud docs = allowed (default true).
   markEntryEnabled: boolean;
   setMarkEntryEnabled: (v: boolean) => void;
   setMarks: (marks: MarkRecord[]) => void;
@@ -888,7 +889,8 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   });
 
   // Admin-controlled global mark-entry switch (Nov 2026 emergency):
-  // false closes mark entry for every exam, for every role. Default
+  // false closes mark entry for principal/teacher; admin always enters
+  // (Sagor 21 Dec). Default
   // true — old cloud docs without the flag stay open; nothing closes
   // by itself. Propagates via the auto-sync payload (cloud), never
   // localStorage alone, so teachers' phones receive it on snapshot.
@@ -8780,10 +8782,13 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // toggle off). Returning null — distinct from [] = no-op — tells
     // the caller the save was refused, so it must not confirm a write
     // that never happened. An exam missing from state is not closed
-    // (only an explicit false closes).
+    // (only an explicit false closes). Sagor 21 Dec: the switches gate
+    // principal/teacher only — the admin (owner/super_admin) always
+    // saves. isAdmin is NOT used here: it also covers the principal.
+    const markEntryRole = isOwnerAdmin || effectiveRoles.includes('super_admin') ? 'admin' : userRole;
     for (const nm of newMarks) {
       const ex = exams.find(e => e.id === nm.examId);
-      if (!isMarkEntryAllowedForExam(ex, markEntryEnabled)) return { marks: null, errors: [] };
+      if (!isMarkEntryAllowedForExam(ex, markEntryEnabled, markEntryRole)) return { marks: null, errors: [] };
     }
 
     const actor = authUser ? { uid: authUser.uid, email: authUser.email || '' } : undefined;

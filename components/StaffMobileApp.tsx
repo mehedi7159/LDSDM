@@ -706,6 +706,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   }, [mobileLayoutUserId]);
   const userRole: MobileHome =
     homeOverride && availableHomes.includes(homeOverride) ? homeOverride : primaryHome;
+  // Sagor 21 Dec: mark-entry on/off gates principal/teacher only; the
+  // admin (owner/super_admin) always enters. The mobile home maps
+  // principal and super_admin to the same 'principal' home, so the
+  // bypass signal must come from the account, never from userRole.
+  const isMarkEntryAdmin = isSuperAdmin || (effectiveRoles || []).includes('super_admin') || currentUser?.role === 'super_admin';
+  const markEntryRole = isMarkEntryAdmin ? 'admin' : (currentUser?.role || userRole);
   const resolvedMobileSections = resolveVisibleSections(mobileLayout, dashboardRoleKeyFromMobileHome(userRole), 'mobile');
   // Batch 2 (13 Dec): principal/admin home renders every dashboard
   // section; other homes keep exactly hero + mobileStats as before
@@ -1500,7 +1506,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     // form opened before admin closed it. The closed notice is on
     // screen; this is defense in depth — but it must SAY so, never
     // return silently.
-    if (!isMarkEntryAllowedForExam(exams.find(e => e.id === selectedExamId), markEntryEnabled)) {
+    if (!isMarkEntryAllowedForExam(exams.find(e => e.id === selectedExamId), markEntryEnabled, markEntryRole)) {
       setMarksClosedNotice(isEn ? 'Marks entry for this exam is closed by the admin — nothing was saved. Ask the admin to open entry again.' : 'এডমিন এই পরীক্ষার মার্ক এন্ট্রি বন্ধ রেখেছেন — কিছুই সংরক্ষণ হয়নি। আবার এন্ট্রি করতে এডমিনকে খুলে দিতে বলুন।');
       return;
     }
@@ -2938,8 +2944,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     }
   }, [hasPermission, currentMember, currentUser]);
 
-  // Admin mark-entry switches (Nov 2026): effective permission = role
-  // permission AND global switch AND per-exam toggle. Missing flags =
+  // Admin mark-entry switches (Nov 2026; Sagor 21 Dec): effective
+  // permission = role permission AND global switch AND per-exam
+  // toggle, except the admin who always enters. Missing flags =
   // allowed — existing exams stay open until admin closes them. When
   // closed by admin, the entry form is replaced by the notice + the
   // view-only marks below (and the result-report shortcut), and the
@@ -2950,8 +2957,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     [exams, selectedExamId]
   );
   const isMarkEntryClosedByAdmin = useMemo(
-    () => !isMarkEntryAllowedForExam(selectedExamForMarks, markEntryEnabled),
-    [selectedExamForMarks, markEntryEnabled]
+    () => !isMarkEntryAllowedForExam(selectedExamForMarks, markEntryEnabled, markEntryRole),
+    [selectedExamForMarks, markEntryEnabled, markEntryRole]
   );
   const canEnterMarksForExam = canEnterMarks && !isMarkEntryClosedByAdmin;
 
@@ -5575,6 +5582,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
                 </div>
               )}
+              {isMarkEntryAdmin && !isMarkEntryAllowedForExam(selectedExamForMarks, markEntryEnabled) && (
+                <p className="p-3 rounded-2xl bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300 text-xs font-bold">
+                  {isEn ? 'Entry open (admin) — closed for principal/teachers.' : 'এন্ট্রি খোলা (admin) · অধ্যক্ষ/শিক্ষকদের জন্য বন্ধ।'}
+                </p>
+              )}
               <div className={`${cardCls} p-4 space-y-3`}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -7478,7 +7490,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 name: c.name,
                 list: subjects.filter(sub => ids.has(sub.id) && (sub.classLevel === c.name || (sub as any).classId === c.name)),
               })).filter(g => g.list.length > 0);
-              const open = isMarkEntryAllowedForExam(selected, markEntryEnabled);
+              const switchOpen = isMarkEntryAllowedForExam(selected, markEntryEnabled);
+              const open = isMarkEntryAllowedForExam(selected, markEntryEnabled, markEntryRole);
               return (
                 <div className="space-y-4">
                   <button type="button" onClick={() => setMobileExamId('')} className="flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-xs font-bold cursor-pointer active:scale-95 transition-[transform,background-color,border-color,color,opacity] duration-150">
@@ -7490,19 +7503,19 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       {selected.startDate || '—'} — {selected.endDate || '—'} · {toBn(ids.size)}টি বিষয় নির্ধারিত
                     </p>
                     <span className={`inline-block px-3 py-1.5 rounded-full text-[11px] font-black ${open ? 'bg-[#d1fae5] dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300' : 'bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300'}`}>
-                      নম্বর এন্ট্রি {open ? 'খোলা' : 'বন্ধ'}
+                      নম্বর এন্ট্রি {open ? (switchOpen ? 'খোলা' : 'খোলা (admin) · অধ্যক্ষ/শিক্ষকদের জন্য বন্ধ') : 'বন্ধ'}
                     </span>
                     {canToggleMarkEntry && (
                       <div className="pt-1 space-y-2">
                         <button
                           type="button"
                           data-mobile-mark-entry-toggle
-                          aria-pressed={open}
+                          aria-pressed={switchOpen}
                           disabled={markEntryToggleBusy}
-                          onClick={() => { setMarkEntryToggleFailure(null); setMarkEntryToggleSuccess(null); setPendingMarkEntryToggle({ exam: selected, nextOpen: !open }); }}
-                          className={`w-full min-h-[48px] rounded-2xl text-sm font-black cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 ${open ? 'bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300' : 'brand-flat text-white'}`}
+                          onClick={() => { setMarkEntryToggleFailure(null); setMarkEntryToggleSuccess(null); setPendingMarkEntryToggle({ exam: selected, nextOpen: !switchOpen }); }}
+                          className={`w-full min-h-[48px] rounded-2xl text-sm font-black cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 ${switchOpen ? 'bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300' : 'brand-flat text-white'}`}
                         >
-                          {markEntryToggleBusy ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : open ? (isEn ? 'Close marks entry' : 'নম্বর এন্ট্রি বন্ধ করুন') : (isEn ? 'Open marks entry' : 'নম্বর এন্ট্রি খুলুন')}
+                          {markEntryToggleBusy ? (isEn ? 'Saving…' : 'সংরক্ষণ হচ্ছে…') : switchOpen ? (isEn ? 'Close marks entry' : 'নম্বর এন্ট্রি বন্ধ করুন') : (isEn ? 'Open marks entry' : 'নম্বর এন্ট্রি খুলুন')}
                         </button>
                         {markEntryEnabled === false && (
                           <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">{isEn ? 'The master switch for all exams is off. Opening this exam turns it on too; exams closed individually stay closed.' : 'সব পরীক্ষার সার্বিক সুইচ বন্ধ আছে। এই পরীক্ষা খুললে সেটাও খুলে যাবে; যেসব পরীক্ষা আলাদাভাবে বন্ধ, সেগুলো বন্ধই থাকবে।'}</p>
@@ -7525,7 +7538,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       title={pendingMarkEntryToggle?.nextOpen ? (isEn ? 'Open marks entry?' : 'নম্বর এন্ট্রি খুলবেন?') : (isEn ? 'Close marks entry?' : 'নম্বর এন্ট্রি বন্ধ করবেন?')}
                       message={pendingMarkEntryToggle?.nextOpen
                         ? (isEn ? 'Teachers will be able to enter marks for this exam. If the master switch is off, it will be turned on too; exams closed individually stay closed.' : 'শিক্ষকরা এই পরীক্ষায় নম্বর তুলতে পারবেন। সার্বিক সুইচ বন্ধ থাকলে সেটাও খুলে যাবে; যেসব পরীক্ষা আলাদাভাবে বন্ধ, সেগুলো বন্ধই থাকবে।')
-                        : (isEn ? 'Nobody will be able to enter marks for this exam. Other exams stay as they are.' : 'এই পরীক্ষায় কেউ নম্বর তুলতে পারবে না। অন্য পরীক্ষাগুলো আগের মতোই থাকবে।')}
+                        : (isEn ? 'Principal and teachers will not be able to enter marks for this exam. Admin always can. Other exams stay as they are.' : 'অধ্যক্ষ ও শিক্ষকরা এই পরীক্ষায় নম্বর তুলতে পারবেন না। Admin সবসময় পারবেন। অন্য পরীক্ষাগুলো আগের মতোই থাকবে।')}
                       highlightText={pendingMarkEntryToggle ? (pendingMarkEntryToggle.exam.nameBn || pendingMarkEntryToggle.exam.name) : undefined}
                       variant={pendingMarkEntryToggle?.nextOpen ? 'primary' : 'warning'}
                       confirmLabel={pendingMarkEntryToggle?.nextOpen ? (isEn ? 'Open' : 'খুলুন') : (isEn ? 'Close' : 'বন্ধ করুন')}
@@ -7543,7 +7556,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     const pendingRows = prog.rows.filter(r => r.pending > 0);
                     return (
                       <section className={`${premiumCardCls} p-5 space-y-2`}>
-                        <h3 className={premiumSectionLabelCls}>নম্বর বাকি {toBn(prog.pendingPct)}% · {prog.statusLabel}{open ? '' : ' · এন্ট্রি বন্ধ'}</h3>
+                        <h3 className={premiumSectionLabelCls}>নম্বর বাকি {toBn(prog.pendingPct)}% · {prog.statusLabel}{switchOpen ? '' : open ? ' · এন্ট্রি খোলা (admin)' : ' · এন্ট্রি বন্ধ'}</h3>
                         {pendingRows.length === 0
                           ? <p className="text-[13px] font-bold text-[#059669] dark:text-emerald-300">সব বিষয়ে নম্বর উঠেছে।</p>
                           : pendingRows.slice(0, 30).map(r => (
@@ -7575,7 +7588,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 {exams.length === 0 && <p className="text-xs font-semibold text-[#7a847e] dark:text-slate-400">কোনো পরীক্ষা নেই।</p>}
                 {exams.map(e => {
                   const count = scheduledExamSubjectIds(e.id, examSubjectAssignments, subjects).size;
-                  const open = isMarkEntryAllowedForExam(e, markEntryEnabled);
+                  const switchOpen = isMarkEntryAllowedForExam(e, markEntryEnabled);
+                  const open = isMarkEntryAllowedForExam(e, markEntryEnabled, markEntryRole);
                   const prog = examMarksProgress(e, examSubjectAssignments, subjects, students, marks, teachers);
                   return (
                     <button key={e.id} type="button" onClick={() => { setMobileExamId(e.id); window.scrollTo(0, 0); }}
@@ -7585,13 +7599,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         <ChevronRight size={16} className="shrink-0 text-[#7a847e]" />
                       </div>
                       <p className="text-[12px] font-semibold text-[#7a847e] dark:text-slate-400 mt-1">
-                        {e.startDate || '—'} — {e.endDate || '—'} · {toBn(count)}টি বিষয় · নম্বর এন্ট্রি {open ? 'খোলা' : 'বন্ধ'}
+                        {e.startDate || '—'} — {e.endDate || '—'} · {toBn(count)}টি বিষয় · নম্বর এন্ট্রি {open ? (switchOpen ? 'খোলা' : 'খোলা (admin)') : 'বন্ধ'}
                       </p>
                       <p className="text-[12px] font-black mt-1.5">
                         <span className={prog.pending > 0 ? 'text-[#d97706] dark:text-amber-300' : 'text-[#059669] dark:text-emerald-300'}>
                           নম্বর বাকি {toBn(prog.pendingPct)}% ({toBn(prog.pending)}/{toBn(prog.expected)})
                         </span>
-                        <span className="ml-2 px-2 py-0.5 rounded-full brand-soft text-[11px]">{prog.statusLabel}{open ? '' : ' · এন্ট্রি বন্ধ'}</span>
+                        <span className="ml-2 px-2 py-0.5 rounded-full brand-soft text-[11px]">{prog.statusLabel}{switchOpen ? '' : open ? ' · এন্ট্রি খোলা (admin)' : ' · এন্ট্রি বন্ধ'}</span>
                       </p>
                     </button>
                   );
@@ -9422,7 +9436,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               {principalDashboard.attendancePendingClasses.length === 0
                 && principalDashboard.pendingAdmissions === 0
                 && principalDashboard.pendingLeaves.length === 0
-                && !(principalDashboard.latestExam && isMarkEntryAllowedForExam(principalDashboard.latestExam, markEntryEnabled)) ? (
+                && !(principalDashboard.latestExam && isMarkEntryAllowedForExam(principalDashboard.latestExam, markEntryEnabled, markEntryRole)) ? (
                 <p className="text-xs font-semibold text-[#059669] dark:text-emerald-300 px-1 py-2">
                   {isEn ? 'All clear — nothing pending today.' : 'সব কাজ সম্পন্ন — আজ আর কিছু বাকি নেই।'}
                 </p>
@@ -9438,7 +9452,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <ChevronRight size={14} className="text-[#c3c9d9] shrink-0" />
                     </button>
                   )}
-                  {principalDashboard.latestExam && isMarkEntryAllowedForExam(principalDashboard.latestExam, markEntryEnabled) && (
+                  {principalDashboard.latestExam && isMarkEntryAllowedForExam(principalDashboard.latestExam, markEntryEnabled, markEntryRole) && (
                     <button type="button" onClick={() => handleOpenModule('exam_settings')} className="w-full text-left px-2 py-2.5 min-h-[44px] rounded-xl hover:bg-[#faf8f4] dark:hover:bg-white/5 cursor-pointer flex items-center gap-2">
                       <span className="flex-1 min-w-0">
                         <span className="block text-[13px] font-bold">{isEn ? 'Marks entry open' : 'নম্বর এন্ট্রি চলছে'}</span>

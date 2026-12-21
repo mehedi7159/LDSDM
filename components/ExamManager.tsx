@@ -57,6 +57,7 @@ export const ExamManager = () => {
     t,
     language,
     hasPermission,
+    isOwnerAdmin,
     markEntryEnabled,
     setMarkEntryEnabled
   } = useApp();
@@ -360,8 +361,8 @@ export const ExamManager = () => {
           type: next ? 'success' : 'info',
           title: language === 'bn' ? (next ? 'মার্ক এন্ট্রি খোলা হয়েছে' : 'মার্ক এন্ট্রি বন্ধ করা হয়েছে') : (next ? 'Mark entry opened' : 'Mark entry closed'),
           message: language === 'bn'
-            ? (next ? 'সব পরীক্ষায় মার্ক এন্ট্রি আবার চালু হয়েছে (যে পরীক্ষার নিজস্ব টগল বন্ধ, সেটি বন্ধই থাকবে)।' : 'এখন থেকে কেউ কোনো পরীক্ষায় মার্ক এন্ট্রি করতে পারবে না।')
-            : (next ? 'Mark entry is open again for all exams (exams with their own toggle off stay closed).' : 'Nobody can enter marks for any exam now.')
+            ? (next ? 'সব পরীক্ষায় মার্ক এন্ট্রি আবার চালু হয়েছে (যে পরীক্ষার নিজস্ব টগল বন্ধ, সেটি বন্ধই থাকবে)।' : 'এখন থেকে অধ্যক্ষ ও শিক্ষকরা কোনো পরীক্ষায় মার্ক এন্ট্রি করতে পারবেন না। Admin সবসময় পারবেন।')
+            : (next ? 'Mark entry is open again for all exams (exams with their own toggle off stay closed).' : 'Principal and teachers cannot enter marks now. Admin always can.')
         });
       } else {
         setPendingMarkEntryError(markEntryConfirmErrorMessage(confirmResult));
@@ -540,7 +541,7 @@ export const ExamManager = () => {
         title={language === 'bn' ? 'পরীক্ষা ব্যবস্থাপনা ও সিডিউল' : 'Exam Management & Scheduling'}
       >
         {/* Admin mark-entry master switch (Nov 2026 emergency): OFF closes
-            entry for every exam, for every role, instantly. Per-exam
+            entry for principal/teacher instantly (admin always enters). Per-exam
             toggles below still work while the master is off, so an exam
             can be pre-opened; effective permission = master AND exam. */}
         <div className="flex items-center gap-2 bg-gray-50 dark:bg-slate-800/60 px-3 py-1.5 rounded-xl border border-gray-200 dark:border-slate-700">
@@ -698,11 +699,15 @@ export const ExamManager = () => {
                               <Lock size={12} /> চূড়ান্তকৃত (Finalized)
                             </span>
                           )}
-                          {!entryOpen && (
+                          {!entryOpen && (isOwnerAdmin ? (
+                            <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                              {language === 'bn' ? 'এন্ট্রি খোলা (admin) · অধ্যক্ষ/শিক্ষকদের জন্য বন্ধ' : 'Entry open (admin) · closed for principal/teachers'}
+                            </span>
+                          ) : (
                             <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-rose-100 dark:bg-rose-900/50 text-rose-800 dark:text-rose-300 flex items-center gap-1">
                               <Lock size={12} /> {language === 'bn' ? 'মার্ক এন্ট্রি বন্ধ' : 'Mark entry closed'}
                             </span>
-                          )}
+                          ))}
                           {/* Job 2: background cloud confirm failed — the
                               record is local-only until the retry lands it. */}
                           {isRecordUnconfirmed('exams', exam.id) && (
@@ -725,7 +730,7 @@ export const ExamManager = () => {
                             <span className={prog.pending > 0 ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-300'}>
                               নম্বর বাকি {prog.pendingPct}% ({prog.pending}/{prog.expected})
                             </span>
-                            <span className="ml-2 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300">{prog.statusLabel}{entryOpen ? '' : ' · এন্ট্রি বন্ধ'}</span>
+                            <span className="ml-2 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300">{prog.statusLabel}{entryOpen ? '' : isOwnerAdmin ? ' · এন্ট্রি খোলা (admin)' : ' · এন্ট্রি বন্ধ'}</span>
                           </button>
                         </div>
                         {expandedExamId === exam.id && (

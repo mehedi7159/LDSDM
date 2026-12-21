@@ -124,6 +124,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
     authContext,
     isSuperAdmin,
     isAdmin,
+    userRole,
     authUser,
     adminEmail
   } = useApp();
@@ -220,12 +221,14 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
   );
   const isExamLocked = !isOwnerAdmin && (currentExam?.status === 'FINALIZED' || currentExam?.status === 'ARCHIVED');
 
-  // Admin mark-entry switches (Nov 2026): global OFF or this exam's
-  // toggle OFF closes entry for EVERYONE here, including the owner
-  // admin (unlike the FINALIZED lock above, which the owner bypasses)
-  // — admin re-enables from Exam Management to enter again. Missing
-  // flags = allowed. Entry inputs + Save honour the combined block.
-  const isEntryClosedByAdmin = !isMarkEntryAllowedForExam(currentExam, markEntryEnabled);
+  // Admin mark-entry switches (Nov 2026; Sagor 21 Dec): global OFF or
+  // this exam's toggle OFF closes entry for principal/teacher only —
+  // the admin (owner/super_admin) always enters. Missing flags =
+  // allowed. Entry inputs + Save honour the combined block.
+  // isAdmin is NOT the bypass signal: it also covers the principal.
+  const markEntryRole = isOwnerAdmin ? 'admin' : userRole;
+  const isEntryClosedByAdmin = !isMarkEntryAllowedForExam(currentExam, markEntryEnabled, markEntryRole);
+  const isEntryClosedForOthers = isOwnerAdmin && !isMarkEntryAllowedForExam(currentExam, markEntryEnabled);
   const isEntryDisabled = isExamLocked || isEntryClosedByAdmin;
 
   // Job 5: roll order is numeric (Bangla digits normalized first), so
@@ -538,6 +541,12 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 text-xs font-bold rounded-xl border border-rose-200 dark:border-rose-800">
               <Lock size={14} />
               {language === 'bn' ? 'মার্ক এন্ট্রি বন্ধ (এডমিন)' : 'Marks entry closed (admin)'}
+            </div>
+          )}
+
+          {isEntryClosedForOthers && (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 text-xs font-bold rounded-xl border border-emerald-200 dark:border-emerald-800">
+              {language === 'bn' ? 'এন্ট্রি খোলা (admin) · অধ্যক্ষ/শিক্ষকদের জন্য বন্ধ' : 'Entry open (admin) · closed for principal/teachers'}
             </div>
           )}
 
