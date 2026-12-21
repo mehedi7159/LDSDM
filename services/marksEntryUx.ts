@@ -27,15 +27,35 @@ export function parsePasteColumn(text: string): (string | 'ABSENT' | null)[] {
 }
 
 export function matchesMarksSearch(
-  student: { name?: string; nameBn?: string; roll?: unknown; rollNumber?: unknown },
+  student: { name?: string; nameBn?: string; roll?: unknown; rollNumber?: unknown; studentId?: unknown; id?: unknown },
   query: string,
 ): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const roll = String(student.rollNumber ?? student.roll ?? '').toLowerCase();
   return roll === q
+    || String(student.studentId ?? student.id ?? '').toLowerCase().includes(q)
     || (student.name || '').toLowerCase().includes(q)
     || (student.nameBn || '').includes(query.trim());
+}
+
+/** ছাত্র ID অনুযায়ী ক্রম (Sagor 21 Dec): সংখ্যা-সচেতন, তাই
+ *  2026102 আগে, 2026110 পরে; বাংলা অঙ্কও চলে; ID না থাকলে শেষে। */
+export function compareStudentId(
+  a: { studentId?: unknown; id?: unknown; name?: string; nameBn?: string },
+  b: { studentId?: unknown; id?: unknown; name?: string; nameBn?: string },
+): number {
+  const norm = (s: typeof a) => String(s.studentId ?? s.id ?? '')
+    .replace(/[০-৯]/g, d => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).trim();
+  const idA = norm(a), idB = norm(b);
+  if (!idA !== !idB) return idA ? -1 : 1;
+  const byId = idA.localeCompare(idB, undefined, { numeric: true, sensitivity: 'base' });
+  if (byId) return byId;
+  return (a.nameBn || a.name || '').localeCompare(b.nameBn || b.name || '');
+}
+
+export function sortStudentsByStudentId<T = any>(list: T[]): T[] {
+  return [...list].sort((a, b) => compareStudentId(a as any, b as any));
 }
 
 export function marksDraftKey(examId: string, subjectId: string): string {
