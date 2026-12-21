@@ -281,10 +281,11 @@ export function validateMarkRecord(
   }
 
   // 4. Mark Component Boundaries
-  const fullMarks = examSubject?.fullMarks ?? subject?.fullMarks ?? mark.total ?? mark.fullMarks ?? 100;
+  // Subject record first: assignment is a schedule-time copy, stale after subject edits (21 Dec 2026).
+  const fullMarks = subject?.fullMarks ?? examSubject?.fullMarks ?? mark.total ?? mark.fullMarks ?? 100;
 
   // CQ Check
-  const maxCQ = examSubject?.cqFullMarks ?? subject?.cqMarks;
+  const maxCQ = subject?.cqMarks ?? examSubject?.cqFullMarks;
   if (maxCQ !== undefined && maxCQ > 0 && mark.obtainedCQ !== undefined && mark.obtainedCQ !== null) {
     const numCQ = Number(mark.obtainedCQ);
     if (isNaN(numCQ) || numCQ < 0 || numCQ > maxCQ) {
@@ -293,7 +294,7 @@ export function validateMarkRecord(
   }
 
   // MCQ Check
-  const maxMCQ = examSubject?.mcqFullMarks ?? subject?.mcqMarks;
+  const maxMCQ = subject?.mcqMarks ?? examSubject?.mcqFullMarks;
   if (maxMCQ !== undefined && maxMCQ > 0 && mark.obtainedMCQ !== undefined && mark.obtainedMCQ !== null) {
     const numMCQ = Number(mark.obtainedMCQ);
     if (isNaN(numMCQ) || numMCQ < 0 || numMCQ > maxMCQ) {
@@ -302,7 +303,7 @@ export function validateMarkRecord(
   }
 
   // Practical Check
-  const maxPractical = examSubject?.practicalFullMarks ?? subject?.practicalMarks;
+  const maxPractical = subject?.practicalMarks ?? examSubject?.practicalFullMarks;
   if (maxPractical !== undefined && maxPractical > 0 && mark.obtainedPractical !== undefined && mark.obtainedPractical !== null) {
     const numPractical = Number(mark.obtainedPractical);
     if (isNaN(numPractical) || numPractical < 0 || numPractical > maxPractical) {

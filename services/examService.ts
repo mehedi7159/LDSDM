@@ -286,11 +286,14 @@ export function buildArchiveExamSubjectPayload(
 // -------------------------------------------------------------
 
 /**
- * One effective subject for marks work: the exam assignment when one
- * exists, else the subject. ExamManager copies the subject's marks
- * into the assignment at schedule time, so the two diverge when the
- * subject is edited afterwards — MarksEntry and buildUpsertMarkPayload
- * must both read this, or they validate against different limits.
+ * One effective subject for marks work. The subject record is the
+ * source of truth for full/pass/component marks (21 Dec 2026: Sagor
+ * raised মাসয়ালা 50→100 in the subject list, but entry still read
+ * the schedule-time copy in the assignment and refused marks over
+ * 50). The assignment is only a copy made at schedule time and has
+ * no editor of its own, so it fills gaps the subject leaves blank —
+ * never overrides it. MarksEntry and buildUpsertMarkPayload must
+ * both read this, or they validate against different limits.
  */
 export function resolveEffectiveSubject(
   subject?: Subject,
@@ -300,14 +303,14 @@ export function resolveEffectiveSubject(
   if (!examSubject) return subject;
   return {
     ...subject,
-    fullMarks: examSubject.fullMarks ?? subject.fullMarks,
-    passMarks: examSubject.passMarks ?? subject.passMarks,
-    cqMarks: examSubject.cqFullMarks ?? subject.cqMarks,
-    cqPassMarks: examSubject.cqPassMarks ?? subject.cqPassMarks,
-    mcqMarks: examSubject.mcqFullMarks ?? subject.mcqMarks,
-    mcqPassMarks: examSubject.mcqPassMarks ?? subject.mcqPassMarks,
-    practicalMarks: examSubject.practicalFullMarks ?? subject.practicalMarks,
-    practicalPassMarks: examSubject.practicalPassMarks ?? subject.practicalPassMarks
+    fullMarks: subject.fullMarks ?? examSubject.fullMarks,
+    passMarks: subject.passMarks ?? examSubject.passMarks,
+    cqMarks: subject.cqMarks ?? examSubject.cqFullMarks,
+    cqPassMarks: subject.cqPassMarks ?? examSubject.cqPassMarks,
+    mcqMarks: subject.mcqMarks ?? examSubject.mcqFullMarks,
+    mcqPassMarks: subject.mcqPassMarks ?? examSubject.mcqPassMarks,
+    practicalMarks: subject.practicalMarks ?? examSubject.practicalFullMarks,
+    practicalPassMarks: subject.practicalPassMarks ?? examSubject.practicalPassMarks
   };
 }
 
@@ -328,8 +331,10 @@ export function buildUpsertMarkPayload(
 
   const now = new Date().toISOString();
   const stableId = existingMark?.id || input.id || generateMarkId();
-  const fullMarks = examSubject?.fullMarks ?? subject?.fullMarks ?? input.total ?? input.fullMarks ?? 100;
-  const passMarks = examSubject?.passMarks ?? subject?.passMarks ?? input.passMarks ?? 33;
+  // Subject record first (see resolveEffectiveSubject): the assignment
+  // is a schedule-time copy that goes stale when the subject is edited.
+  const fullMarks = subject?.fullMarks ?? examSubject?.fullMarks ?? input.total ?? input.fullMarks ?? 100;
+  const passMarks = subject?.passMarks ?? examSubject?.passMarks ?? input.passMarks ?? 33;
   const isAbsent = !!input.isAbsent;
 
   // Calculate total obtained accurately
