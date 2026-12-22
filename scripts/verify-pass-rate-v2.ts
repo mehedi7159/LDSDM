@@ -205,7 +205,7 @@ check('MadrasaReports no longer uses exams[last]', !read('components/MadrasaRepo
 check('ExamResultsManager KPI no longer picks SCHEDULED/MARKS_ENTRY first', !/exams\.find\(e => e\.status === 'SCHEDULED'/.test(read('components/examination/ExamResultsManager.tsx')));
 check('ExamResultsManager analytics tab no longer has its own exam id', !read('components/examination/ExamResultsManager.tsx').includes('analyticsExamId'));
 check('SubjectPerformanceAnalytics falls back to the context exam, not exams[0]', /propSelectedExamId \?\? .*selectedExamId/.test(read('components/SubjectPerformanceAnalytics.tsx')) && !read('components/SubjectPerformanceAnalytics.tsx').includes("propSelectedExamId ?? (exams.length > 0 ? exams[0].id : 'ALL')"));
-check('WebResultView drops zero-appeared students from the merit list (filter-only)', read('components/WebResultView.tsx').includes('studentAppearedInExam(marks, student.id, selectedExam.id'));
+check('WebResultView drops zero-appeared/absent-4+ students from the merit list (filter-only)', read('components/WebResultView.tsx').includes('studentCountedInExamResults(marks, student.id, selectedExam.id'));
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 if (failures > 0) {

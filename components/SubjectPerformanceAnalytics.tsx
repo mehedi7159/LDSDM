@@ -165,21 +165,33 @@ export const SubjectPerformanceAnalytics: React.FC<SubjectPerformanceAnalyticsPr
 
     const markDetails: MarkDetail[] = [];
 
-    // Who appeared in which exam (studentAppearedInExam semantics,
-    // precomputed once): at least one non-absent mark record.
-    const appearedKeys = new Set(
-      (marks || []).filter(m => m && !m.isAbsent).map(m => `${m.studentId}|${m.examId}`)
-    );
+    // Who is counted in which exam (studentCountedInExamResults
+    // semantics, precomputed once): appeared in >= 1 subject and
+    // absent in at most 3 distinct subjects (Sagor, 22 Dec).
+    const appearedKeys = new Set<string>();
+    const absentSubjectKeys = new Map<string, Set<string>>();
+    (marks || []).forEach(m => {
+      if (!m) return;
+      const key = `${m.studentId}|${m.examId}`;
+      if (m.isAbsent) {
+        if (!absentSubjectKeys.has(key)) absentSubjectKeys.set(key, new Set());
+        absentSubjectKeys.get(key)!.add(m.subjectId);
+      } else {
+        appearedKeys.add(key);
+      }
+    });
+    const countedKeys = new Set([...appearedKeys].filter(key => (absentSubjectKeys.get(key)?.size || 0) <= 3));
 
     (marks || []).forEach(m => {
       if (!m) return;
       // Exam filter
       if (effectiveExamId !== 'ALL' && m.examId !== effectiveExamId) return;
-      // Sagor 22 Dec: a student absent in every subject of an exam did
-      // not sit it — their absent records must not drag subject pass
-      // rates down as failures. Partial absence stays (absent subject
-      // = failed subject, graded normally).
-      if (!appearedKeys.has(`${m.studentId}|${m.examId}`)) return;
+      // Sagor 22 Dec: পরীক্ষা দেয়নি/বেশি অনুপস্থিত students (zero
+      // appeared, or absent in 4+ subjects) are out of the counts —
+      // their records must not drag subject pass rates down as
+      // failures. Absent in 1–3 subjects stays (absent subject =
+      // failed subject, graded normally).
+      if (!countedKeys.has(`${m.studentId}|${m.examId}`)) return;
 
       const student = studentMap.get(m.studentId);
       if (!student) return;

@@ -6,7 +6,7 @@
 
 import { Student, Exam, SchoolProfile, MarkRecord, Subject } from '../types';
 import { calculateTotalGPA, formatNumber } from './utils';
-import { studentAppearedInExam } from './examPassRate';
+import { studentCountedInExamResults } from './examPassRate';
 
 export interface SmsGatewayConfig {
   provider: 'direct_device' | 'greenweb' | 'bulksmsbd' | 'sslwireless' | 'alpha' | 'custom_webhook';
@@ -119,10 +119,11 @@ export function generateStudentResultSmsData(params: {
   // Determine Class Position / Merit Rank
   let meritPosition = '-';
   if (allClassStudents && allClassStudents.length > 0) {
-    // Sagor 22 Dec: পরীক্ষা দেয়নি (zero appeared) students get no merit
-    // position and do not sit in the rank list as failures.
+    // Sagor 22 Dec: পরীক্ষা দেয়নি/বেশি অনুপস্থিত (zero appeared, or
+    // absent in 4+ subjects) students get no merit position and do
+    // not sit in the rank list as failures.
     const rankList = allClassStudents
-      .filter(s => studentAppearedInExam(marks, s.id, exam.id, new Set(subjects.map(sub => sub.id))))
+      .filter(s => studentCountedInExamResults(marks, s.id, exam.id, new Set(subjects.map(sub => sub.id))))
       .map(s => {
       const stats = calculateTotalGPA(subjects, marks, s.id, exam.id, s.group, [exam]);
       return { 

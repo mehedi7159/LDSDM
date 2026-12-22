@@ -302,7 +302,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
             <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-2xl p-3">
               <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">{isBn ? 'প্রাতিষ্ঠানিক পাশের হার' : 'Avg Pass Rate'}</div>
               <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">{kpis.passRate}%</div>
-              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">{isBn ? 'নির্বাচিত পরীক্ষায়' : 'Selected Exam'}{kpis.absentStudentsCount > 0 && (isBn ? ` • পরীক্ষা দেয়নি ${formatNumber(kpis.absentStudentsCount, 'bn')} জন` : ` • ${kpis.absentStudentsCount} did not sit`)}</div>
+              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">{isBn ? 'নির্বাচিত পরীক্ষায়' : 'Selected Exam'}{kpis.absentStudentsCount > 0 && (isBn ? ` • পরীক্ষা দেয়নি/বেশি অনুপস্থিত ${formatNumber(kpis.absentStudentsCount, 'bn')} জন` : ` • ${kpis.absentStudentsCount} did not sit/absent 4+`)}</div>
             </div>
 
             <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-2xl p-3">
@@ -755,7 +755,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
                     </div>
                     {clsItem.absent > 0 && (
                       <div>
-                        <div className="text-[10px] text-slate-400 font-semibold">{isBn ? 'পরীক্ষা দেয়নি' : 'Did not sit'}</div>
+                        <div className="text-[10px] text-slate-400 font-semibold">{isBn ? 'পরীক্ষা দেয়নি/বেশি অনুপস্থিত' : 'Did not sit/absent 4+'}</div>
                         <div className="text-sm font-black text-slate-500">{formatNumber(clsItem.absent, 'bn')}</div>
                       </div>
                     )}
