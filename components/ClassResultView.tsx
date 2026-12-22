@@ -43,7 +43,14 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
     const appeared = studentAppearedInExam(marks, student.id, exam.id, gradedIds);
     const counted = studentCountedInExamResults(marks, student.id, exam.id, gradedIds);
     const absentSubjects = studentAbsentSubjectCount(marks, student.id, exam.id, gradedIds);
-    return { ...student, ...stats, appeared, counted, absentSubjects };
+    // One classification for BOTH the row label and the summary counts
+    // (audit 22 Dec: summary said অনুপস্থিত ১, rows showed ৫ — the 4
+    // extra rows were no-marks students labelled পরীক্ষা দেয়নি).
+    // No absent records = নম্বর ওঠেনি, never claimed absent.
+    const excludedKind: 'absent' | 'noMarks' | null = counted
+      ? null
+      : absentSubjects > 0 ? 'absent' : 'noMarks';
+    return { ...student, ...stats, appeared, counted, absentSubjects, excludedKind };
   }).sort((a, b) => {
     if (sortBy === 'name') return a.name.localeCompare(b.name);
     if (sortBy === 'id') return (a.studentId || '').localeCompare(b.studentId || '');
@@ -69,7 +76,9 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
   // অনুপস্থিত is counted separately, never as failed (Sagor 22 Dec).
   // No-marks students are claimed as neither.
   const appearedStudents = processedStudents.filter(s => s.counted).length;
-  const notAppearedStudents = processedStudents.filter(s => !s.counted && s.absentSubjects > 0).length;
+  // Same excludedKind the rows render — summary and rows cannot disagree.
+  const notAppearedStudents = processedStudents.filter(s => s.excludedKind === 'absent').length;
+  const noMarksStudents = processedStudents.filter(s => s.excludedKind === 'noMarks').length;
   const passedStudents = processedStudents.filter(s => s.counted && !s.isFail).length;
   const failedStudents = appearedStudents - passedStudents;
   const gpa5Count = processedStudents.filter(s => s.counted && !s.isFail && s.gpa >= 5.0).length;
@@ -272,8 +281,10 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
                               </td>
                               {/* Status */}
                               <td className={`border border-black ${rowPaddingClass} text-center align-middle font-bold text-[10.5px] whitespace-nowrap`}>
-                                  {!student.counted ? (
+                                  {student.excludedKind === 'absent' ? (
                                     <span className="text-gray-600 font-extrabold">{language === 'bn' ? (student.appeared ? 'বেশি অনুপস্থিত' : 'পরীক্ষা দেয়নি') : (student.appeared ? 'Absent 4+' : 'Did not sit')}</span>
+                                  ) : student.excludedKind === 'noMarks' ? (
+                                    <span className="text-gray-600 font-extrabold">{language === 'bn' ? 'নম্বর ওঠেনি' : 'No marks yet'}</span>
                                   ) : isPassing ? (
                                     <span className="text-emerald-800 font-extrabold">{language === 'bn' ? 'উত্তীর্ণ' : 'Passed'}</span>
                                   ) : (
@@ -295,7 +306,7 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
             </div>
             <div className="flex items-center gap-1.5">
                 <span className="text-emerald-900">{language === 'bn' ? 'কৃতকার্য (উত্তীর্ণ):' : 'Passed:'}</span>
-                <span className="font-mono font-black bg-white text-emerald-800 px-2 py-0.5 border border-black">{formatNumber(passedStudents, language)}</span>
+                <span className="font-mono font-black bg-white text-emerald-800 px-2 py-0.5 border border-black">{formatNumber(passedStudents, language) || (language === 'bn' ? '০' : '0')}</span>
             </div>
             <div className="flex items-center gap-1.5">
                 <span className="text-red-900">{language === 'bn' ? 'অকৃতকার্য (অনুত্তীর্ণ):' : 'Failed:'}</span>
@@ -305,6 +316,12 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
             <div className="flex items-center gap-1.5">
                 <span className="text-gray-700">{language === 'bn' ? 'পরীক্ষা দেয়নি/বেশি অনুপস্থিত:' : 'Did not sit/absent 4+:'}</span>
                 <span className="font-mono font-black bg-white text-gray-700 px-2 py-0.5 border border-black">{formatNumber(notAppearedStudents, language)}</span>
+            </div>
+            )}
+            {noMarksStudents > 0 && (
+            <div className="flex items-center gap-1.5">
+                <span className="text-gray-700">{language === 'bn' ? 'নম্বর ওঠেনি:' : 'No marks yet:'}</span>
+                <span className="font-mono font-black bg-white text-gray-700 px-2 py-0.5 border border-black">{formatNumber(noMarksStudents, language)}</span>
             </div>
             )}
             <div className="flex items-center gap-1.5">
