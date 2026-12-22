@@ -16,14 +16,41 @@ import type { Exam, MarkRecord, Student, Subject } from '../types';
  * different pass/fail verdicts (7.3% vs 7.7%).
  *
  * Definition: for the SELECTED exam, evaluated = an Active, non-former
- * student with at least one mark record in that exam (a student who sat
+ * student who APPEARED in at least one exam subject (a student who sat
  * the exam and scored 0 in every subject is evaluated, and failed);
  * students with no marks are excluded, not failed; orphan marks (no
  * student record) are excluded; passed = calculateTotalGPA says not a
  * fail, over the exam-assigned subjects for the student's class (all
  * class subjects when nothing is assigned to the exam — the Dashboard's
  * rule); rate is 1 decimal via calcPassRate.
+ *
+ * Sagor, 22 Dec 2026: a student absent in EVERY exam subject did not
+ * sit the exam at all — showing them as failed dragged the pass rate
+ * down and put them on the fail list. Zero-appeared students are now
+ * excluded from the denominator and the results list, and counted
+ * separately as পরীক্ষা দেয়নি (absent) when absent records exist.
+ * Partial absence is graded normally: the absent subject fails.
  */
+
+/**
+ * Did this student sit at least one subject of the exam? A mark record
+ * with isAbsent is not an appearance; a 0 obtained without isAbsent is.
+ * When subjectIds is given, only those subjects count as appearing.
+ */
+export function studentAppearedInExam(
+  marks: MarkRecord[],
+  studentId: string,
+  examId: string,
+  subjectIds?: ReadonlySet<string>,
+): boolean {
+  return (marks || []).some(m =>
+    m &&
+    m.studentId === studentId &&
+    m.examId === examId &&
+    !m.isAbsent &&
+    (!subjectIds || subjectIds.has(m.subjectId))
+  );
+}
 export interface ExamPassRateStudent {
   student: Student;
   totalMarks: number;
@@ -40,6 +67,10 @@ export interface ExamPassRateResult {
   failed: number;
   passRate: number;
   results: ExamPassRateStudent[];
+  /** পরীক্ষা দেয়নি: absent in every exam subject (absent records exist,
+   *  zero appeared). Excluded from evaluated/failed — never a fail. */
+  absent: number;
+  absentStudents: Student[];
 }
 
 export function calcExamPassRate(input: {
@@ -53,28 +84,44 @@ export function calcExamPassRate(input: {
 }): ExamPassRateResult {
   const { students, marks, subjects, exams, examId, classLevel } = input;
   if (!examId) {
-    return { examId: '', evaluated: 0, passed: 0, failed: 0, passRate: 0, results: [] };
+    return { examId: '', evaluated: 0, passed: 0, failed: 0, passRate: 0, results: [], absent: 0, absentStudents: [] };
   }
 
-  const evaluatedStudents = (students || []).filter(s =>
+  const eligibleStudents = (students || []).filter(s =>
     s &&
     s.status === 'Active' &&
     !s.isFormer &&
-    (!classLevel || classNamesMatch(s.classLevel, classLevel)) &&
-    (marks || []).some(m => m && m.studentId === s.id && m.examId === examId)
+    (!classLevel || classNamesMatch(s.classLevel, classLevel))
   );
 
-  const results: ExamPassRateStudent[] = evaluatedStudents.map(student => {
+  const results: ExamPassRateStudent[] = [];
+  const absentStudents: Student[] = [];
+  for (const student of eligibleStudents) {
     const classSubjects = (subjects || []).filter(s => s && classNamesMatch(s.classLevel, student.classLevel));
     const assigned = classSubjects.filter(s => s.examIds && s.examIds.includes(examId));
     const examSubjects = assigned.length > 0 ? assigned : classSubjects;
     // A class with no subjects at all has no exam to evaluate (the
     // Dashboard's old rule: skip when the subject list is empty — with no
     // subjects calculateTotalGPA would call a mark-less student "passed").
-    if (examSubjects.length === 0) return null;
+    if (examSubjects.length === 0) continue;
+    // Appearance is judged on the subjects this student is graded on
+    // (group-filtered, optional included — sitting the optional subject
+    // is still sitting the exam).
+    const gradedSubjects = examSubjects.filter(s => !s.group || s.group === 'All' || s.group === student.group);
+    if (gradedSubjects.length === 0) continue;
+    const gradedIds = new Set(gradedSubjects.map(s => s.id));
+    if (!studentAppearedInExam(marks, student.id, examId, gradedIds)) {
+      // Zero appeared: never a fail. Counted as পরীক্ষা দেয়নি only when
+      // absent records prove they were marked absent — no records at
+      // all may just mean marks are not entered yet.
+      const markedAbsent = (marks || []).some(m =>
+        m && m.studentId === student.id && m.examId === examId && m.isAbsent && gradedIds.has(m.subjectId));
+      if (markedAbsent) absentStudents.push(student);
+      continue;
+    }
     const stats = calculateTotalGPA(examSubjects, marks, student.id, examId, student.group, exams);
-    return { student, ...stats };
-  }).filter((r): r is ExamPassRateStudent => r !== null);
+    results.push({ student, ...stats });
+  }
 
   const passed = results.filter(r => !r.isFail).length;
   return {
@@ -84,6 +131,8 @@ export function calcExamPassRate(input: {
     failed: results.length - passed,
     passRate: calcPassRate(passed, results.length),
     results,
+    absent: absentStudents.length,
+    absentStudents,
   };
 }
 

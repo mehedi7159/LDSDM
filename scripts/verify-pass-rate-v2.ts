@@ -46,12 +46,13 @@
  * Checks:
  *   (1) Live-number sanity via calcPassRate: 6/82 = 7.3, 38/168 = 22.6.
  *   (2) Fixture: 8 students + 1 orphan mark-holder. Fixed rule gives
- *       evaluated 5, passed 2, failed 3, rate 40.0; class-level Play
- *       gives evaluated 4, passed 1, rate 25.0. An all-zero student is
+ *       evaluated 4, passed 2, failed 2, rate 50.0; class-level Play
+ *       gives evaluated 3, passed 1, rate 33.3. An all-zero student is
  *       evaluated + failed; a student whose only mark is in a subject
- *       NOT assigned to the exam is evaluated + failed (missing mark in
- *       an assigned subject fails them); no-marks / inactive / former /
- *       orphan students are all excluded.
+ *       NOT assigned to the exam appeared in zero exam subjects, so
+ *       (Sagor 22 Dec 2026) they are NOT evaluated/failed — same as
+ *       all-absent and no-marks students; inactive / former / orphan
+ *       students are all excluded.
  *   (3) resolveSelectedExamId: a stored, still-existing exam id is kept;
  *       a stale stored id falls back to the first exam of the current
  *       year; with no stored id the default is the first exam of the
@@ -118,7 +119,7 @@ const mkStudent = (id: string, classLevel: string, extra: Partial<Student> = {})
 const students: Student[] = [
   mkStudent('s1', 'Play'), // pass: 80 + 70 in ex1
   mkStudent('s2', 'Play'), // fail: 80 + 10 in ex1
-  mkStudent('s3', 'Play'), // only an English mark in ex1 (English NOT assigned to ex1) -> evaluated + failed
+  mkStudent('s3', 'Play'), // only an English mark in ex1 (English NOT assigned to ex1) -> zero appeared, excluded (22 Dec rule)
   mkStudent('s4', 'Play'), // no marks in ex1 -> excluded
   mkStudent('s5', 'Play'), // all-zero marks in ex1 -> evaluated + failed
   mkStudent('s6', 'Play', { status: 'Inactive' }), // marks, but inactive -> excluded
@@ -140,21 +141,21 @@ const marks: MarkRecord[] = [
 ];
 
 const whole = calcExamPassRate({ students, marks, subjects, exams, examId: 'ex1' });
-check('whole-school evaluated = 5 (s1,s2,s3,s5,s8)', whole.evaluated === 5, `got ${whole.evaluated}`);
+check('whole-school evaluated = 4 (s1,s2,s5,s8)', whole.evaluated === 4, `got ${whole.evaluated}`);
 check('whole-school passed = 2 (s1,s8)', whole.passed === 2, `got ${whole.passed}`);
-check('whole-school failed = 3 (s2,s3,s5)', whole.failed === 3, `got ${whole.failed}`);
-check('whole-school passRate = 40.0', whole.passRate === 40, `got ${whole.passRate}`);
-check('results list holds exactly the evaluated students', whole.results.length === 5);
+check('whole-school failed = 2 (s2,s5)', whole.failed === 2, `got ${whole.failed}`);
+check('whole-school passRate = 50.0', whole.passRate === 50, `got ${whole.passRate}`);
+check('results list holds exactly the evaluated students', whole.results.length === 4);
 check('all-zero student s5 is evaluated + failed', whole.results.some(r => r.student.id === 's5' && r.isFail));
-check('English-only student s3 is evaluated + failed (assigned subjects have no marks)', whole.results.some(r => r.student.id === 's3' && r.isFail));
+check('English-only student s3 appeared in zero exam subjects -> excluded, not failed', !whole.results.some(r => r.student.id === 's3'));
 check('no-marks student s4 is excluded', !whole.results.some(r => r.student.id === 's4'));
 check('inactive s6 and former s7 are excluded', !whole.results.some(r => r.student.id === 's6' || r.student.id === 's7'));
 check('orphan mark-holder ghost is excluded', !whole.results.some(r => r.student.id === 'ghost'));
 
 const play = calcExamPassRate({ students, marks, subjects, exams, examId: 'ex1', classLevel: 'Play' });
-check('Play evaluated = 4', play.evaluated === 4, `got ${play.evaluated}`);
+check('Play evaluated = 3', play.evaluated === 3, `got ${play.evaluated}`);
 check('Play passed = 1', play.passed === 1, `got ${play.passed}`);
-check('Play passRate = 25.0', play.passRate === 25, `got ${play.passRate}`);
+check('Play passRate = 33.3', play.passRate === 33.3, `got ${play.passRate}`);
 
 const empty = calcExamPassRate({ students, marks, subjects, exams, examId: 'no-such-exam' });
 check('unknown exam: evaluated 0, rate 0', empty.evaluated === 0 && empty.passRate === 0);
@@ -204,7 +205,7 @@ check('MadrasaReports no longer uses exams[last]', !read('components/MadrasaRepo
 check('ExamResultsManager KPI no longer picks SCHEDULED/MARKS_ENTRY first', !/exams\.find\(e => e\.status === 'SCHEDULED'/.test(read('components/examination/ExamResultsManager.tsx')));
 check('ExamResultsManager analytics tab no longer has its own exam id', !read('components/examination/ExamResultsManager.tsx').includes('analyticsExamId'));
 check('SubjectPerformanceAnalytics falls back to the context exam, not exams[0]', /propSelectedExamId \?\? .*selectedExamId/.test(read('components/SubjectPerformanceAnalytics.tsx')) && !read('components/SubjectPerformanceAnalytics.tsx').includes("propSelectedExamId ?? (exams.length > 0 ? exams[0].id : 'ALL')"));
-check('WebResultView drops no-marks students from the merit list (filter-only)', /marks\.some\(m => m\.studentId === student\.id && m\.examId === selectedExam\.id\)/.test(read('components/WebResultView.tsx')));
+check('WebResultView drops zero-appeared students from the merit list (filter-only)', read('components/WebResultView.tsx').includes('studentAppearedInExam(marks, student.id, selectedExam.id'));
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 if (failures > 0) {

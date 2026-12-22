@@ -123,7 +123,8 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
         totalMarksEntries,
         passRate: 0,
         gpa5Count: 0,
-        evaluatedStudentsCount: 0
+        evaluatedStudentsCount: 0,
+        absentStudentsCount: 0
       };
     }
 
@@ -136,7 +137,8 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
       totalMarksEntries,
       passRate: rate.passRate,
       gpa5Count: gpa5,
-      evaluatedStudentsCount: rate.evaluated
+      evaluatedStudentsCount: rate.evaluated,
+      absentStudentsCount: rate.absent
     };
   }, [exams, marks, students, subjects, isBn, selectedExamId]);
 
@@ -233,13 +235,16 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
       const totalMarksAccum = rate.results.reduce((sum, r) => sum + r.totalMarks, 0);
 
       const total = clsStudents.length;
-      const avgMarks = total > 0 ? (totalMarksAccum / total).toFixed(1) : '0';
+      // Average over students who sat the exam — all-absent/no-marks
+      // students must not drag it down (Sagor 22 Dec).
+      const avgMarks = rate.evaluated > 0 ? (totalMarksAccum / rate.evaluated).toFixed(1) : '0';
 
       return {
         className: cls.name,
         total,
         pass: rate.passed,
         fail: rate.failed,
+        absent: rate.absent,
         gpa5,
         passRate: rate.passRate,
         avgMarks
@@ -297,7 +302,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
             <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-2xl p-3">
               <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">{isBn ? 'প্রাতিষ্ঠানিক পাশের হার' : 'Avg Pass Rate'}</div>
               <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">{kpis.passRate}%</div>
-              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">{isBn ? 'নির্বাচিত পরীক্ষায়' : 'Selected Exam'}</div>
+              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">{isBn ? 'নির্বাচিত পরীক্ষায়' : 'Selected Exam'}{kpis.absentStudentsCount > 0 && (isBn ? ` • পরীক্ষা দেয়নি ${formatNumber(kpis.absentStudentsCount, 'bn')} জন` : ` • ${kpis.absentStudentsCount} did not sit`)}</div>
             </div>
 
             <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-2xl p-3">
@@ -748,6 +753,12 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
                       <div className="text-[10px] text-slate-400 font-semibold">{isBn ? 'মুমতাজ (A+)' : 'GPA 5'}</div>
                       <div className="text-sm font-black text-amber-600">{formatNumber(clsItem.gpa5, 'bn')}</div>
                     </div>
+                    {clsItem.absent > 0 && (
+                      <div>
+                        <div className="text-[10px] text-slate-400 font-semibold">{isBn ? 'পরীক্ষা দেয়নি' : 'Did not sit'}</div>
+                        <div className="text-sm font-black text-slate-500">{formatNumber(clsItem.absent, 'bn')}</div>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

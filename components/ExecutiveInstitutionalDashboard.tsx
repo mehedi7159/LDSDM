@@ -134,7 +134,7 @@ export const ExecutiveInstitutionalDashboard: React.FC<ExecutiveDashboardProps> 
   // students got different pass/fail verdicts, 7.7% here vs 7.3% there.
   const academicStats = useMemo(() => {
     if (!selectedExam) {
-      return { totalAppeared: 0, passed: 0, failed: 0, passRate: '0', avgGpa: '0.00', gpa5Count: 0, topStudents: [] };
+      return { totalAppeared: 0, passed: 0, failed: 0, absent: 0, passRate: '0', avgGpa: '0.00', gpa5Count: 0, topStudents: [] };
     }
 
     const rate = calcExamPassRate({ students, marks, subjects, exams, examId: selectedExam.id });
@@ -155,6 +155,7 @@ export const ExecutiveInstitutionalDashboard: React.FC<ExecutiveDashboardProps> 
       totalAppeared: rate.evaluated,
       passed: rate.passed,
       failed: rate.failed,
+      absent: rate.absent,
       passRate: rate.passRate.toFixed(1),
       avgGpa,
       gpa5Count,
@@ -315,7 +316,7 @@ export const ExecutiveInstitutionalDashboard: React.FC<ExecutiveDashboardProps> 
             </div>
           </div>
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-            <span>A+ (৫.০০): {toBanglaDigits(academicStats.gpa5Count)} জন</span>
+            <span>A+ (৫.০০): {toBanglaDigits(academicStats.gpa5Count)} জন{academicStats.absent > 0 && <> • পরীক্ষা দেয়নি: {toBanglaDigits(academicStats.absent)} জন</>}</span>
             <ChevronRight size={13} className="text-slate-400 group-hover:text-amber-600 transition-colors" />
           </div>
         </div>
