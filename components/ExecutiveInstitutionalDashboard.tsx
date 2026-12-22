@@ -316,7 +316,7 @@ export const ExecutiveInstitutionalDashboard: React.FC<ExecutiveDashboardProps> 
             </div>
           </div>
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-            <span>A+ (৫.০০): {toBanglaDigits(academicStats.gpa5Count)} জন{academicStats.absent > 0 && <> • পরীক্ষা দেয়নি: {toBanglaDigits(academicStats.absent)} জন</>}</span>
+            <span>A+ (৫.০০): {toBanglaDigits(academicStats.gpa5Count)} জন{academicStats.absent > 0 && <> • পরীক্ষা দেয়নি/বেশি অনুপস্থিত: {toBanglaDigits(academicStats.absent)} জন</>}</span>
             <ChevronRight size={13} className="text-slate-400 group-hover:text-amber-600 transition-colors" />
           </div>
         </div>

@@ -720,7 +720,7 @@ export const MadrasaReports: React.FC = () => {
                       <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${latestExamSummary.passRate}%` }} />
                     </div>
                     {latestExamSummary.absent > 0 && (
-                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{isBn ? `পরীক্ষা দেয়নি ${num(latestExamSummary.absent)} জন — পাসের হারে ধরা হয়নি` : `${latestExamSummary.absent} did not sit — excluded from pass rate`}</p>
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{isBn ? `পরীক্ষা দেয়নি/বেশি অনুপস্থিত ${num(latestExamSummary.absent)} জন — পাসের হারে ধরা হয়নি` : `${latestExamSummary.absent} did not sit/absent 4+ — excluded from pass rate`}</p>
                     )}
                   </>
                 ) : (
@@ -770,7 +770,7 @@ export const MadrasaReports: React.FC = () => {
                     <div className={`h-full rounded-full ${c.passRate === null ? '' : c.passRate >= 80 ? 'bg-emerald-500' : c.passRate >= 60 ? 'bg-amber-400' : 'bg-rose-400'}`} style={{ width: `${c.passRate ?? 0}%` }} />
                   </div>
                   <span className="shrink-0 min-w-[64px] text-right font-black text-slate-900 dark:text-white whitespace-nowrap text-[11px] sm:text-xs">
-                    {c.passRate === null ? (isBn ? 'নম্বর নেই' : 'No marks') : `${num(c.passRate)}%`}{c.absent > 0 && <span className="block text-[10px] font-bold text-slate-400">{isBn ? `পরীক্ষা দেয়নি ${num(c.absent)}` : `${c.absent} absent`}</span>}
+                    {c.passRate === null ? (isBn ? 'নম্বর নেই' : 'No marks') : `${num(c.passRate)}%`}{c.absent > 0 && <span className="block text-[10px] font-bold text-slate-400">{isBn ? `পরীক্ষা দেয়নি/বেশি অনুপস্থিত ${num(c.absent)}` : `${c.absent} absent`}</span>}
                   </span>
                 </div>
               ))}

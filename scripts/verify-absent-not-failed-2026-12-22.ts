@@ -90,18 +90,18 @@ console.log('(3) Surfaces use the rule');
 const dash = read('components/Dashboard.tsx');
 check('Dashboard shows পরীক্ষা দেয়নি count separately', dash.includes('পরীক্ষা দেয়নি') && dash.includes('absentCount'));
 const mobile = read('components/StaffMobileApp.tsx');
-check('Mobile uses studentAppearedInExam', mobile.includes('studentAppearedInExam'));
+check('Mobile uses studentCountedInExamResults', mobile.includes('studentCountedInExamResults'));
 check('Mobile class result shows পরীক্ষা দেয়নি', mobile.includes('পরীক্ষা দেয়নি'));
 const classResult = read('components/ClassResultView.tsx');
 check('Class result summary denominator is appeared students', classResult.includes('appearedStudents') && classResult.includes('পরীক্ষা দেয়নি'));
 const web = read('components/WebResultView.tsx');
-check('Portal merit filter excludes zero-appeared (filter-only)', web.includes('studentAppearedInExam'));
+check('Portal merit filter excludes zero-appeared/absent-4+ (filter-only)', web.includes('studentCountedInExamResults'));
 const reports = read('components/MadrasaReports.tsx');
 check('Reports show absent count', reports.includes('পরীক্ষা দেয়নি'));
 const examMgr = read('components/examination/ExamResultsManager.tsx');
 check('Exam results analytics carry absent count', examMgr.includes('absent') && examMgr.includes('পরীক্ষা দেয়নি'));
 const analytics = read('components/SubjectPerformanceAnalytics.tsx');
-check('Subject analytics drop zero-appeared students\' marks', analytics.includes('appearedKeys'));
+check('Subject analytics drop zero-appeared/absent-4+ students\' marks', analytics.includes('countedKeys'));
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 if (failures > 0) { console.log(`${failures} check(s) FAILED.`); process.exit(1); }

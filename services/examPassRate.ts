@@ -30,6 +30,11 @@ import type { Exam, MarkRecord, Student, Subject } from '../types';
  * excluded from the denominator and the results list, and counted
  * separately as পরীক্ষা দেয়নি (absent) when absent records exist.
  * Partial absence is graded normally: the absent subject fails.
+ *
+ * Sagor, 22 Dec 2026 follow-up: absent in MORE than 3 subjects (4+)
+ * is excluded the same way — off the lists, out of the counts, shown
+ * separately as পরীক্ষা দেয়নি/বেশি অনুপস্থিত. Absent in 1–3 subjects
+ * is still graded normally.
  */
 
 /**
@@ -51,6 +56,45 @@ export function studentAppearedInExam(
     (!subjectIds || subjectIds.has(m.subjectId))
   );
 }
+
+/** Absent in more than this many subjects = off the result lists. */
+export const MAX_ABSENT_SUBJECTS_COUNTED = 3;
+
+/**
+ * In how many distinct subjects of the exam was this student marked
+ * absent? Duplicate records for one subject count once. When
+ * subjectIds is given, only those subjects count.
+ */
+export function studentAbsentSubjectCount(
+  marks: MarkRecord[],
+  studentId: string,
+  examId: string,
+  subjectIds?: ReadonlySet<string>,
+): number {
+  const absentIds = new Set<string>();
+  for (const m of marks || []) {
+    if (m && m.studentId === studentId && m.examId === examId && m.isAbsent &&
+      (!subjectIds || subjectIds.has(m.subjectId))) {
+      absentIds.add(m.subjectId);
+    }
+  }
+  return absentIds.size;
+}
+
+/**
+ * Is this student counted in the exam's results at all (pass-rate
+ * denominator, fail/at-risk/merit lists)? Counted = appeared in at
+ * least one subject AND absent in at most 3 (Sagor, 22 Dec 2026).
+ */
+export function studentCountedInExamResults(
+  marks: MarkRecord[],
+  studentId: string,
+  examId: string,
+  subjectIds?: ReadonlySet<string>,
+): boolean {
+  return studentAppearedInExam(marks, studentId, examId, subjectIds) &&
+    studentAbsentSubjectCount(marks, studentId, examId, subjectIds) <= MAX_ABSENT_SUBJECTS_COUNTED;
+}
 export interface ExamPassRateStudent {
   student: Student;
   totalMarks: number;
@@ -67,8 +111,9 @@ export interface ExamPassRateResult {
   failed: number;
   passRate: number;
   results: ExamPassRateStudent[];
-  /** পরীক্ষা দেয়নি: absent in every exam subject (absent records exist,
-   *  zero appeared). Excluded from evaluated/failed — never a fail. */
+  /** পরীক্ষা দেয়নি/বেশি অনুপস্থিত: zero appeared with absent records,
+   *  or absent in 4+ subjects. Excluded from evaluated/failed — never
+   *  a fail, never on the lists. */
   absent: number;
   absentStudents: Student[];
 }
@@ -110,13 +155,12 @@ export function calcExamPassRate(input: {
     const gradedSubjects = examSubjects.filter(s => !s.group || s.group === 'All' || s.group === student.group);
     if (gradedSubjects.length === 0) continue;
     const gradedIds = new Set(gradedSubjects.map(s => s.id));
-    if (!studentAppearedInExam(marks, student.id, examId, gradedIds)) {
-      // Zero appeared: never a fail. Counted as পরীক্ষা দেয়নি only when
-      // absent records prove they were marked absent — no records at
-      // all may just mean marks are not entered yet.
-      const markedAbsent = (marks || []).some(m =>
-        m && m.studentId === student.id && m.examId === examId && m.isAbsent && gradedIds.has(m.subjectId));
-      if (markedAbsent) absentStudents.push(student);
+    if (!studentCountedInExamResults(marks, student.id, examId, gradedIds)) {
+      // Zero appeared, or absent in 4+ subjects: never a fail, off the
+      // lists. Counted as পরীক্ষা দেয়নি/বেশি অনুপস্থিত only when absent
+      // records prove it — no records at all may just mean marks are
+      // not entered yet.
+      if (studentAbsentSubjectCount(marks, student.id, examId, gradedIds) > 0) absentStudents.push(student);
       continue;
     }
     const stats = calculateTotalGPA(examSubjects, marks, student.id, examId, student.group, exams);

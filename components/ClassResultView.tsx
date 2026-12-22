@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Exam } from '../types';
 import { calculateTotalGPA, formatNumber, getConsolidatedMark, shortenSubjectName, toBengali } from '../services/utils';
-import { studentAppearedInExam } from '../services/examPassRate';
+import { studentAbsentSubjectCount, studentAppearedInExam, studentCountedInExamResults } from '../services/examPassRate';
 
 interface Props {
   exam: Exam;
@@ -35,20 +35,23 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
 
   const processedStudents = classStudents.map(student => {
     const stats = calculateStats(student.id, student.group);
-    // Sagor 22 Dec: zero appeared subjects = পরীক্ষা দেয়নি, never ফেল.
+    // Sagor 22 Dec: zero appeared = পরীক্ষা দেয়নি, absent in 4+
+    // subjects = বেশি অনুপস্থিত — neither is ফেল, both off the lists.
     const gradedIds = new Set<string>(classSubjects
       .filter(sub => !sub.group || sub.group === 'All' || sub.group === student.group)
       .map(sub => sub.id));
     const appeared = studentAppearedInExam(marks, student.id, exam.id, gradedIds);
-    return { ...student, ...stats, appeared };
+    const counted = studentCountedInExamResults(marks, student.id, exam.id, gradedIds);
+    const absentSubjects = studentAbsentSubjectCount(marks, student.id, exam.id, gradedIds);
+    return { ...student, ...stats, appeared, counted, absentSubjects };
   }).sort((a, b) => {
     if (sortBy === 'name') return a.name.localeCompare(b.name);
     if (sortBy === 'id') return (a.studentId || '').localeCompare(b.studentId || '');
 
     // Default: Merit (Passers first, then GPA, then Marks);
-    // পরীক্ষা দেয়নি students sit after everyone who sat.
-    if (a.appeared && !b.appeared) return -1;
-    if (!a.appeared && b.appeared) return 1;
+    // পরীক্ষা দেয়নি/বেশি অনুপস্থিত students sit after counted ones.
+    if (a.counted && !b.counted) return -1;
+    if (!a.counted && b.counted) return 1;
     if (a.isFail && !b.isFail) return 1;
     if (!a.isFail && b.isFail) return -1;
 
@@ -61,15 +64,15 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
     return b.totalMarks - a.totalMarks;
   });
 
-  // Calculate Class Statistics — pass rate over students who sat the
-  // exam only; পরীক্ষা দেয়নি (zero appeared) is counted separately and
-  // never as failed (Sagor 22 Dec).
-  const totalStudents = processedStudents.length;
-  const appearedStudents = processedStudents.filter(s => s.appeared).length;
-  const notAppearedStudents = totalStudents - appearedStudents;
-  const passedStudents = processedStudents.filter(s => s.appeared && !s.isFail).length;
+  // Calculate Class Statistics — pass rate over counted students only
+  // (sat >= 1 subject, absent in at most 3); পরীক্ষা দেয়নি/বেশি
+  // অনুপস্থিত is counted separately, never as failed (Sagor 22 Dec).
+  // No-marks students are claimed as neither.
+  const appearedStudents = processedStudents.filter(s => s.counted).length;
+  const notAppearedStudents = processedStudents.filter(s => !s.counted && s.absentSubjects > 0).length;
+  const passedStudents = processedStudents.filter(s => s.counted && !s.isFail).length;
   const failedStudents = appearedStudents - passedStudents;
-  const gpa5Count = processedStudents.filter(s => s.appeared && !s.isFail && s.gpa >= 5.0).length;
+  const gpa5Count = processedStudents.filter(s => s.counted && !s.isFail && s.gpa >= 5.0).length;
   const passRate = appearedStudents > 0 ? ((passedStudents / appearedStudents) * 100).toFixed(2) : '0.00';
 
   const studentCount = processedStudents.length;
@@ -261,16 +264,16 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
                               </td>
                               {/* GPA */}
                               <td className={`border border-black ${rowPaddingClass} text-center align-middle font-mono font-black bg-gray-50 ${isPassing ? 'text-black' : 'text-red-700'}`}>
-                                  {student.appeared ? formatNumber(student.gpa.toFixed(2), language) : '—'}
+                                  {student.counted ? formatNumber(student.gpa.toFixed(2), language) : '—'}
                               </td>
                               {/* Letter Grade */}
                               <td className={`border border-black ${rowPaddingClass} text-center align-middle font-black bg-gray-50 ${isPassing ? (student.grade === 'A+' ? 'text-emerald-800' : 'text-black') : 'text-red-700'}`}>
-                                  {student.appeared ? student.grade : '—'}
+                                  {student.counted ? student.grade : '—'}
                               </td>
                               {/* Status */}
                               <td className={`border border-black ${rowPaddingClass} text-center align-middle font-bold text-[10.5px] whitespace-nowrap`}>
-                                  {!student.appeared ? (
-                                    <span className="text-gray-600 font-extrabold">{language === 'bn' ? 'পরীক্ষা দেয়নি' : 'Did not sit'}</span>
+                                  {!student.counted ? (
+                                    <span className="text-gray-600 font-extrabold">{language === 'bn' ? (student.appeared ? 'বেশি অনুপস্থিত' : 'পরীক্ষা দেয়নি') : (student.appeared ? 'Absent 4+' : 'Did not sit')}</span>
                                   ) : isPassing ? (
                                     <span className="text-emerald-800 font-extrabold">{language === 'bn' ? 'উত্তীর্ণ' : 'Passed'}</span>
                                   ) : (
@@ -300,7 +303,7 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
             </div>
             {notAppearedStudents > 0 && (
             <div className="flex items-center gap-1.5">
-                <span className="text-gray-700">{language === 'bn' ? 'পরীক্ষা দেয়নি:' : 'Did not sit:'}</span>
+                <span className="text-gray-700">{language === 'bn' ? 'পরীক্ষা দেয়নি/বেশি অনুপস্থিত:' : 'Did not sit/absent 4+:'}</span>
                 <span className="font-mono font-black bg-white text-gray-700 px-2 py-0.5 border border-black">{formatNumber(notAppearedStudents, language)}</span>
             </div>
             )}

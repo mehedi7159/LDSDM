@@ -320,7 +320,7 @@ const ClassGrid = memo<ClassGridProps>(({ classCards, language }) => {
               </div>
               {clsCard.absentCount > 0 && (
                 <div className="bg-white dark:bg-slate-900 p-2 rounded-lg border border-slate-100 dark:border-slate-800">
-                  <span className="text-slate-400 block text-[10px] font-medium">{language === 'bn' ? 'পরীক্ষা দেয়নি' : 'Did not sit'}</span>
+                  <span className="text-slate-400 block text-[10px] font-medium">{language === 'bn' ? 'পরীক্ষা দেয়নি/বেশি অনুপস্থিত' : 'Did not sit/absent 4+'}</span>
                   <span className="font-bold text-slate-600 dark:text-slate-300 text-xs">{toBanglaDigits(clsCard.absentCount, language)} {language === 'bn' ? 'জন' : ''}</span>
                 </div>
               )}
@@ -737,7 +737,7 @@ export const Dashboard = () => {
     // One shared pass-rate definition (services/examPassRate, D3 option
     // (k)): the selected exam, evaluated = an Active student who
     // appeared in >= 1 exam subject, 0 = fail, no-marks and
-    // all-absent students excluded (Sagor 22 Dec: পরীক্ষা দেয়নি is
+    // all-absent students excluded (Sagor 22 Dec: পরীক্ষা দেয়নি/বেশি অনুপস্থিত is
     // counted separately, never as fail). The pie, the
     // header badge, the class cards, the top/at-risk lists and every other
     // surface read this same result, so one exam shows one rate.
@@ -851,10 +851,10 @@ export const Dashboard = () => {
     const statusChart = [
       { name: language === 'bn' ? 'পাস' : 'Passed', value: passed, fill: '#10b981' },
       { name: language === 'bn' ? 'ফেল' : 'Failed', value: failed, fill: '#ef4444' },
-      // পরীক্ষা দেয়নি (all-absent) is its own slice — not part of the
+      // পরীক্ষা দেয়নি/বেশি অনুপস্থিত (zero appeared or absent 4+) is its own slice — not part of the
       // pass-rate denominator, never folded into ফেল.
       ...(examRate.absent > 0
-        ? [{ name: language === 'bn' ? 'পরীক্ষা দেয়নি' : 'Did not sit', value: examRate.absent, fill: '#94a3b8' }]
+        ? [{ name: language === 'bn' ? 'পরীক্ষা দেয়নি/বেশি অনুপস্থিত' : 'Did not sit/absent 4+', value: examRate.absent, fill: '#94a3b8' }]
         : [])
     ];
 
@@ -1269,7 +1269,7 @@ export const Dashboard = () => {
                 <p className="text-xs text-slate-500 dark:text-slate-400">{language === 'bn' ? 'শ্রেণি, পরীক্ষা ও সেশন অনুযায়ী ফলাফল' : 'Results by class, exam and session'}</p>
                 {/* এক নজরে — সংখ্যাগুলো একাডেমিক হিসাবেই আছে, এখানে নতুন
                     করে কিছু হিসাব করা হয়নি। */}
-                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{toBanglaDigits(topStudents.length, language)} {language === 'bn' ? 'জন মূল্যায়িত' : 'evaluated'} • {toBanglaDigits(academicHealth.passRate, language)}% {language === 'bn' ? 'পাস' : 'pass'} • {language === 'bn' ? 'গড় GPA' : 'Avg GPA'} {toBanglaDigits(academicHealth.overallAverageGpa.toFixed(2), language)} • A+ {toBanglaDigits(academicHealth.aPlusCount, language)} {language === 'bn' ? 'জন' : ''}{academicHealth.absentCount > 0 && <> • {language === 'bn' ? 'পরীক্ষা দেয়নি' : 'did not sit'} {toBanglaDigits(academicHealth.absentCount, language)} {language === 'bn' ? 'জন' : ''}</>}</p>
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{toBanglaDigits(topStudents.length, language)} {language === 'bn' ? 'জন মূল্যায়িত' : 'evaluated'} • {toBanglaDigits(academicHealth.passRate, language)}% {language === 'bn' ? 'পাস' : 'pass'} • {language === 'bn' ? 'গড় GPA' : 'Avg GPA'} {toBanglaDigits(academicHealth.overallAverageGpa.toFixed(2), language)} • A+ {toBanglaDigits(academicHealth.aPlusCount, language)} {language === 'bn' ? 'জন' : ''}{academicHealth.absentCount > 0 && <> • {language === 'bn' ? 'পরীক্ষা দেয়নি/বেশি অনুপস্থিত' : 'did not sit/absent 4+'} {toBanglaDigits(academicHealth.absentCount, language)} {language === 'bn' ? 'জন' : ''}</>}</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1375,7 +1375,7 @@ export const Dashboard = () => {
                 </div>
                 {academicHealth.absentCount > 0 && (
                   <div className="p-2.5 rounded-xl bg-slate-100/70 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">{language === 'bn' ? 'পরীক্ষা দেয়নি' : 'Did not sit'}</span>
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">{language === 'bn' ? 'পরীক্ষা দেয়নি/বেশি অনুপস্থিত' : 'Did not sit/absent 4+'}</span>
                     <span className="text-base font-bold text-slate-800 dark:text-slate-100">
                       {toBanglaDigits(academicHealth.absentCount, language)} {language === 'bn' ? 'জন' : ''}
                     </span>
