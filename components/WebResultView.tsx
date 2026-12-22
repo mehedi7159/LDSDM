@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { calculateTotalGPA, calculateGrade, getConsolidatedMark, getAutoRemark, getStudentRoll } from '../services/utils';
 import { calcPassRate } from '../services/gradingEngine';
+import { studentAppearedInExam } from '../services/examPassRate';
 import { showSecondName } from '../services/displayNames';
 import { classNamesMatch } from '../services/classNames';
 import { toAsciiDigits } from '../services/studentService';
@@ -101,12 +102,14 @@ export const WebResultView: React.FC = () => {
   // enrolled student, so a no-marks student appeared as a failed
   // examinee (GPA 0.00, "ফেল") and the Play merit read 50% (6/12) while
   // the Dashboard ledger read 100% (6/6). Per-student GPA / grade / rank
-  // calculation is untouched.
+  // calculation is untouched. Sagor 22 Dec: same filter now also drops
+  // students absent in EVERY exam subject (পরীক্ষা দেয়নি) — they are
+  // not failed examinees and must not drag the class pass rate.
   const processedClassResults = useMemo(() => {
     if (!selectedExam) return [];
 
     const list = classStudents
-      .filter(student => marks.some(m => m.studentId === student.id && m.examId === selectedExam.id))
+      .filter(student => studentAppearedInExam(marks, student.id, selectedExam.id, new Set(classSubjects.filter(sub => !sub.group || sub.group === 'All' || sub.group === student.group).map(sub => sub.id))))
       .map(student => {
         const stats = calculateTotalGPA(classSubjects, marks, student.id, selectedExam.id, student.group, exams);
         return {

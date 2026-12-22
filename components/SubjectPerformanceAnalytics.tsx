@@ -165,10 +165,21 @@ export const SubjectPerformanceAnalytics: React.FC<SubjectPerformanceAnalyticsPr
 
     const markDetails: MarkDetail[] = [];
 
+    // Who appeared in which exam (studentAppearedInExam semantics,
+    // precomputed once): at least one non-absent mark record.
+    const appearedKeys = new Set(
+      (marks || []).filter(m => m && !m.isAbsent).map(m => `${m.studentId}|${m.examId}`)
+    );
+
     (marks || []).forEach(m => {
       if (!m) return;
       // Exam filter
       if (effectiveExamId !== 'ALL' && m.examId !== effectiveExamId) return;
+      // Sagor 22 Dec: a student absent in every subject of an exam did
+      // not sit it — their absent records must not drag subject pass
+      // rates down as failures. Partial absence stays (absent subject
+      // = failed subject, graded normally).
+      if (!appearedKeys.has(`${m.studentId}|${m.examId}`)) return;
 
       const student = studentMap.get(m.studentId);
       if (!student) return;

@@ -273,10 +273,11 @@ export const MadrasaReports: React.FC = () => {
       const exam = (exams || []).find(e => e.id === selectedExamId) || null;
       if (!exam) return null;
       const rate = calcExamPassRate({ students: activeStudents, marks, subjects, exams, examId: exam.id });
-      if (rate.evaluated === 0) return { exam, appeared: 0, passRate: 0, avgGpa: 0 };
+      if (rate.evaluated === 0) return { exam, appeared: 0, absent: rate.absent, passRate: 0, avgGpa: 0 };
       return {
         exam,
         appeared: rate.evaluated,
+        absent: rate.absent,
         passRate: rate.passRate,
         avgGpa: rate.results.reduce((s, r) => s + (r.gpa || 0), 0) / rate.results.length
       };
@@ -309,8 +310,8 @@ export const MadrasaReports: React.FC = () => {
       if (!exam) return [];
       return classLevels.map(cls => {
         const rate = calcExamPassRate({ students: activeStudents, marks, subjects, exams, examId: exam.id, classLevel: cls });
-        if (rate.evaluated === 0) return { name: cls, appeared: 0, passRate: null as number | null };
-        return { name: cls, appeared: rate.evaluated, passRate: rate.passRate };
+        if (rate.evaluated === 0) return { name: cls, appeared: 0, absent: rate.absent, passRate: null as number | null };
+        return { name: cls, appeared: rate.evaluated, absent: rate.absent, passRate: rate.passRate };
       }).sort((a, b) => (b.passRate ?? -1) - (a.passRate ?? -1));
     } catch {
       return [];
@@ -718,6 +719,9 @@ export const MadrasaReports: React.FC = () => {
                     <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                       <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${latestExamSummary.passRate}%` }} />
                     </div>
+                    {latestExamSummary.absent > 0 && (
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{isBn ? `পরীক্ষা দেয়নি ${num(latestExamSummary.absent)} জন — পাসের হারে ধরা হয়নি` : `${latestExamSummary.absent} did not sit — excluded from pass rate`}</p>
+                    )}
                   </>
                 ) : (
                   <p className="text-xs text-slate-500 dark:text-slate-400">{isBn ? 'এই পরীক্ষার কোনো নম্বর এখনো এন্ট্রি হয়নি' : 'No marks entered for this exam yet'}</p>
@@ -766,7 +770,7 @@ export const MadrasaReports: React.FC = () => {
                     <div className={`h-full rounded-full ${c.passRate === null ? '' : c.passRate >= 80 ? 'bg-emerald-500' : c.passRate >= 60 ? 'bg-amber-400' : 'bg-rose-400'}`} style={{ width: `${c.passRate ?? 0}%` }} />
                   </div>
                   <span className="shrink-0 min-w-[64px] text-right font-black text-slate-900 dark:text-white whitespace-nowrap text-[11px] sm:text-xs">
-                    {c.passRate === null ? (isBn ? 'নম্বর নেই' : 'No marks') : `${num(c.passRate)}%`}
+                    {c.passRate === null ? (isBn ? 'নম্বর নেই' : 'No marks') : `${num(c.passRate)}%`}{c.absent > 0 && <span className="block text-[10px] font-bold text-slate-400">{isBn ? `পরীক্ষা দেয়নি ${num(c.absent)}` : `${c.absent} absent`}</span>}
                   </span>
                 </div>
               ))}

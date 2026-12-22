@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useLayoutEffect } from 're
 import { useApp } from '../context/AppContext';
 import { useTheme, ACCENT_THEMES, CURATED_ACCENTS } from '../context/ThemeContext';
 import { calculateSubjectGrade, calcPassRate } from '../services/gradingEngine';
+import { studentAppearedInExam } from '../services/examPassRate';
 import { calculateTotalGPA, generateVoucherNo, toBengali } from '../services/utils';
 import { normalizeRoleKey, bestDesignationRole } from '../services/roleResolution';
 import {
@@ -2997,17 +2998,21 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const classResultReport = useMemo(() => {
     const exam = exams.length > 0 ? exams[exams.length - 1] : null;
     if (!exam) return null;
+    // Sagor 22 Dec: appeared = sat >= 1 subject. All-absent students
+    // are পরীক্ষা দেয়নি — out of the pass-rate denominator and the
+    // fail count, shown separately; partial absence graded normally.
     const rows = classStudents.map(st => {
-      const has = marks.some(m => m.studentId === st.id && m.examId === exam.id);
+      const has = studentAppearedInExam(marks, st.id, exam.id, new Set(classSubjects.map(sub => sub.id)));
+      const absent = !has && marks.some(m => m.studentId === st.id && m.examId === exam.id && m.isAbsent);
       const res = calculateTotalGPA(classSubjects, marks, st.id, exam.id, st.group, exams);
-      return { student: st, has, ...res };
+      return { student: st, has, absent, ...res };
     });
     const appeared = rows.filter(r => r.has);
     const passed = appeared.filter(r => !r.isFail);
     const avgGpa = appeared.length > 0 ? appeared.reduce((s, r) => s + r.gpa, 0) / appeared.length : 0;
     const passRate = calcPassRate(passed.length, appeared.length);
-    const sorted = [...rows].sort((a, b) => b.gpa - a.gpa || b.totalMarks - a.totalMarks);
-    return { exam, rows: sorted, appeared: appeared.length, passed: passed.length, failed: appeared.length - passed.length, avgGpa, passRate };
+    const sorted = [...rows].sort((a, b) => Number(b.has) - Number(a.has) || b.gpa - a.gpa || b.totalMarks - a.totalMarks);
+    return { exam, rows: sorted, appeared: appeared.length, absent: rows.filter(r => r.absent).length, passed: passed.length, failed: appeared.length - passed.length, avgGpa, passRate };
   }, [exams, marks, classStudents, classSubjects]);
 
 
@@ -3226,7 +3231,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       routineTodayCount: 0, routineClassesToday: 0,
       admissionsThisMonth: 0, admissionsPending: 0, admissionsTotal: 0, admissionsAdmitted: 0, admissionsRejected: 0,
       meritTop: [] as { name: string; classLevel: string; gpa: number }[],
-      atRiskCount: 0, marksStudents: 0,
+      atRiskCount: 0, marksStudents: 0, absentExamCount: 0,
       absentToday: 0, leaveStudentsToday: 0,
       noticesThisMonth: 0, latestNoticeTitle: '',
       genderSplit: { male: 0, female: 0 },
@@ -3271,11 +3276,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const exam = exams.length > 0 ? exams[exams.length - 1] : null;
     const meritTop: typeof empty.meritTop = [];
     const gpaBands: typeof empty.gpaBands = [];
-    let atRiskCount = 0, marksStudents = 0;
+    let atRiskCount = 0, marksStudents = 0, absentExamCount = 0;
     if (exam) {
       const scored: { name: string; classLevel: string; gpa: number; isFail: boolean }[] = [];
       for (const st of active) {
-        if (!marks.some(m => m.studentId === st.id && m.examId === exam.id)) continue;
+        // Sagor 22 Dec: all-absent = পরীক্ষা দেয়নি, not at-risk/fail.
+        if (!studentAppearedInExam(marks, st.id, exam.id)) {
+          if (marks.some(m => m.studentId === st.id && m.examId === exam.id && m.isAbsent)) absentExamCount++;
+          continue;
+        }
         const res = calculateTotalGPA(
           subjects.filter(s => s.classLevel === st.classLevel || (s as any).classId === st.classLevel),
           marks, st.id, exam.id, st.group, exams
@@ -3306,7 +3315,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       routineTodayCount: routineToday.length,
       routineClassesToday: new Set(routineToday.map(r => r.classLevel)).size,
       admissionsThisMonth, admissionsPending, admissionsTotal, admissionsAdmitted, admissionsRejected,
-      meritTop, atRiskCount, marksStudents,
+      meritTop, atRiskCount, marksStudents, absentExamCount,
       absentToday: todayRecs.filter(r => r.status === 'ABSENT').length,
       leaveStudentsToday: todayRecs.filter(r => r.status === 'LEAVE').length,
       noticesThisMonth: monthNotices.length,
@@ -3329,8 +3338,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           const prev = exams[exams.length - 2], last = exams[exams.length - 1];
           let sumPrev = 0, sumLast = 0;
           for (const st of active) {
-            if (!marks.some(m => m.studentId === st.id && m.examId === prev.id)) continue;
-            if (!marks.some(m => m.studentId === st.id && m.examId === last.id)) continue;
+            if (!studentAppearedInExam(marks, st.id, prev.id)) continue;
+            if (!studentAppearedInExam(marks, st.id, last.id)) continue;
             const subs = subjects.filter(s => s.classLevel === st.classLevel || (s as any).classId === st.classLevel);
             sumPrev += calculateTotalGPA(subs, marks, st.id, prev.id, st.group, exams).gpa;
             sumLast += calculateTotalGPA(subs, marks, st.id, last.id, st.group, exams).gpa;
@@ -3419,7 +3428,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       const aging = agingByStudent.get(child.id) || null;
       let examRes: { gpa: number; isFail: boolean; has: boolean } | null = null;
       if (exam) {
-        const has = marks.some(m => m.studentId === child.id && m.examId === exam.id);
+        const has = studentAppearedInExam(marks, child.id, exam.id);
         const res = calculateTotalGPA(
           subjects.filter(s => s.classLevel === child.classLevel || (s as any).classId === child.classLevel),
           marks, child.id, exam.id, child.group, exams
@@ -3437,13 +3446,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       });
       const childSubjects = subjects.filter(s2 => s2.classLevel === child.classLevel || (s2 as any).classId === child.classLevel);
       const gpaTrend = exams
-        .filter(ex => marks.some(m => m.studentId === child.id && m.examId === ex.id))
+        .filter(ex => studentAppearedInExam(marks, child.id, ex.id))
         .map(ex => {
           const res = calculateTotalGPA(childSubjects, marks, child.id, ex.id, child.group, exams);
           return { label: ex.nameBn || ex.name || '', gpa: res.gpa, isFail: res.isFail };
         });
       const subjectBars = exam ? marks
-        .filter(m => m.studentId === child.id && m.examId === exam.id && (m.total || m.fullMarks))
+        .filter(m => m.studentId === child.id && m.examId === exam.id && !m.isAbsent && (m.total || m.fullMarks))
         .map(m => {
           const sub = subjects.find(s2 => s2.id === m.subjectId);
           const full = m.total || m.fullMarks || 0;
@@ -3500,7 +3509,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     }));
     const latestExam = exams.length > 0 ? exams[exams.length - 1] : null;
     const teacherScored = userRole !== 'teacher' || !latestExam ? [] : classStudents
-      .filter(st => marks.some(m => m.studentId === st.id && m.examId === latestExam.id))
+      .filter(st => studentAppearedInExam(marks, st.id, latestExam.id))
       .map(st => {
         const res = calculateTotalGPA(classSubjects, marks, st.id, latestExam.id, st.group, exams);
         return { name: st.nameBn || st.name, gpa: res.gpa, isFail: res.isFail };
@@ -6016,6 +6025,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                       <div className="h-2.5 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                         <div className="h-full rounded-full bg-[var(--color-brand)]" style={{ width: `${classResultReport.passRate}%` }} />
                       </div>
+                      {classResultReport.absent > 0 && (
+                        <p className="text-[11px] font-bold text-[#8a93a8] mt-1.5">{isEn ? `${classResultReport.absent} did not sit — excluded from pass rate` : `পরীক্ষা দেয়নি ${toBn(classResultReport.absent)} জন — পাসের হারে ধরা হয়নি`}</p>
+                      )}
                     </div>
                   </div>
 
@@ -6030,7 +6042,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           <div className="min-w-0">
                             <h3 className="text-[13px] font-bold truncate">{r.student.nameBn || r.student.name}</h3>
                             <p className="text-[11px] text-[#8a93a8]">
-                              {r.has ? `${isEn ? 'Total' : 'মোট নম্বর'}: ${toBn(r.totalMarks)}` : (isEn ? 'Did not appear' : 'অংশ নেয়নি')}
+                              {r.has ? `${isEn ? 'Total' : 'মোট নম্বর'}: ${toBn(r.totalMarks)}` : r.absent ? (isEn ? 'Did not sit' : 'পরীক্ষা দেয়নি') : (isEn ? 'No marks yet' : 'নম্বর ওঠেনি')}
                             </p>
                           </div>
                         </div>
@@ -8488,8 +8500,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             const active = mobileResultsClass && classNames.includes(mobileResultsClass) ? mobileResultsClass : (classNames[0] || '');
             const classSubs = subjects.filter(su => su.status !== 'INACTIVE' && su.classLevel === active);
             const rows = exam ? students.filter(s => isStudentActive(s) && s.classLevel === active)
-              .map(st => ({ st, has: marks.some(m => m.studentId === st.id && m.examId === exam.id), res: calculateTotalGPA(classSubs, marks, st.id, exam.id, st.group, exams) }))
-              .sort((a, b) => b.res.gpa - a.res.gpa || b.res.totalMarks - a.res.totalMarks) : [];
+              .map(st => {
+                const has = studentAppearedInExam(marks, st.id, exam.id, new Set(classSubs.map(su => su.id)));
+                const absent = !has && marks.some(m => m.studentId === st.id && m.examId === exam.id && m.isAbsent);
+                return { st, has, absent, res: calculateTotalGPA(classSubs, marks, st.id, exam.id, st.group, exams) };
+              })
+              .sort((a, b) => Number(b.has) - Number(a.has) || b.res.gpa - a.res.gpa || b.res.totalMarks - a.res.totalMarks) : [];
             return (
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-1.5">
@@ -8509,18 +8525,20 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   ))}
                 </div>
                 {!exam && <p className="text-center text-xs font-bold text-[#7a847e] dark:text-slate-400 py-4">কোনো পরীক্ষা নেই।</p>}
-                {exam && rows.map(({ st, has, res }, i) => (
+                {exam && rows.map(({ st, has, absent, res }, i) => (
                   <article key={st.id} className={`${premiumCardCls} p-4 flex items-center gap-3`}>
                     <span className="w-10 h-10 rounded-full brand-flat text-white font-bold flex items-center justify-center text-[13px] shrink-0">{has ? toBn(i + 1) : '—'}</span>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-black truncate">{st.nameBn || st.name}</p>
-                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">রোল {toBn(st.roll || st.rollNumber || '—')}{has ? ` · মোট ${toBn(res.totalMarks)}` : ' · নম্বর নেই'}</p>
+                      <p className="text-[11px] text-[#7a847e] dark:text-slate-400 truncate">রোল {toBn(st.roll || st.rollNumber || '—')}{has ? ` · মোট ${toBn(res.totalMarks)}` : absent ? ' · পরীক্ষা দেয়নি' : ' · নম্বর নেই'}</p>
                     </div>
-                    {has && (
+                    {has ? (
                       <span className={`text-[12px] font-black px-2.5 py-1 rounded-full shrink-0 ${res.isFail ? 'bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] dark:text-rose-300' : 'bg-[#d1fae5] dark:bg-emerald-500/15 text-[#065f46] dark:text-emerald-300'}`}>
                         GPA {toBn(res.gpa.toFixed(2))}
                       </span>
-                    )}
+                    ) : absent ? (
+                      <span className="text-[12px] font-black px-2.5 py-1 rounded-full shrink-0 bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-300">পরীক্ষা দেয়নি</span>
+                    ) : null}
                   </article>
                 ))}
                 <button type="button" onClick={() => openDesktopModule('results')} className="w-full min-h-[48px] rounded-2xl bg-white dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 text-[13px] font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150">
@@ -10620,7 +10638,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </div>
                   ))}
                   <p className="text-[11px] font-semibold text-[#8a93a8]">
-                    {isEn ? `Marks for ${principalReportExtras.marksStudents} students · ${principalReportExtras.atRiskCount} need attention (fail / GPA < 2)` : `${toBn(principalReportExtras.marksStudents)} জনের নম্বর উঠেছে · ${toBn(principalReportExtras.atRiskCount)} জনের দিকে নজর দরকার (অকৃতকার্য / GPA ২-এর নিচে)`}
+                    {isEn ? `Marks for ${principalReportExtras.marksStudents} students · ${principalReportExtras.atRiskCount} need attention (fail / GPA < 2)` : `${toBn(principalReportExtras.marksStudents)} জনের নম্বর উঠেছে · ${toBn(principalReportExtras.atRiskCount)} জনের দিকে নজর দরকার (অকৃতকার্য / GPA ২-এর নিচে)${principalReportExtras.absentExamCount > 0 ? ` · পরীক্ষা দেয়নি ${toBn(principalReportExtras.absentExamCount)} জন` : ''}`}
                   </p>
                   {principalReportExtras.gpaBands.some(b => b.count > 0) && (
                     <div className="space-y-1 pt-1" data-bar="gpa">
