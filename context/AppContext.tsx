@@ -2263,6 +2263,8 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // of confirmed saves triggers one rebuild, plus at most one rerun.
   const portalRebuildInFlightRef = useRef(false);
   const portalRebuildQueuedRef = useRef(false);
+  const portalRebuildTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const marksCacheTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Phase 1 — refs for the fields that previously had no confirm
   // reader (same pattern as studentsRef/transactionsRef above).
@@ -3207,7 +3209,6 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       setMarks(visibleMarks(cleanMarks));
       lastConfirmedRef.current['marks'] = cleanMarks;
       snapshotApplied['marks'] = cleanMarks;
-      try { localStorage.setItem('marks', JSON.stringify(visibleMarks(cleanMarks))); } catch {}
       // Job 11: main_store is known now — copy any not-yet-backfilled
       // records into the new collection (the feed handler's empty
       // snapshot may have fired before main_store loaded).
@@ -5326,7 +5327,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
           // (fresh getDoc), never from local state — so a degraded or
           // unconfirmed local state can no longer propagate to the
           // public document the way the 11:17 payload did.
-          await rebuildPublicPortalFromCloud();
+          schedulePortalRebuild();
         }
         if (failedFields.length > 0) {
           // Failed deltas are queued as payloads by pushDiffToCloud;
@@ -5467,9 +5468,28 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     localStorage.setItem('examSubjectAssignments', JSON.stringify(examSubjectAssignments));
   }, [examSubjectAssignments]);
 
+  // Debounced (24 Dec 2026): stringifying all ~4k marks (~1MB) into
+  // localStorage on every marks change froze typing after each save
+  // and each snapshot echo. The pending-payload queue — the actual
+  // data-safety record — still writes synchronously on save; this
+  // cache only speeds the next boot, and pagehide flushes it.
   useEffect(() => {
-    localStorage.setItem('marks', JSON.stringify(marks));
+    if (marksCacheTimerRef.current) clearTimeout(marksCacheTimerRef.current);
+    marksCacheTimerRef.current = setTimeout(() => {
+      marksCacheTimerRef.current = null;
+      try { localStorage.setItem('marks', JSON.stringify(marksRef.current)); } catch {}
+    }, 1000);
   }, [marks]);
+  useEffect(() => {
+    const flushMarksCache = () => {
+      if (!marksCacheTimerRef.current) return;
+      clearTimeout(marksCacheTimerRef.current);
+      marksCacheTimerRef.current = null;
+      try { localStorage.setItem('marks', JSON.stringify(marksRef.current)); } catch {}
+    };
+    window.addEventListener('pagehide', flushMarksCache);
+    return () => window.removeEventListener('pagehide', flushMarksCache);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('remarks', JSON.stringify(remarks));
@@ -5788,6 +5808,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     try {
       const { failedFields } = await pushDiffToCloud();
       await retryPendingCloudConfirms();
+      if (portalRebuildTimerRef.current) { clearTimeout(portalRebuildTimerRef.current); portalRebuildTimerRef.current = null; }
       await rebuildPublicPortalFromCloud();
       const remaining = readPendingPayloads();
       if (failedFields.length > 0 || remaining.length > 0) {
@@ -5834,6 +5855,34 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       portalRebuildInFlightRef.current = false;
     }
   };
+
+  // Fluent entry (24 Dec 2026): rebuilding the portal after EVERY
+  // confirmed save built + uploaded a ~1.1MB doc while the teacher
+  // was still typing the next subject — the entry hang Sagor felt.
+  // Debounce: one rebuild after 6s of quiet. Output identical, only
+  // timing changes; force push rebuilds immediately, pagehide flushes.
+  const schedulePortalRebuild = () => {
+    if (portalRebuildTimerRef.current) clearTimeout(portalRebuildTimerRef.current);
+    portalRebuildTimerRef.current = setTimeout(() => {
+      portalRebuildTimerRef.current = null;
+      void rebuildPublicPortalFromCloud();
+    }, 6000);
+  };
+  useEffect(() => {
+    const flushPortal = () => {
+      if (!portalRebuildTimerRef.current) return;
+      clearTimeout(portalRebuildTimerRef.current);
+      portalRebuildTimerRef.current = null;
+      void rebuildPublicPortalFromCloud();
+    };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flushPortal(); };
+    window.addEventListener('pagehide', flushPortal);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushPortal);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   const rebuildPublicPortalOnce = async () => {
     try {
@@ -7276,7 +7325,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     clearConfirmedUpsertRecords(field, list);
     if (legacyKind) clearPendingConfirm(legacyKind as any);
     refreshPendingPayloads();
-    void rebuildPublicPortalFromCloud();
+    schedulePortalRebuild();
     setCloudStatus('connected');
     setCloudLastSynced(new Date().toLocaleTimeString());
   };
@@ -7319,7 +7368,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     lastConfirmedRef.current[field] = value;
     clearPendingPayloadsForField(field);
     refreshPendingPayloads();
-    void rebuildPublicPortalFromCloud();
+    schedulePortalRebuild();
     setCloudStatus('connected');
     setCloudLastSynced(new Date().toLocaleTimeString());
   };
@@ -7607,7 +7656,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       // without waiting for the next trash snapshot.
       applyTrashTakeover(lastCollectionTrashRef.current);
       refreshPendingPayloads();
-      void rebuildPublicPortalFromCloud();
+      schedulePortalRebuild();
       setCloudStatus('connected');
       setCloudLastSynced(new Date().toLocaleTimeString());
     } else {
@@ -7649,7 +7698,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       // snapshot that landed mid-restore re-filtered lists through
       // the old bin; re-run takeover with the updated baseline.
       applyTrashTakeover(lastCollectionTrashRef.current);
-      void rebuildPublicPortalFromCloud();
+      schedulePortalRebuild();
       setCloudStatus('connected');
       setCloudLastSynced(new Date().toLocaleTimeString());
     } else {
@@ -7882,7 +7931,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       clearPendingPayloadsForField('students');
       clearPendingPayloadsForField('trashBin');
       refreshPendingPayloads();
-      void rebuildPublicPortalFromCloud();
+      schedulePortalRebuild();
       setCloudStatus('connected');
       setCloudLastSynced(new Date().toLocaleTimeString());
     } else {

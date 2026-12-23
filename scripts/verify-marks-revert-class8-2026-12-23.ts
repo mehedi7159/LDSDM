@@ -55,10 +55,10 @@ ok('অন্য ছাত্রের রেকর্ড অপরিবর্�
 const ctx = fs.readFileSync('context/AppContext.tsx', 'utf8');
 ok('AppContext bulk সেভে applyBuiltMarks', ctx.includes('applyBuiltMarks('));
 const mobile = fs.readFileSync('components/StaffMobileApp.tsx', 'utf8');
-ok('মোবাইল এন্ট্রি latestMarkFor পড়ে', mobile.includes('latestMarkFor('));
+ok('মোবাইল এন্ট্রি latestMarksByStudent index পড়ে (24 Dec fluent; same latest-copy rule)', mobile.includes('latestMarksByStudent('));
 ok('মোবাইল unsaved edit স্ন্যাপশটে মুছে যায় না (dirty guard)', mobile.includes('marksDirtyRef'));
 const desktop = fs.readFileSync('components/MarksEntry.tsx', 'utf8');
-ok('ডেস্কটপ এন্ট্রি latestMarkFor পড়ে', desktop.includes('latestMarkFor('));
+ok('ডেস্কটপ এন্ট্রি latestMarksByStudent index পড়ে (24 Dec fluent; same latest-copy rule)', desktop.includes('latestMarksByStudent('));
 
 // কেটে আবার এন্ট্রি (সাগর, 23 Dec সন্ধ্যা): ঘর ফাঁকা করে সেভ করলে
 // রেকর্ডটা CLEARED চিহ্ন পাবে — পুরনো মান ফিরবে না, শূন্য-ফেলও হবে

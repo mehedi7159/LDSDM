@@ -16,7 +16,7 @@ import {
 } from '../services/dashboardLayout';
 import { resolveGuardianChildren } from '../services/guardianScope';
 import { getAdmissionApplications, updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
-import { scheduledExamSubjectIds, latestMarkFor } from '../services/examService';
+import { scheduledExamSubjectIds, latestMarksByStudent } from '../services/examService';
 import { componentSpecs, componentTotal, examMarksProgress, type ComponentKey } from '../services/examProgress';
 import { shouldAutoAdvance, matchesMarksSearch, marksDraftKey, sortStudentsByStudentId, normalizeMarkInput } from '../services/marksEntryUx';
 import { PWAInstallButton } from './ui/PWAInstallButton';
@@ -1439,6 +1439,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   }, [selectedExamId, selectedSubjectId]);
 
   const [marksInputMap, setMarksInputMap] = useState<Record<string, string>>({});
+  // One index pass per marks change; render counts/rows read the map
+  // instead of scanning all ~4k marks per student per keystroke.
+  const marksIndex = useMemo(() => latestMarksByStudent(marks, selectedSubjectId, selectedExamId), [marks, selectedSubjectId, selectedExamId]);
   // Unsaved edits must survive cloud snapshots: this init effect also
   // runs when `marks` changes, and resetting the inputs then wipes a
   // correction typed seconds earlier (23 Dec 2026). Only a real
@@ -1452,9 +1455,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (marksInitKeyRef.current === initKey && marksDirtyRef.current) return;
     marksInitKeyRef.current = initKey;
     marksDirtyRef.current = false;
+    const existingByStudent = latestMarksByStudent(marks, selectedSubjectId, selectedExamId);
     const initialMap: Record<string, string> = {};
     selectedClassStudents.forEach(st => {
-      const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
+      const existing = existingByStudent.get(st.id);
       if (existing) {
         // Absent records carry obtained 0 — the box must stay blank,
         // never show 0/F for a student who did not sit (23 Dec photo).
@@ -1464,7 +1468,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setMarksInputMap(initialMap);
     const initialComponents: Record<string, Partial<Record<ComponentKey, string>>> = {};
     selectedClassStudents.forEach(st => {
-      const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
+      const existing = existingByStudent.get(st.id);
       if (existing && (existing.obtainedCQ !== undefined || existing.obtainedMCQ !== undefined || existing.obtainedPractical !== undefined)) {
         initialComponents[st.id] = {
           cq: existing.obtainedCQ !== undefined ? String(existing.obtainedCQ) : '',
@@ -1476,7 +1480,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setComponentInputMap(initialComponents);
     const initialAbsent: Record<string, boolean> = {};
     selectedClassStudents.forEach(st => {
-      const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
+      const existing = existingByStudent.get(st.id);
       if (existing?.isAbsent) initialAbsent[st.id] = true;
     });
     setMarksAbsentMap(initialAbsent);
@@ -1540,8 +1544,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const markRecordsToUpdate: (Omit<MarkRecord, 'id'> & { id?: string })[] = [];
     const rejected: string[] = [];
 
+    const existingByStudent = latestMarksByStudent(marks, selectedSubjectId, selectedExamId);
     selectedClassStudents.forEach(st => {
-      const existing0 = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
+      const existing0 = existingByStudent.get(st.id);
       if (marksAbsentMap[st.id]) {
         if (!existing0?.isAbsent) markRecordsToUpdate.push({
           id: existing0?.id, studentId: st.id, subjectId: selectedSubjectId, examId: selectedExamId,
@@ -1569,7 +1574,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           rejected.push(`${st.name} (${comp.error || 'সব অংশের নম্বর দিন'})`);
           return;
         }
-        const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
+        const existing = existingByStudent.get(st.id);
         const vals = componentInputMap[st.id] || {};
         markRecordsToUpdate.push({
           id: existing?.id,
@@ -1601,7 +1606,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           rejected.push(`${st.name} (${val})`);
           return;
         }
-        const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
+        const existing = existingByStudent.get(st.id);
         markRecordsToUpdate.push({
           id: existing?.id,
           studentId: st.id,
@@ -5794,7 +5799,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 />
                 {(() => {
                   const entered = selectedClassStudents.filter(st => marksAbsentMap[st.id]
-                    || marks.some(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId)).length;
+                    || marksIndex.has(st.id)).length;
                   const total = selectedClassStudents.length;
                   return total > 0 ? (
                     <div>
@@ -5814,7 +5819,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     পূর্ণমান: {toBn(selectedFullMarks)}
                     {selectedComponentSpecs.length > 0 && ` (${selectedComponentSpecs.map(x => `${x.label} ${toBn(x.full)}`).join(' + ')})`}
                     {' · '}সংরক্ষণ বাকি: {toBn(selectedClassStudents.filter(st => {
-                      const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
+                      const existing = marksIndex.get(st.id);
                       if (selectedComponentSpecs.length > 0) {
                         const vals = componentInputMap[st.id] || {};
                         const comp = componentTotal(vals, selectedComponentSpecs);
@@ -5835,7 +5840,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   .map(st => {
                   const currentVal = marksInputMap[st.id] ?? '';
                   const numVal = Number(currentVal);
-                  const existingMark = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
+                  const existingMark = marksIndex.get(st.id);
                   const compVals = componentInputMap[st.id] || {};
                   const comp = selectedComponentSpecs.length > 0 ? componentTotal(compVals, selectedComponentSpecs) : null;
                   const grade = marksAbsentMap[st.id] ? '—' : comp
