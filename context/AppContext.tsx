@@ -267,6 +267,7 @@ import {
   buildUpsertMarkPayload,
   applyBuiltMarks,
   latestMarkFor,
+  visibleMarks,
   recordExamAuditEvent,
   recordExamSubjectAuditEvent,
   recordMarksAuditEvent
@@ -918,7 +919,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.filter((m: MarkRecord) => !m?.id?.startsWith('demo-mark-'));
+          return visibleMarks(parsed.filter((m: MarkRecord) => !m?.id?.startsWith('demo-mark-')));
         }
       } catch {}
     }
@@ -3178,10 +3179,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   const applyMarksFieldFromRemote = (records: MarkRecord[], opts: { fromMarksCollection?: boolean } | undefined, snapshotApplied: Record<string, any>) => {
     const cleanMarks = (records || []).filter((m) => !m.id?.startsWith('demo-mark-'));
     if (opts?.fromMarksCollection || !marksFromCollectionRef.current) {
-      setMarks(cleanMarks);
+      // Cleared tombstones stay in the baseline (delta truth) but
+      // never in state — results/entry count them as not-entered.
+      setMarks(visibleMarks(cleanMarks));
       lastConfirmedRef.current['marks'] = cleanMarks;
       snapshotApplied['marks'] = cleanMarks;
-      try { localStorage.setItem('marks', JSON.stringify(cleanMarks)); } catch {}
+      try { localStorage.setItem('marks', JSON.stringify(visibleMarks(cleanMarks))); } catch {}
       // Job 11: main_store is known now — copy any not-yet-backfilled
       // records into the new collection (the feed handler's empty
       // snapshot may have fired before main_store loaded).
@@ -5424,7 +5427,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         if (Array.isArray(p.classes) && p.classes.length > 0) setClasses(sortClassesByOrder(p.classes));
         if (Array.isArray(p.subjects) && p.subjects.length > 0) setSubjects(p.subjects);
         if (Array.isArray(p.exams) && p.exams.length > 0) setExams(p.exams);
-        if (Array.isArray(p.marks) && p.marks.length > 0) setMarks(p.marks);
+        if (Array.isArray(p.marks) && p.marks.length > 0) setMarks(visibleMarks(p.marks));
         if (Array.isArray(p.remarks)) setRemarks(p.remarks);
         if (Array.isArray(p.transactions) && p.transactions.length > 0) setTransactions(p.transactions);
         if (Array.isArray(p.feeStructures)) setFeeStructures(p.feeStructures);
@@ -5785,7 +5788,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
           examSubjectAssignments: confirmed.examSubjectAssignments,
           classes: confirmed.classes,
           remarks: confirmed.remarks,
-          marks: confirmed.marks,
+          marks: visibleMarks(confirmed.marks),
           students: confirmed.students,
           schoolProfile: confirmed.schoolProfile,
         }));
@@ -5860,7 +5863,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       } catch (colErr: any) {
         console.warn('Settings read notice (portal keeps last built profile):', colErr?.message || colErr);
       }
-      await setDoc(doc(db, 'institution', 'public_portal'), buildPublicPortalData({ notices, subjects, exams, examSubjectAssignments, classes, remarks, marks, students, schoolProfile }));
+      await setDoc(doc(db, 'institution', 'public_portal'), buildPublicPortalData({ notices, subjects, exams, examSubjectAssignments, classes, remarks, marks: visibleMarks(marks || []), students, schoolProfile }));
     } catch (pubErr: any) {
       console.warn('Public portal rebuild notice:', pubErr?.message || pubErr);
     }
@@ -7303,7 +7306,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         case 'students': setStudents(merged); break;
         case 'subjects': setSubjects(merged); break;
         case 'exams': setExams(merged); break;
-        case 'marks': setMarks(merged); break;
+        case 'marks': setMarks(visibleMarks(merged)); break;
         case 'remarks': setRemarks(merged); break;
         case 'classes': setClasses(sortClassesByOrder(merged)); break;
         case 'academicYears': setAcademicYears(merged); break;
@@ -8766,7 +8769,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
     // Every duplicate copy of this triple takes the new value under
     // its own id — a stale copy left behind resurrects on snapshot.
-    setMarks(prev => applyBuiltMarks(prev, [mark]));
+    setMarks(prev => visibleMarks(applyBuiltMarks(prev, [mark])));
     return {};
   };
 
@@ -8821,7 +8824,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // copy came back with the next snapshot and the correction
     // "reverted" (23 Dec 2026, Class 8 ICT/English 2nd).
     const mergedMarks = applyBuiltMarks(marks, builtMarks);
-    setMarks(mergedMarks);
+    setMarks(visibleMarks(mergedMarks));
 
     if (authUser && writtenCount > 0) {
       recordMarksAuditEvent({

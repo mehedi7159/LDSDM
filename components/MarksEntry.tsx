@@ -294,6 +294,30 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
         return;
       }
 
+      // Cut back to blank over an existing entry = clear it
+      // (tombstone, counts as not-entered), never a silent zero-F
+      // and never the old mark resurfacing. Blank with no existing
+      // entry creates nothing.
+      const allBlank = !markData.isAbsent
+        && (markData.obtained === '' || markData.obtained === undefined)
+        && (markData.cq === '' || markData.cq === undefined)
+        && (markData.mcq === '' || markData.mcq === undefined)
+        && (markData.practical === '' || markData.practical === undefined);
+      const componentBlank = !markData.isAbsent
+        && (effectiveSubject.hasCQ || effectiveSubject.hasMCQ || effectiveSubject.hasPractical)
+        && (markData.cq === '' || markData.cq === undefined)
+        && (markData.mcq === '' || markData.mcq === undefined)
+        && (markData.practical === '' || markData.practical === undefined);
+      if (allBlank || componentBlank) {
+        const existing = latestMarkFor(marks, studentId, effectiveSubject.id, selectedExamId);
+        if (existing) updates.push({
+          id: existing.id, studentId, subjectId: effectiveSubject.id, examId: selectedExamId,
+          obtained: 0, isAbsent: false, status: 'CLEARED',
+          total: effectiveSubject.fullMarks, fullMarks: effectiveSubject.fullMarks, passMarks: effectiveSubject.passMarks,
+        });
+        return;
+      }
+
       const obtained = markData.obtained === '' ? 0 : Number(markData.obtained);
       const cq = markData.cq === '' ? undefined : Number(markData.cq);
       const mcq = markData.mcq === '' ? undefined : Number(markData.mcq);
@@ -383,7 +407,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
     }
     setSaveStatus(nextMarks ? 'saving' : 'saved');
     return 'saved';
-  }, [effectiveSubject, selectedExamId, bulkUpdateMarks, confirmMarksCloudSync, language, isExamLocked, isEntryClosedByAdmin]);
+  }, [effectiveSubject, selectedExamId, bulkUpdateMarks, confirmMarksCloudSync, language, isExamLocked, isEntryClosedByAdmin, marks]);
 
   // Retry re-confirms the last failed marks list (never re-saves).
   const retryMarksCloudSync = async () => {
