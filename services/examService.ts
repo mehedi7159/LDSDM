@@ -376,6 +376,52 @@ export function buildUpsertMarkPayload(
   return { mark };
 }
 
+/**
+ * The newest record for one student+subject+exam. Duplicate records
+ * (same triple, different id — e.g. first entry saved from two
+ * devices before either synced) can both live in the cloud; entry
+ * screens must show the latest correction, not whichever copy the
+ * snapshot order puts first (23 Dec 2026: Class 8 ICT/English 2nd
+ * corrections kept "reverting" to the older copy).
+ */
+export function latestMarkFor(
+  marks: MarkRecord[],
+  studentId: string,
+  subjectId: string,
+  examId: string
+): MarkRecord | undefined {
+  let best: MarkRecord | undefined;
+  for (const m of marks || []) {
+    if (m.studentId !== studentId || m.subjectId !== subjectId || m.examId !== examId) continue;
+    if (!best || String(m.updatedAt || '') >= String(best.updatedAt || '')) best = m;
+  }
+  return best;
+}
+
+/**
+ * Merge built marks into the existing list. Every existing record
+ * with the same student+subject+exam is replaced by a copy of the
+ * built mark under ITS OWN id, so the cloud delta rewrites every
+ * duplicate copy — no stale copy survives in the cloud to resurrect
+ * on the next snapshot. Nothing is deleted. A triple with no
+ * existing record is appended.
+ */
+export function applyBuiltMarks(existing: MarkRecord[], built: MarkRecord[]): MarkRecord[] {
+  let list = [...(existing || [])];
+  for (const mark of built || []) {
+    let replaced = false;
+    list = list.map(m => {
+      if (m.studentId === mark.studentId && m.subjectId === mark.subjectId && m.examId === mark.examId) {
+        replaced = true;
+        return { ...mark, id: m.id };
+      }
+      return m;
+    });
+    if (!replaced) list.push(mark);
+  }
+  return list;
+}
+
 // -------------------------------------------------------------
 // TEACHER DATASCOPE & AUTHORIZATION VERIFICATION
 // -------------------------------------------------------------

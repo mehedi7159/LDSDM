@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { useTheme, ACCENT_THEMES, CURATED_ACCENTS } from '../context/ThemeContext';
 import { calculateSubjectGrade, calcPassRate } from '../services/gradingEngine';
 import { studentAbsentSubjectCount, studentAppearedInExam, studentCountedInExamResults } from '../services/examPassRate';
+import { compareMeritScore } from '../services/meritOrder';
 import { calculateTotalGPA, generateVoucherNo, toBengali } from '../services/utils';
 import { normalizeRoleKey, bestDesignationRole } from '../services/roleResolution';
 import {
@@ -15,7 +16,7 @@ import {
 } from '../services/dashboardLayout';
 import { resolveGuardianChildren } from '../services/guardianScope';
 import { getAdmissionApplications, updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
-import { scheduledExamSubjectIds } from '../services/examService';
+import { scheduledExamSubjectIds, latestMarkFor } from '../services/examService';
 import { componentSpecs, componentTotal, examMarksProgress, type ComponentKey } from '../services/examProgress';
 import { shouldAutoAdvance, matchesMarksSearch, marksDraftKey, sortStudentsByStudentId } from '../services/marksEntryUx';
 import { PWAInstallButton } from './ui/PWAInstallButton';
@@ -1438,12 +1439,22 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   }, [selectedExamId, selectedSubjectId]);
 
   const [marksInputMap, setMarksInputMap] = useState<Record<string, string>>({});
+  // Unsaved edits must survive cloud snapshots: this init effect also
+  // runs when `marks` changes, and resetting the inputs then wipes a
+  // correction typed seconds earlier (23 Dec 2026). Only a real
+  // exam/subject/class change re-initialises over dirty inputs.
+  const marksDirtyRef = useRef(false);
+  const marksInitKeyRef = useRef('');
 
   useEffect(() => {
     if (!selectedExamId || !selectedSubjectId) return;
+    const initKey = `${selectedExamId}|${selectedSubjectId}|${selectedClass}`;
+    if (marksInitKeyRef.current === initKey && marksDirtyRef.current) return;
+    marksInitKeyRef.current = initKey;
+    marksDirtyRef.current = false;
     const initialMap: Record<string, string> = {};
     selectedClassStudents.forEach(st => {
-      const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+      const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
       if (existing) {
         initialMap[st.id] = String(existing.obtained ?? (existing as any).marksObtained ?? '');
       }
@@ -1451,7 +1462,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setMarksInputMap(initialMap);
     const initialComponents: Record<string, Partial<Record<ComponentKey, string>>> = {};
     selectedClassStudents.forEach(st => {
-      const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+      const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
       if (existing && (existing.obtainedCQ !== undefined || existing.obtainedMCQ !== undefined || existing.obtainedPractical !== undefined)) {
         initialComponents[st.id] = {
           cq: existing.obtainedCQ !== undefined ? String(existing.obtainedCQ) : '',
@@ -1463,7 +1474,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setComponentInputMap(initialComponents);
     const initialAbsent: Record<string, boolean> = {};
     selectedClassStudents.forEach(st => {
-      const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+      const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
       if (existing?.isAbsent) initialAbsent[st.id] = true;
     });
     setMarksAbsentMap(initialAbsent);
@@ -1525,7 +1536,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const rejected: string[] = [];
 
     selectedClassStudents.forEach(st => {
-      const existing0 = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+      const existing0 = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
       if (marksAbsentMap[st.id]) {
         if (!existing0?.isAbsent) markRecordsToUpdate.push({
           id: existing0?.id, studentId: st.id, subjectId: selectedSubjectId, examId: selectedExamId,
@@ -1545,7 +1556,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           rejected.push(`${st.name} (${comp.error || 'সব অংশের নম্বর দিন'})`);
           return;
         }
-        const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+        const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
         const vals = componentInputMap[st.id] || {};
         markRecordsToUpdate.push({
           id: existing?.id,
@@ -1571,7 +1582,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           rejected.push(`${st.name} (${val})`);
           return;
         }
-        const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+        const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
         markRecordsToUpdate.push({
           id: existing?.id,
           studentId: st.id,
@@ -1613,6 +1624,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       }
       setMarksCloudFailure(null);
       setMarksClosedNotice(null);
+      marksDirtyRef.current = false;
       try { localStorage.removeItem(marksDraftKey(selectedExamId, selectedSubjectId)); } catch { /* ignore */ }
       setMarksDraftRestored(false);
       setSaveSuccessNotice(isEn ? 'Marks saved on this device — syncing to cloud…' : 'নম্বর এই ডিভাইসে সংরক্ষিত হয়েছে — cloud-এ যাচ্ছে…');
@@ -3014,7 +3026,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const passed = appeared.filter(r => !r.isFail);
     const avgGpa = appeared.length > 0 ? appeared.reduce((s, r) => s + r.gpa, 0) / appeared.length : 0;
     const passRate = calcPassRate(passed.length, appeared.length);
-    const sorted = [...rows].sort((a, b) => Number(b.has) - Number(a.has) || b.gpa - a.gpa || b.totalMarks - a.totalMarks);
+    const sorted = [...rows].sort((a, b) => Number(b.has) - Number(a.has) || compareMeritScore(a, b));
     return { exam, rows: sorted, appeared: appeared.length, absent: rows.filter(r => r.absent).length, passed: passed.length, failed: appeared.length - passed.length, avgGpa, passRate };
   }, [exams, marks, classStudents, classSubjects]);
 
@@ -3281,7 +3293,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const gpaBands: typeof empty.gpaBands = [];
     let atRiskCount = 0, marksStudents = 0, absentExamCount = 0;
     if (exam) {
-      const scored: { name: string; classLevel: string; gpa: number; isFail: boolean }[] = [];
+      const scored: { name: string; classLevel: string; gpa: number; totalMarks: number; isFail: boolean }[] = [];
       for (const st of active) {
         // Sagor 22 Dec: পরীক্ষা দেয়নি/বেশি অনুপস্থিত (zero appeared, or
         // absent in 4+ subjects) = not at-risk/fail, off the lists.
@@ -3295,7 +3307,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           classSubs,
           marks, st.id, exam.id, st.group, exams
         );
-        scored.push({ name: st.nameBn || st.name, classLevel: st.classLevel, gpa: res.gpa, isFail: res.isFail });
+        scored.push({ name: st.nameBn || st.name, classLevel: st.classLevel, gpa: res.gpa, totalMarks: res.totalMarks, isFail: res.isFail });
       }
       marksStudents = scored.length;
       gpaBands.push(
@@ -3306,7 +3318,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         { label: 'নজর দরকার', count: scored.filter(x => x.isFail || x.gpa < 2).length },
       );
       atRiskCount = scored.filter(s => s.isFail || s.gpa < 2).length;
-      meritTop.push(...[...scored].sort((a, b) => b.gpa - a.gpa).slice(0, 3).map(({ name, classLevel, gpa }) => ({ name, classLevel, gpa })));
+      meritTop.push(...[...scored].sort(compareMeritScore).slice(0, 3).map(({ name, classLevel, gpa }) => ({ name, classLevel, gpa })));
     }
     const monthPrefix = todayStr.slice(0, 7);
     const monthNotices = (notices || []).filter(n => n && n.isActive !== false && String(n.date || n.createdAt || '').startsWith(monthPrefix));
@@ -3522,7 +3534,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       .filter(st => studentCountedInExamResults(marks, st.id, latestExam.id, new Set(classSubjects.map(sub => sub.id))))
       .map(st => {
         const res = calculateTotalGPA(classSubjects, marks, st.id, latestExam.id, st.group, exams);
-        return { name: st.nameBn || st.name, gpa: res.gpa, isFail: res.isFail };
+        return { name: st.nameBn || st.name, gpa: res.gpa, totalMarks: res.totalMarks, isFail: res.isFail };
       });
     const teacherGpaBands = [
       { label: 'GPA ৫.০০', count: teacherScored.filter(x => !x.isFail && x.gpa >= 5).length },
@@ -3531,7 +3543,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       { label: 'GPA ২–২.৯৯', count: teacherScored.filter(x => !x.isFail && x.gpa >= 2 && x.gpa < 3).length },
       { label: 'নজর দরকার', count: teacherScored.filter(x => x.isFail || x.gpa < 2).length },
     ];
-    const teacherMeritTop = [...teacherScored].sort((a, b) => b.gpa - a.gpa).slice(0, 3);
+    const teacherMeritTop = [...teacherScored].sort(compareMeritScore).slice(0, 3);
     const teacherAtRisk = teacherScored.filter(x => x.isFail || x.gpa < 2);
     const teacherChronic = (() => {
       if (userRole !== 'teacher') return [] as { name: string; days: number }[];
@@ -5758,7 +5770,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     পূর্ণমান: {toBn(selectedFullMarks)}
                     {selectedComponentSpecs.length > 0 && ` (${selectedComponentSpecs.map(x => `${x.label} ${toBn(x.full)}`).join(' + ')})`}
                     {' · '}সংরক্ষণ বাকি: {toBn(selectedClassStudents.filter(st => {
-                      const existing = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+                      const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
                       if (selectedComponentSpecs.length > 0) {
                         const vals = componentInputMap[st.id] || {};
                         const comp = componentTotal(vals, selectedComponentSpecs);
@@ -5779,7 +5791,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   .map(st => {
                   const currentVal = marksInputMap[st.id] ?? '';
                   const numVal = Number(currentVal);
-                  const existingMark = marks.find(m => m.studentId === st.id && m.subjectId === selectedSubjectId && m.examId === selectedExamId);
+                  const existingMark = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
                   const compVals = componentInputMap[st.id] || {};
                   const comp = selectedComponentSpecs.length > 0 ? componentTotal(compVals, selectedComponentSpecs) : null;
                   const grade = comp
@@ -5800,6 +5812,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           </span>
                           {canEnterMarksForExam && (
                             <button type="button" onClick={() => {
+                              marksDirtyRef.current = true;
                               const next = !marksAbsentMap[st.id];
                               setMarksAbsentMap(prev => ({ ...prev, [st.id]: next }));
                               if (next) {
@@ -5827,6 +5840,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                 value={compVals[spec.key] ?? ''}
                                 disabled={!!marksAbsentMap[st.id]}
                                 onChange={e => {
+                                  marksDirtyRef.current = true;
                                   const v = e.target.value;
                                   setComponentInputMap(prev => ({ ...prev, [st.id]: { ...(prev[st.id] || {}), [spec.key]: v } }));
                                   if (shouldAutoAdvance(v, spec.full)) {
@@ -5854,6 +5868,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           value={currentVal}
                           disabled={!!marksAbsentMap[st.id]}
                           onChange={e => {
+                            marksDirtyRef.current = true;
                             const v = e.target.value;
                             setMarksInputMap(prev => ({ ...prev, [st.id]: v }));
                             if (shouldAutoAdvance(v, selectedFullMarks)) {
@@ -8517,7 +8532,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 const absent = !has && studentAbsentSubjectCount(marks, st.id, exam.id, subjectIds) > 0;
                 return { st, has, sat, absent, res: calculateTotalGPA(classSubs, marks, st.id, exam.id, st.group, exams) };
               })
-              .sort((a, b) => Number(b.has) - Number(a.has) || b.res.gpa - a.res.gpa || b.res.totalMarks - a.res.totalMarks) : [];
+              .sort((a, b) => Number(b.has) - Number(a.has) || compareMeritScore(a.res, b.res)) : [];
             return (
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-1.5">

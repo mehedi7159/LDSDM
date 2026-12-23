@@ -265,6 +265,8 @@ import {
   buildCreateExamSubjectPayload,
   buildArchiveExamSubjectPayload,
   buildUpsertMarkPayload,
+  applyBuiltMarks,
+  latestMarkFor,
   recordExamAuditEvent,
   recordExamSubjectAuditEvent,
   recordMarksAuditEvent
@@ -8752,7 +8754,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   // Marks handlers
   const updateMark = (markData: Omit<MarkRecord, 'id'> & { id?: string }) => {
-    const existing = marks.find(m => m.studentId === markData.studentId && m.subjectId === markData.subjectId && m.examId === markData.examId);
+    const existing = latestMarkFor(marks, markData.studentId, markData.subjectId, markData.examId);
     const sub = subjects.find(s => s.id === markData.subjectId);
     const exSub = examSubjectAssignments.find(es => es.examId === markData.examId && es.subjectId === markData.subjectId);
     const exam = exams.find(e => e.id === markData.examId);
@@ -8762,15 +8764,9 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // A rejected record is skipped, never saved raw — the caller shows `error`.
     if (!mark) return { error: error || 'Invalid mark record' };
 
-    setMarks(prev => {
-      const idx = prev.findIndex(m => m.studentId === mark.studentId && m.subjectId === mark.subjectId && m.examId === mark.examId);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = mark;
-        return next;
-      }
-      return [...prev, mark];
-    });
+    // Every duplicate copy of this triple takes the new value under
+    // its own id — a stale copy left behind resurrects on snapshot.
+    setMarks(prev => applyBuiltMarks(prev, [mark]));
     return {};
   };
 
@@ -8798,16 +8794,13 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // caller passes it to confirmMarksCloudSync. Note: this reads the
     // render-time `marks` instead of the setter's `prev`; every caller
     // today invokes it once per save event, so the two are identical.
-    const marksMap = new Map<string, MarkRecord>();
-    marks.forEach(m => marksMap.set(`${m.studentId}-${m.subjectId}-${m.examId}`, m));
-
     // Rejected records are skipped and their errors collected — never
-    // written raw. Only validated marks reach the map.
+    // written raw. Only validated marks are built.
     const errors: string[] = [];
     let writtenCount = 0;
+    const builtMarks: MarkRecord[] = [];
     newMarks.forEach(newData => {
-      const key = `${newData.studentId}-${newData.subjectId}-${newData.examId}`;
-      const existing = marksMap.get(key);
+      const existing = latestMarkFor(marks, newData.studentId, newData.subjectId, newData.examId);
       const sub = subjects.find(s => s.id === newData.subjectId);
       const exSub = examSubjectAssignments.find(es => es.examId === newData.examId && es.subjectId === newData.subjectId);
       const exam = exams.find(e => e.id === newData.examId);
@@ -8818,10 +8811,16 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         return;
       }
       writtenCount++;
-      marksMap.set(key, mark);
+      builtMarks.push(mark);
     });
 
-    const mergedMarks = Array.from(marksMap.values());
+    // Duplicate copies of a triple (same student+subject+exam,
+    // different id) ALL take the new value under their own id, so
+    // the delta rewrites every copy in the cloud. The old map merge
+    // collapsed duplicates locally and wrote only one id — the stale
+    // copy came back with the next snapshot and the correction
+    // "reverted" (23 Dec 2026, Class 8 ICT/English 2nd).
+    const mergedMarks = applyBuiltMarks(marks, builtMarks);
     setMarks(mergedMarks);
 
     if (authUser && writtenCount > 0) {

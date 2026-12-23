@@ -10,7 +10,7 @@ import { isMarkEntryAllowedForExam } from '../services/markEntryGate';
 import { CheckCircle2, Loader2, Sparkles, AlertTriangle, Lock, UserCheck, ShieldAlert, Save, Users, UserPlus, BookOpen, Plus, Award, AlertCircle, Printer } from 'lucide-react';
 import { UnconfirmedBadge } from './ui/UnconfirmedBadge';
 import { calculateSubjectGrade, calculateSubjectGradePoint } from '../services/gradingEngine';
-import { resolveEffectiveSubject } from '../services/examService';
+import { resolveEffectiveSubject, latestMarkFor } from '../services/examService';
 import { EmptyState } from './ui/EmptyState';
 import { shouldAutoAdvance, parsePasteColumn, matchesMarksSearch, compareStudentId } from '../services/marksEntryUx';
 import { PageHeader } from './ui/PageHeader';
@@ -417,11 +417,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
     const initialMarks: Record<string, EditableMark> = {};
     if (currentSubject && selectedExamId) {
       enrolledStudents.forEach(student => {
-        const existing = marks.find(m => 
-          m.studentId === student.id && 
-          m.subjectId === currentSubject.id && 
-          m.examId === selectedExamId
-        );
+        const existing = latestMarkFor(marks, student.id, currentSubject.id, selectedExamId);
         initialMarks[student.id] = {
           obtained: existing ? existing.obtained : '',
           cq: existing?.obtainedCQ ?? '',
