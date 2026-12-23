@@ -6,6 +6,17 @@
 
 /** মান পূর্ণ হলে পরের ঘরে যাওয়া যায় কিনা: আরেকটা অঙ্ক বসালে
  *  পূর্ণমান ছাড়িয়ে গেলে, অথবা পূর্ণমানের সমান অঙ্ক হয়ে গেলে। */
+/** টাইপ করা নম্বর পরিষ্কার: বাংলা অঙ্ক → ইংরেজি, অক্ষর বাদ, একটা
+ *  দশমিক। ডেস্কটপে বাংলা কিবোর্ডে type="number" ঘর অঙ্ক নীরবে
+ *  বাতিল করত (23 Dec সন্ধ্যা, "কিছুই লেখা যাচ্ছে না") — ঘর এখন
+ *  text, মান এখান দিয়ে যায়। */
+export function normalizeMarkInput(value: string): string {
+  const ascii = String(value ?? '').replace(/[০-৯]/g, d => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+  const cleaned = ascii.replace(/[^0-9.]/g, '');
+  const firstDot = cleaned.indexOf('.');
+  return firstDot === -1 ? cleaned : cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+}
+
 export function shouldAutoAdvance(value: string, full: number): boolean {
   const v = value.trim();
   if (!/^\d+$/.test(v) || full <= 0) return false;

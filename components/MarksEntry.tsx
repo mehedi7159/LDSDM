@@ -12,7 +12,7 @@ import { UnconfirmedBadge } from './ui/UnconfirmedBadge';
 import { calculateSubjectGrade, calculateSubjectGradePoint } from '../services/gradingEngine';
 import { resolveEffectiveSubject, latestMarkFor } from '../services/examService';
 import { EmptyState } from './ui/EmptyState';
-import { shouldAutoAdvance, parsePasteColumn, matchesMarksSearch, compareStudentId } from '../services/marksEntryUx';
+import { shouldAutoAdvance, parsePasteColumn, matchesMarksSearch, compareStudentId, normalizeMarkInput } from '../services/marksEntryUx';
 import { PageHeader } from './ui/PageHeader';
 
 interface MarksEntryProps {
@@ -627,6 +627,20 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
         </div>
       )}
 
+      {/* Finalized/archived exam: inputs are read-only — say so in a
+          banner, not only the small header badge (23 Dec সন্ধ্যা:
+          "কিছুই লেখা যাচ্ছে না" with no visible reason). */}
+      {isExamLocked && !isEntryClosedByAdmin && (
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 flex items-center gap-3">
+          <Lock size={18} className="text-amber-600 dark:text-amber-400 shrink-0" />
+          <div className="flex-1 text-xs font-bold leading-relaxed">
+            {language === 'bn'
+              ? 'এই পরীক্ষা চূড়ান্তকৃত — নম্বরের ঘরগুলো বন্ধ (শুধু দেখা যাবে)। নম্বর বসাতে হলে Exam Management থেকে পরীক্ষার অবস্থা আবার চলমান করতে হবে।'
+              : 'This exam is finalized — mark fields are read-only. Set the exam back to running from Exam Management to enter marks.'}
+          </div>
+        </div>
+      )}
+
       {/* Job 7 (instant save): cloud-failure banner — the marks stay
           local, retry re-confirms the same list only. The message is
           specific: a timeout says so explicitly. */}
@@ -856,12 +870,12 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
                       {currentSubject?.hasCQ && (
                         <td className="px-3 py-2 text-center">
                           <input
-                            type="number"
+                            type="text" inputMode="decimal"
                             disabled={isAbsent || isEntryDisabled}
                             value={mark.cq ?? ''}
                             data-desktop-marks-input="1" onPaste={e => handleMarksPaste(e, student.id, 'cq')}
                             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextMarksInput(e.currentTarget); } }}
-                            onChange={e => { handleInputChange(student.id, 'cq', e.target.value); if (shouldAutoAdvance(e.target.value, effectiveSubject?.cqMarks ?? 0)) focusNextMarksInput(e.target); }}
+                            onChange={e => { handleInputChange(student.id, 'cq', normalizeMarkInput(e.target.value)); if (shouldAutoAdvance(normalizeMarkInput(e.target.value), effectiveSubject?.cqMarks ?? 0)) focusNextMarksInput(e.target); }}
                             className={`w-20 text-center border rounded-lg p-1.5 text-xs font-bold ${
                               validation.cqError ? 'border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200' : 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-gray-200 dark:border-slate-700'
                             } disabled:bg-gray-100 disabled:opacity-50`}
@@ -877,12 +891,12 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
                       {currentSubject?.hasMCQ && (
                         <td className="px-3 py-2 text-center">
                           <input
-                            type="number"
+                            type="text" inputMode="decimal"
                             disabled={isAbsent || isEntryDisabled}
                             value={mark.mcq ?? ''}
                             data-desktop-marks-input="1" onPaste={e => handleMarksPaste(e, student.id, 'mcq')}
                             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextMarksInput(e.currentTarget); } }}
-                            onChange={e => { handleInputChange(student.id, 'mcq', e.target.value); if (shouldAutoAdvance(e.target.value, effectiveSubject?.mcqMarks ?? 0)) focusNextMarksInput(e.target); }}
+                            onChange={e => { handleInputChange(student.id, 'mcq', normalizeMarkInput(e.target.value)); if (shouldAutoAdvance(normalizeMarkInput(e.target.value), effectiveSubject?.mcqMarks ?? 0)) focusNextMarksInput(e.target); }}
                             className={`w-20 text-center border rounded-lg p-1.5 text-xs font-bold ${
                               validation.mcqError ? 'border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200' : 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-gray-200 dark:border-slate-700'
                             } disabled:bg-gray-100 disabled:opacity-50`}
@@ -898,12 +912,12 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
                       {currentSubject?.hasPractical && (
                         <td className="px-3 py-2 text-center">
                           <input
-                            type="number"
+                            type="text" inputMode="decimal"
                             disabled={isAbsent || isEntryDisabled}
                             value={mark.practical ?? ''}
                             data-desktop-marks-input="1" onPaste={e => handleMarksPaste(e, student.id, 'practical')}
                             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextMarksInput(e.currentTarget); } }}
-                            onChange={e => { handleInputChange(student.id, 'practical', e.target.value); if (shouldAutoAdvance(e.target.value, effectiveSubject?.practicalMarks ?? 0)) focusNextMarksInput(e.target); }}
+                            onChange={e => { handleInputChange(student.id, 'practical', normalizeMarkInput(e.target.value)); if (shouldAutoAdvance(normalizeMarkInput(e.target.value), effectiveSubject?.practicalMarks ?? 0)) focusNextMarksInput(e.target); }}
                             className={`w-20 text-center border rounded-lg p-1.5 text-xs font-bold ${
                               validation.practicalError ? 'border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200' : 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-gray-200 dark:border-slate-700'
                             } disabled:bg-gray-100 disabled:opacity-50`}
@@ -918,12 +932,12 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
                       {/* Total Obtained */}
                       <td className="px-3 py-2 text-center">
                         <input
-                          type="number"
+                          type="text" inputMode="decimal"
                           disabled={isAbsent || isEntryDisabled || currentSubject?.hasCQ || currentSubject?.hasMCQ || currentSubject?.hasPractical}
                           value={mark.obtained ?? ''}
                           data-desktop-marks-input="1" onPaste={e => handleMarksPaste(e, student.id, 'obtained')}
                             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextMarksInput(e.currentTarget); } }}
-                            onChange={e => { handleInputChange(student.id, 'obtained', e.target.value); if (shouldAutoAdvance(e.target.value, effectiveSubject?.fullMarks ?? 0)) focusNextMarksInput(e.target); }}
+                            onChange={e => { handleInputChange(student.id, 'obtained', normalizeMarkInput(e.target.value)); if (shouldAutoAdvance(normalizeMarkInput(e.target.value), effectiveSubject?.fullMarks ?? 0)) focusNextMarksInput(e.target); }}
                           className={`w-24 text-center border rounded-lg p-1.5 text-xs font-black ${
                             validation.obtainedError ? 'border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200' : 'bg-gray-50 dark:bg-slate-800/60 text-slate-900 dark:text-teal-200 border-gray-200 dark:border-slate-700'
                           } disabled:opacity-75`}
