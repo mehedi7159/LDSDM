@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { syncDotState } from '../../services/syncStatusDot';
+import { syncDotState, SYNC_FEED_GROUPS } from '../../services/syncStatusDot';
 
 // Small topbar sync light (Sagor, 17 Dec 2026) — replaces the big
 // saved-data banner. Green synced, yellow syncing, red failed.
 // Tap shows the honest detail: state + last sync time.
 export const SyncStatusDot: React.FC = () => {
-  const { cloudStatus, dataSource, cloudHydrated, cacheSavedAt, pendingSyncCount, language } = useApp();
+  const { cloudStatus, dataSource, cloudHydrated, cacheSavedAt, pendingSyncCount, serverContact, unsettledFeeds, language } = useApp();
   const isBn = language === 'bn';
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -20,7 +20,15 @@ export const SyncStatusDot: React.FC = () => {
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
 
-  const state = syncDotState(cloudStatus, dataSource, cloudHydrated, pendingSyncCount);
+  // Boot green (23 Dec 2026): saved copy on screen + server has
+  // answered + queue empty — feeds keep reconciling behind it.
+  const hasCache = dataSource !== 'empty';
+  const state = syncDotState(cloudStatus, dataSource, cloudHydrated, pendingSyncCount, { hasCache, serverContact });
+  const reconciling = !cloudHydrated && unsettledFeeds.length > 0;
+  const unsettledNames = SYNC_FEED_GROUPS
+    .filter(g => unsettledFeeds.includes(g.key))
+    .map(g => (isBn ? g.bn : g.en))
+    .join(', ');
   const label = state === 'green'
     ? (isBn ? 'সিঙ্ক হয়েছে' : 'Synced')
     : state === 'yellow'
@@ -63,9 +71,19 @@ export const SyncStatusDot: React.FC = () => {
               {isBn ? `${pendingSyncCount}টি তথ্য cloud-এ যাওয়া বাকি — গেলেই বাতি সবুজ হবে।` : `${pendingSyncCount} item(s) still to reach the cloud — the light turns green once they land.`}
             </p>
           )}
-          {dataSource === 'cache' && (
+          {dataSource === 'cache' && state === 'green' && (
+            <p className="mt-1 text-xs leading-relaxed text-[#5b6478] dark:text-slate-400">
+              {isBn ? 'সংযোগ আছে। সংরক্ষিত তথ্য দেখানো হচ্ছে, পেছনে সার্ভারের তথ্য মিলিয়ে নেওয়া চলছে।' : 'Connected. Showing saved data while the server copy reconciles behind it.'}
+            </p>
+          )}
+          {dataSource === 'cache' && state !== 'green' && (
             <p className="mt-1 text-xs leading-relaxed text-[#5b6478] dark:text-slate-400">
               {isBn ? 'এখন সংরক্ষিত তথ্য দেখানো হচ্ছে, সার্ভারের তথ্য এলেই বদলে যাবে।' : 'Showing saved data until the server copy arrives.'}
+            </p>
+          )}
+          {reconciling && (
+            <p className="mt-1 text-xs leading-relaxed text-[#5b6478] dark:text-slate-400">
+              {isBn ? `মিলিয়ে নেওয়া বাকি: ${unsettledNames}` : `Still reconciling: ${unsettledNames}`}
             </p>
           )}
           {state === 'red' && (
