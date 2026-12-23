@@ -17,20 +17,79 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
   const sheetRef = useRef<HTMLDivElement>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
-  // PDF download (Sagor 23 Dec): same html2canvas + jsPDF pattern as
-  // DuesPrintModal, lazy-loaded on tap. Capturing the sheet element
-  // itself means the chosen sort, class/exam title, summary and
-  // signatures all ride along; controls are data-html2canvas-ignore.
+  // PDF download (Sagor 23 Dec): preview ঠিক, PDF ভাঙা — capturing
+  // the live element in place reflowed it (windowWidth) and
+  // html2canvas sank/clipped Bengali text under the preview's tight
+  // line-height and inline summary boxes. Use the repo's proven
+  // stage pattern (ResultView/BlankMarksheetView): clone the sheet
+  // to an offscreen fixed landscape-A4 stage, wait for fonts, and
+  // capture with capture-only CSS (generous line-height, inline-flex
+  // boxes). Screen preview is untouched; chosen sort/title/summary/
+  // signatures ride along in the clone.
   const handleDownloadPdf = async () => {
     if (!sheetRef.current || isDownloadingPdf) return;
     setIsDownloadingPdf(true);
+    const stage = document.createElement('div');
     try {
       const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
         import('html2canvas'),
         import('jspdf'),
       ]);
-      const element = sheetRef.current;
-      const canvas = await html2canvas(element, {
+      if ((document as any).fonts) {
+        await (document as any).fonts.ready.catch(() => {});
+      }
+      stage.style.position = 'absolute';
+      stage.style.left = '-9999px';
+      stage.style.top = '0';
+      stage.style.width = '1123px'; // 297mm landscape A4 at 96 DPI
+      stage.style.backgroundColor = '#ffffff';
+      stage.style.margin = '0';
+      stage.style.padding = '0';
+      stage.style.overflow = 'visible';
+      stage.style.boxSizing = 'border-box';
+
+      const clone = sheetRef.current.cloneNode(true) as HTMLElement;
+      clone.style.width = '1123px';
+      clone.style.margin = '0';
+      clone.style.boxShadow = 'none';
+      // Sort/PDF controls must not reach the PDF.
+      clone.querySelectorAll('[data-html2canvas-ignore]').forEach(el => el.remove());
+      // Capture-only fixes: html2canvas places Bengali glyphs by
+      // line-height, so tight preview leading clips header labels
+      // and sinks inline box text below its border.
+      const captureCss = document.createElement('style');
+      captureCss.textContent = `
+        #tabulation-sheet-inner { line-height: 1.55 !important; }
+        #tabulation-sheet-inner h1 { line-height: 1.4 !important; }
+        #tabulation-sheet-inner table { line-height: 1.55 !important; }
+        #tabulation-sheet-inner th, #tabulation-sheet-inner td {
+          vertical-align: middle !important; line-height: 1.55 !important;
+        }
+        #tabulation-sheet-inner th div { line-height: 1.55 !important; }
+        #tabulation-sheet-inner div { overflow: visible !important; }
+        #tabulation-sheet-inner td { overflow: visible !important; text-overflow: clip !important; }
+        [data-tabulation-title] {
+          display: inline-flex !important; align-items: center !important;
+          justify-content: center !important; padding: 5px 20px !important;
+          min-height: 32px !important; line-height: 1.55 !important;
+          box-sizing: border-box !important;
+        }
+        [data-tabulation-summary] { line-height: 1.55 !important; }
+        [data-tabulation-summary] span {
+          display: inline-flex !important; align-items: center !important;
+          line-height: 1.55 !important;
+        }
+        [data-tabulation-summary] span.font-mono {
+          justify-content: center !important; min-height: 26px !important;
+          padding: 2px 10px !important; box-sizing: border-box !important;
+        }
+      `;
+      clone.appendChild(captureCss);
+      stage.appendChild(clone);
+      document.body.appendChild(stage);
+      await new Promise(r => setTimeout(r, 150));
+
+      const canvas = await html2canvas(stage, {
         scale: 2.0,
         useCORS: true,
         allowTaint: true,
@@ -38,23 +97,24 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
         logging: false,
         scrollX: 0,
         scrollY: 0,
-        // Wide table on a narrow phone: capture the full scroll width,
-        // not just the visible slice.
-        windowWidth: Math.max(element.scrollWidth, document.documentElement.offsetWidth),
+        width: 1123,
+        height: clone.offsetHeight,
       });
       const imgData = canvas.toDataURL('image/jpeg', 0.98);
       const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-      const pdfWidth = 297;
-      const pageHeight = 210;
+      // Safe margins like BlankMarksheetView: full-bleed clipped edges.
+      const PDF_MARGIN = 5;
+      const pdfWidth = 297 - PDF_MARGIN * 2;
+      const pageHeight = 210 - PDF_MARGIN * 2;
       const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
       let heightLeft = pdfHeight;
-      let position = 0;
-      pdf.addImage(imgData, 'JPEG', 0, position, pdfWidth, pdfHeight);
+      let position = PDF_MARGIN;
+      pdf.addImage(imgData, 'JPEG', PDF_MARGIN, position, pdfWidth, pdfHeight);
       heightLeft -= pageHeight;
       while (heightLeft > 5) {
-        position = heightLeft - pdfHeight;
+        position = PDF_MARGIN + heightLeft - pdfHeight;
         pdf.addPage();
-        pdf.addImage(imgData, 'JPEG', 0, position, pdfWidth, pdfHeight);
+        pdf.addImage(imgData, 'JPEG', PDF_MARGIN, position, pdfWidth, pdfHeight);
         heightLeft -= pageHeight;
       }
       const safe = (s: string) => s.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'sheet';
@@ -63,6 +123,9 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
       console.error('Tabulation PDF download error, fallback to print:', err);
       window.print();
     } finally {
+      if (document.body.contains(stage)) {
+        document.body.removeChild(stage);
+      }
       setIsDownloadingPdf(false);
     }
   };
@@ -175,7 +238,7 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
                {schoolProfile.phone && ` | ${language === 'bn' ? 'ফোন' : 'Phone'}: ${formatNumber(schoolProfile.phone, language)}`}
                {schoolProfile.established && ` | ${language === 'bn' ? 'স্থাপিত' : 'Estd'}: ${formatNumber(schoolProfile.established, language)}`}
              </p>
-             <div className="inline-block border border-black px-4 py-0.5 my-1.5 bg-gray-100 font-black text-[13px] tracking-wider uppercase">
+             <div data-tabulation-title className="inline-block border border-black px-4 py-0.5 my-1.5 bg-gray-100 font-black text-[13px] tracking-wider uppercase">
                {language === 'bn' ? 'টেবুলেশন শীট' : 'TABULATION SHEET'}
              </div>
              <p className="text-[12.5px] font-bold text-gray-900">
@@ -364,7 +427,7 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
         </div>
         
         {/* Statistical Summary Bar */}
-        <div className="mt-3 border-2 border-black bg-gray-100 p-2 text-[11px] font-bold text-black flex flex-wrap justify-between items-center gap-2">
+        <div data-tabulation-summary className="mt-3 border-2 border-black bg-gray-100 p-2 text-[11px] font-bold text-black flex flex-wrap justify-between items-center gap-2">
             <div className="flex items-center gap-1.5">
                 <span>{language === 'bn' ? 'মোট পরীক্ষার্থী:' : 'Total Candidates:'}</span>
                 <span className="font-mono font-black bg-white px-2 py-0.5 border border-black">{formatNumber(appearedStudents, language)}</span>
