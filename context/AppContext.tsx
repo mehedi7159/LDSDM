@@ -7680,12 +7680,42 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     nextMarks?: MarkRecord[]
   ): Promise<CloudConfirmResult> => {
     const list = nextMarks ?? marksRef.current;
-    if (queueOnlyWhileCached('marks', list)) return { success: true };
+    if (queueOnlyWhileCached('marks', list)) {
+      // Truthful (23 Dec night photo): queued-only is NOT cloud
+      // success — the badge stays, so the UI must not show ✓.
+      // Hydration completion auto-replays the queue.
+      return { success: false, queued: true, message: 'নম্বর এই ডিভাইসে সংরক্ষিত আছে — cloud সংযোগ তৈরি হলেই যাবে, তখন ব্যাজ সরে যাবে।' };
+    }
     // Instant save (16 Dec 2026): write only the delta vs the last
     // cloud-confirmed baseline, pre-queued synchronously so a reload
     // mid-confirm replays it. The full history never re-writes.
     const delta = diffRecords('marks', lastConfirmedRef.current['marks'], list);
-    if (delta.length === 0) return { success: true };
+    if (delta.length === 0) {
+      // Baseline already matches (e.g. the write landed but its
+      // confirm timed out, then the snapshot updated the baseline):
+      // drop queue entries this list covers, and REPLAY any older
+      // queued marks records still stuck — otherwise the amber
+      // 'cloud-এ যায়নি' badge survives every successful save.
+      clearConfirmedUpsertRecords('marks', list);
+      const queuedMarksRecords = readPendingPayloads()
+        .filter((i) => i.op === 'upsert' && i.field === 'marks')
+        .flatMap((i) => i.records || []);
+      refreshPendingPayloads();
+      if (queuedMarksRecords.length === 0) return { success: true };
+      const replay = await serializeFieldConfirm('marks', () =>
+        confirmCloudWrite(
+          () => writeMarksFieldToCloud(queuedMarksRecords as any, confirmActorName()),
+          MARKS_CLOUD_FAILURE_MESSAGE,
+          { includeRawError: true }
+        )
+      );
+      if (replay.success) {
+        confirmUpsertSuccess('marks', queuedMarksRecords, 'marks');
+      } else {
+        refreshPendingPayloads();
+      }
+      return replay.success ? replay : { ...replay, queued: true };
+    }
     queuePendingPayload({ field: 'marks', op: 'upsert', records: delta, updatedBy: confirmActorName() });
     refreshPendingPayloads();
     const result = await serializeFieldConfirm('marks', () =>

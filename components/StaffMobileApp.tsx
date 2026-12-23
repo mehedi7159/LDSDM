@@ -1455,7 +1455,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     selectedClassStudents.forEach(st => {
       const existing = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
       if (existing) {
-        initialMap[st.id] = String(existing.obtained ?? (existing as any).marksObtained ?? '');
+        // Absent records carry obtained 0 — the box must stay blank,
+        // never show 0/F for a student who did not sit (23 Dec photo).
+        initialMap[st.id] = existing.isAbsent ? '' : String(existing.obtained ?? (existing as any).marksObtained ?? '');
       }
     });
     setMarksInputMap(initialMap);
@@ -1664,7 +1666,12 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       setSaveSuccessNotice(isEn ? 'Marks saved on this device — syncing to cloud…' : 'নম্বর এই ডিভাইসে সংরক্ষিত হয়েছে — cloud-এ যাচ্ছে…');
       void confirmMarksCloudSync(nextMarks).then((result) => {
         setMarksSaving(false);
-        if (result.success) {
+        if (result.queued) {
+          // Saved on device, not yet in cloud: honest note, no ✓,
+          // badge stays until the queue lands.
+          setMarksCloudFailure(null);
+          setSaveSuccessNotice(result.message || 'নম্বর এই ডিভাইসে সংরক্ষিত আছে — cloud-এ গেলে ব্যাজ সরে যাবে।');
+        } else if (result.success) {
           setMarksCloudFailure(null);
           setSaveSuccessNotice('✓ নম্বর সফলভাবে সংরক্ষিত হয়েছে!');
           setTimeout(() => setSaveSuccessNotice(null), 3000);
@@ -1687,7 +1694,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setMarksRetrying(true);
     try {
       const result = await confirmMarksCloudSync();
-      if (result.success) {
+      if (result.queued) {
+        setMarksCloudFailure(result.message || 'নম্বর এখনো এই ডিভাইসে আছে — cloud সংযোগ হলে যাবে।');
+      } else if (result.success) {
         setMarksCloudFailure(null);
         setSaveSuccessNotice('✓ নম্বর সফলভাবে সংরক্ষিত হয়েছে!');
         setTimeout(() => setSaveSuccessNotice(null), 3000);
@@ -5828,7 +5837,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   const existingMark = latestMarkFor(marks, st.id, selectedSubjectId, selectedExamId);
                   const compVals = componentInputMap[st.id] || {};
                   const comp = selectedComponentSpecs.length > 0 ? componentTotal(compVals, selectedComponentSpecs) : null;
-                  const grade = comp
+                  const grade = marksAbsentMap[st.id] ? '—' : comp
                     ? (comp.untouched ? '—' : calculateSubjectGrade(comp.total, selectedFullMarks, undefined, false, selectedPassMarks))
                     : currentVal !== ''
                       ? calculateSubjectGrade(numVal, selectedFullMarks, undefined, false, selectedPassMarks)
@@ -5854,7 +5863,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                                 setComponentInputMap(prev => ({ ...prev, [st.id]: {} }));
                               }
                             }} className={`ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${marksAbsentMap[st.id] ? 'bg-[#fee2e2] text-[#dc2626]' : 'bg-[#f1ede4] dark:bg-white/10 text-[#8a93a8]'}`}>
-                              অনুপস্থিত
+                              {marksAbsentMap[st.id] ? 'অনুপস্থিত ✓' : 'অনুপস্থিত করুন'}
                             </button>
                           )}
                           {existingMark && isRecordUnconfirmed('marks', existingMark.id) && <UnconfirmedBadge isBn={!isEn} />}
@@ -5953,7 +5962,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               )}
 
               {canEnterMarksForExam && selectedClassStudents.length > 0 && (
-                <div className="pt-1 flex gap-2">
+                <div data-marks-save-row="1" className="pt-1 pb-14 flex gap-2">
                   <button
                     type="button"
                     onClick={() => {
