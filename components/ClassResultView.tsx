@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Exam } from '../types';
 import { calculateTotalGPA, formatNumber, getConsolidatedMark, shortenSubjectName, toBengali } from '../services/utils';
 import { studentAbsentSubjectCount, studentAppearedInExam, studentCountedInExamResults } from '../services/examPassRate';
+import { compareStudentId } from '../services/marksEntryUx';
 
 interface Props {
   exam: Exam;
@@ -53,7 +54,8 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
     return { ...student, ...stats, appeared, counted, absentSubjects, excludedKind };
   }).sort((a, b) => {
     if (sortBy === 'name') return a.name.localeCompare(b.name);
-    if (sortBy === 'id') return (a.studentId || '').localeCompare(b.studentId || '');
+    // ID অনুযায়ী (Sagor 23 Dec): numeric-aware, same order as marks entry.
+    if (sortBy === 'id') return compareStudentId(a, b);
 
     // Default: Merit (Passers first, then GPA, then Marks);
     // পরীক্ষা দেয়নি/বেশি অনুপস্থিত students sit after counted ones.
@@ -138,7 +140,7 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
                     <input type="radio" name="sortBy" value="merit" checked={sortBy === 'merit'} onChange={() => setSortBy('merit')} /> মেধা ক্রম (Merit)
                 </label>
                 <label className="flex items-center gap-1 text-xs cursor-pointer font-medium">
-                    <input type="radio" name="sortBy" value="id" checked={sortBy === 'id'} onChange={() => setSortBy('id')} /> রোল নং (Roll No)
+                    <input type="radio" name="sortBy" value="id" checked={sortBy === 'id'} onChange={() => setSortBy('id')} /> আইডি অনুযায়ী (ID)
                 </label>
                 <label className="flex items-center gap-1 text-xs cursor-pointer font-medium">
                     <input type="radio" name="sortBy" value="name" checked={sortBy === 'name'} onChange={() => setSortBy('name')} /> নাম (Name)
