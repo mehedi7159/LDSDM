@@ -1,6 +1,7 @@
 import React, { useState, useMemo, Suspense } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useApp } from '../../context/AppContext';
+import { compareMeritScore } from '../../services/meritOrder';
 import { 
   Award, 
   Armchair,
@@ -265,10 +266,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
         res
       };
     }).filter(item => !item.res.isFail)
-      .sort((a, b) => {
-        if (b.res.gpa !== a.res.gpa) return b.res.gpa - a.res.gpa;
-        return b.res.totalMarks - a.res.totalMarks;
-      })
+      .sort((a, b) => compareMeritScore(a.res, b.res, analyticsClass === 'ALL' ? undefined : analyticsClass))
       .slice(0, 10);
 
     return {

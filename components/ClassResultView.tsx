@@ -5,6 +5,7 @@ import { Exam } from '../types';
 import { calculateTotalGPA, formatNumber, getConsolidatedMark, shortenSubjectName, toBengali } from '../services/utils';
 import { studentAbsentSubjectCount, studentAppearedInExam, studentCountedInExamResults } from '../services/examPassRate';
 import { compareStudentId } from '../services/marksEntryUx';
+import { compareMeritOrder } from '../services/meritOrder';
 
 interface Props {
   exam: Exam;
@@ -173,20 +174,11 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
     // ID অনুযায়ী (Sagor 23 Dec): numeric-aware, same order as marks entry.
     if (sortBy === 'id') return compareStudentId(a, b);
 
-    // Default: Merit (Passers first, then GPA, then Marks);
+    // Default: Merit (passers first; Play–Class 5 by total, Class 6–10 by GPA — Sagor 23 Dec);
     // পরীক্ষা দেয়নি/বেশি অনুপস্থিত students sit after counted ones.
     if (a.counted && !b.counted) return -1;
     if (!a.counted && b.counted) return 1;
-    if (a.isFail && !b.isFail) return 1;
-    if (!a.isFail && b.isFail) return -1;
-
-    if (a.isFail && b.isFail) {
-        if (a.failCount !== b.failCount) return a.failCount - b.failCount;
-        return b.totalMarks - a.totalMarks;
-    }
-
-    if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-    return b.totalMarks - a.totalMarks;
+    return compareMeritOrder(a, b, classLevel);
   });
 
   // Calculate Class Statistics — pass rate over counted students only

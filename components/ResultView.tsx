@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 import { useApp } from '../context/AppContext';
 import { calculateGrade, calculateTotalGPA, formatNumber, getAutoRemark, getConsolidatedMark } from '../services/utils';
+import { compareMeritOrder } from '../services/meritOrder';
 import { Student, Exam } from '../types';
 import { Download, FileText, FileSpreadsheet, User, Users, Loader2, ChevronDown, ShieldCheck, QrCode, MessageSquare } from 'lucide-react';
 import { Button } from './ui/Button';
@@ -121,16 +122,7 @@ export const TermResultCard: React.FC<ResultViewProps> = ({ student, exam }) => 
   const rankedStudents = allClassStudents.map(s => ({ 
       id: s.id, 
       ...calculateTotalGPA(allClassSubjects, marks, s.id, exam.id, s.group, exams) 
-  })).sort((a, b) => {
-      if (a.isFail && !b.isFail) return 1;
-      if (!a.isFail && b.isFail) return -1;
-      if (a.isFail && b.isFail) {
-          if (a.failCount !== b.failCount) return a.failCount - b.failCount;
-          return b.totalMarks - a.totalMarks;
-      }
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.totalMarks - a.totalMarks;
-  });
+  })).sort((a, b) => compareMeritOrder(a, b, student.classLevel));
 
   const rank = rankedStudents.findIndex(s => s.id === student.id) + 1;
   const fontClass = language === 'bn' ? 'font-bangla' : '';
@@ -385,16 +377,7 @@ export const BWTermResultCard: React.FC<ResultViewProps> = ({ student, exam }) =
   const rankedStudents = allClassStudents.map(s => ({ 
       id: s.id, 
       ...calculateTotalGPA(allClassSubjects, marks, s.id, exam.id, s.group, exams) 
-  })).sort((a, b) => {
-      if (a.isFail && !b.isFail) return 1;
-      if (!a.isFail && b.isFail) return -1;
-      if (a.isFail && b.isFail) {
-          if (a.failCount !== b.failCount) return a.failCount - b.failCount;
-          return b.totalMarks - a.totalMarks;
-      }
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.totalMarks - a.totalMarks;
-  });
+  })).sort((a, b) => compareMeritOrder(a, b, student.classLevel));
 
   const rank = rankedStudents.findIndex(s => s.id === student.id) + 1;
   const numRank = Number(rank);
@@ -669,16 +652,7 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
   const rankedStudents = allClassStudents.map(s => ({ 
       id: s.id, 
       ...calculateTotalGPA(allClassSubjects, marks, s.id, exam.id, s.group, exams) 
-  })).sort((a, b) => {
-      if (a.isFail && !b.isFail) return 1;
-      if (!a.isFail && b.isFail) return -1;
-      if (a.isFail && b.isFail) {
-          if (a.failCount !== b.failCount) return a.failCount - b.failCount;
-          return b.totalMarks - a.totalMarks;
-      }
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.totalMarks - a.totalMarks;
-  });
+  })).sort((a, b) => compareMeritOrder(a, b, student.classLevel));
 
   const rank = rankedStudents.findIndex(s => s.id === student.id) + 1;
   const numRank = Number(rank);
@@ -1239,16 +1213,7 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
   const rankedStudents = allClassStudents.map(s => ({ 
       id: s.id, 
       ...calculateTotalGPA(allClassSubjects, marks, s.id, exam.id, s.group, exams) 
-  })).sort((a, b) => {
-      if (a.isFail && !b.isFail) return 1;
-      if (!a.isFail && b.isFail) return -1;
-      if (a.isFail && b.isFail) {
-          if (a.failCount !== b.failCount) return a.failCount - b.failCount;
-          return b.totalMarks - a.totalMarks;
-      }
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.totalMarks - a.totalMarks;
-  });
+  })).sort((a, b) => compareMeritOrder(a, b, student.classLevel));
 
   const rank = rankedStudents.findIndex(s => s.id === student.id) + 1;
   const numRank = Number(rank);
@@ -1678,16 +1643,7 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
   const rankedStudents = allClassStudents.map(s => ({ 
       id: s.id, 
       ...calculateTotalGPA(allClassSubjects, marks, s.id, exam.id, s.group, exams) 
-  })).sort((a, b) => {
-      if (a.isFail && !b.isFail) return 1;
-      if (!a.isFail && b.isFail) return -1;
-      if (a.isFail && b.isFail) {
-          if (a.failCount !== b.failCount) return a.failCount - b.failCount;
-          return b.totalMarks - a.totalMarks;
-      }
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.totalMarks - a.totalMarks;
-  });
+  })).sort((a, b) => compareMeritOrder(a, b, student.classLevel));
 
   const rank = rankedStudents.findIndex(s => s.id === student.id) + 1;
   const numRank = Number(rank);
@@ -2181,16 +2137,7 @@ export const MonthlyResultCard: React.FC<ResultViewProps> = ({ student, exam }) 
   const rankedStudents = allClassStudents.map(s => ({ 
       id: s.id, 
       ...calculateTotalGPA(allClassSubjects, marks, s.id, exam.id, s.group, exams) 
-  })).sort((a, b) => {
-      if (a.isFail && !b.isFail) return 1;
-      if (!a.isFail && b.isFail) return -1;
-      if (a.isFail && b.isFail) {
-          if (a.failCount !== b.failCount) return a.failCount - b.failCount;
-          return b.totalMarks - a.totalMarks;
-      }
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.totalMarks - a.totalMarks;
-  });
+  })).sort((a, b) => compareMeritOrder(a, b, student.classLevel));
 
   const rank = rankedStudents.findIndex(s => s.id === student.id) + 1;
   const isCompact = (exam.category === 'Monthly' || exam.category === 'Model');
@@ -2377,23 +2324,7 @@ export const ResultCard: React.FC<ResultViewProps> = ({ student, exam }) => {
           id: s.id, 
           ...calculateTotalGPA(allClassSubjects, marks, s.id, exam.id, s.group, exams) 
       };
-  }).sort((a, b) => {
-      // 1. Passers first, Failers last
-      if (a.isFail && !b.isFail) return 1;
-      if (!a.isFail && b.isFail) return -1;
-  
-      // 2. If both failed
-      if (a.isFail && b.isFail) {
-          // Less fail count is better (ranked higher)
-          if (a.failCount !== b.failCount) return a.failCount - b.failCount;
-          // If fail count same, Higher Total Marks is better
-          return b.totalMarks - a.totalMarks;
-      }
-  
-      // 3. If both passed
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.totalMarks - a.totalMarks;
-  });
+  }).sort((a, b) => compareMeritOrder(a, b, student.classLevel));
 
   const rank = rankedStudents.findIndex(s => s.id === student.id) + 1;
   
@@ -2689,14 +2620,7 @@ export const ResultGenerator = () => {
         .sort((a, b) => {
             const ra = a.result;
             const rb = b.result;
-            if (ra.isFail && !rb.isFail) return 1;
-            if (!ra.isFail && rb.isFail) return -1;
-            if (ra.isFail && rb.isFail) {
-                if (ra.failCount !== rb.failCount) return ra.failCount - rb.failCount;
-                return rb.totalMarks - ra.totalMarks;
-            }
-            if (rb.gpa !== ra.gpa) return rb.gpa - ra.gpa;
-            return rb.totalMarks - ra.totalMarks;
+            return compareMeritOrder(ra, rb, selectedClass);
         })
         .map(s => s.student);
 
