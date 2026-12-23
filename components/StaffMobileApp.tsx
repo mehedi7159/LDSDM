@@ -18,7 +18,7 @@ import { resolveGuardianChildren } from '../services/guardianScope';
 import { getAdmissionApplications, updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
 import { scheduledExamSubjectIds, latestMarkFor } from '../services/examService';
 import { componentSpecs, componentTotal, examMarksProgress, type ComponentKey } from '../services/examProgress';
-import { shouldAutoAdvance, matchesMarksSearch, marksDraftKey, sortStudentsByStudentId } from '../services/marksEntryUx';
+import { shouldAutoAdvance, matchesMarksSearch, marksDraftKey, sortStudentsByStudentId, normalizeMarkInput } from '../services/marksEntryUx';
 import { PWAInstallButton } from './ui/PWAInstallButton';
 import { ServerDataGate } from './ui/ServerDataGate';
 import { SyncStatusDot } from './ui/SyncStatusDot';
@@ -5867,16 +5867,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                             <label key={spec.key} className="block">
                               <span className="block text-[10px] font-bold text-[#8a93a8] text-center mb-0.5">{spec.label} {toBn(spec.full)}</span>
                               <input
-                                type="number"
-                                min="0"
-                                max={spec.full}
-                                inputMode="numeric"
+                                type="text"
+                                inputMode="decimal"
                                 data-marks-input="1"
                                 value={compVals[spec.key] ?? ''}
                                 disabled={!!marksAbsentMap[st.id]}
                                 onChange={e => {
                                   marksDirtyRef.current = true;
-                                  const v = e.target.value;
+                                  const v = normalizeMarkInput(e.target.value);
                                   setComponentInputMap(prev => ({ ...prev, [st.id]: { ...(prev[st.id] || {}), [spec.key]: v } }));
                                   if (shouldAutoAdvance(v, spec.full)) {
                                     const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-marks-input="1"]:not(:disabled)'));
@@ -5895,16 +5893,14 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         </div>
                       ) : canEnterMarksForExam ? (
                         <input
-                          type="number"
-                          min="0"
-                          max={selectedFullMarks}
-                          inputMode="numeric"
+                          type="text"
+                          inputMode="decimal"
                           data-marks-input="1"
                           value={currentVal}
                           disabled={!!marksAbsentMap[st.id]}
                           onChange={e => {
                             marksDirtyRef.current = true;
-                            const v = e.target.value;
+                            const v = normalizeMarkInput(e.target.value);
                             setMarksInputMap(prev => ({ ...prev, [st.id]: v }));
                             if (shouldAutoAdvance(v, selectedFullMarks)) {
                               const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-marks-input="1"]:not(:disabled)'));
