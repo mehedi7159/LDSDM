@@ -13,10 +13,12 @@ import { AppErrorBoundary } from './components/ui/AppErrorBoundary';
 // running page — the stuck white screen. A deploy must never
 // interrupt a task again, so:
 //
-//  1. Discovery (unchanged) — the existing registration is asked to
-//     check for an update whenever the app returns to the foreground
-//     (visibilitychange -> visible, and window focus) and on a
-//     30-minute timer. Discovery only DOWNLOADS; it never reloads.
+//  1. Discovery — the existing registration is asked to check for an
+//     update on load, whenever the app returns to the foreground
+//     (visibilitychange -> visible, and window focus), and every
+//     60 seconds while visible (23 Dec 2026: the 30-minute timer made
+//     the update button appear late). Discovery only DOWNLOADS; it
+//     never reloads.
 //  2. Reaction (changed) — with registerType 'prompt' the new worker
 //     stops in the WAITING state instead of taking control. The
 //     watcher below announces it (flag + 'ldsdm:update-ready' event)
@@ -38,7 +40,7 @@ import { AppErrorBoundary } from './components/ui/AppErrorBoundary';
 // ---------------------------------------------------------------------------
 const PWA_RELOAD_STAMP_KEY = 'ldsdm_chunk_reload_stamp'; // shared with utils/lazyWithRetry.ts
 const PWA_RELOAD_WINDOW_MS = 30_000; // must match lazyWithRetry's RELOAD_WINDOW_MS
-const PWA_UPDATE_CHECK_INTERVAL_MS = 30 * 60_000;
+const PWA_UPDATE_CHECK_INTERVAL_MS = 60_000;
 
 if ('serviceWorker' in navigator) {
   const hadControllerAtBoot = !!navigator.serviceWorker.controller;
@@ -73,20 +75,6 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
 
-  const checkForPwaUpdate = () => {
-    navigator.serviceWorker
-      .getRegistration()
-      .then((registration) => registration?.update())
-      .catch(() => {
-        /* offline, or registration not in place yet — next trigger retries */
-      });
-  };
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') checkForPwaUpdate();
-  });
-  window.addEventListener('focus', checkForPwaUpdate);
-  window.setInterval(checkForPwaUpdate, PWA_UPDATE_CHECK_INTERVAL_MS);
   // Waiting-worker watcher: announce a downloaded update to the banner.
   // The banner also checks on mount, so an event fired before React
   // mounts is never lost (flag + event + mount check).
@@ -98,11 +86,38 @@ if ('serviceWorker' in navigator) {
       /* banner mount-check still covers this */
     }
   };
-  navigator.serviceWorker
-    .getRegistration()
+
+  const checkForPwaUpdate = () => {
+    navigator.serviceWorker
+      .getRegistration()
+      .then((registration) => {
+        if (!registration) return;
+        // Already downloaded and waiting: show the button now instead
+        // of asking for another update check.
+        if (registration.waiting) notifyUpdateReady();
+        else return registration.update();
+      })
+      .catch(() => {
+        /* offline, or registration not in place yet — next trigger retries */
+      });
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForPwaUpdate();
+  });
+  window.addEventListener('focus', checkForPwaUpdate);
+  window.setInterval(() => {
+    // Hidden tab: skip the network check; returning to the foreground
+    // triggers one immediately via visibilitychange/focus above.
+    if (document.visibilityState === 'visible') checkForPwaUpdate();
+  }, PWA_UPDATE_CHECK_INTERVAL_MS);
+  // Attach the watcher through serviceWorker.ready (not a one-shot
+  // getRegistration, which can resolve before the plugin's
+  // registration exists and miss updatefound entirely), then run the
+  // on-load check so a deploy made before this page opened is found
+  // at once, not at the next timer tick.
+  navigator.serviceWorker.ready
     .then((registration) => {
-      if (!registration) return;
-      if (registration.waiting) notifyUpdateReady();
       registration.addEventListener('updatefound', () => {
         const installing = registration.installing;
         if (!installing) return;
@@ -110,9 +125,11 @@ if ('serviceWorker' in navigator) {
           if (installing.state === 'installed' && registration.waiting) notifyUpdateReady();
         });
       });
+      if (registration.waiting) notifyUpdateReady();
+      else return registration.update();
     })
     .catch(() => {
-      /* no registration yet — next trigger retries */
+      /* offline — the 60 s timer and foreground triggers retry */
     });
 }
 
