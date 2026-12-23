@@ -6,7 +6,7 @@ import { syncDotState } from '../../services/syncStatusDot';
 // saved-data banner. Green synced, yellow syncing, red failed.
 // Tap shows the honest detail: state + last sync time.
 export const SyncStatusDot: React.FC = () => {
-  const { cloudStatus, dataSource, cloudHydrated, cacheSavedAt, language } = useApp();
+  const { cloudStatus, dataSource, cloudHydrated, cacheSavedAt, pendingSyncCount, language } = useApp();
   const isBn = language === 'bn';
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -20,7 +20,7 @@ export const SyncStatusDot: React.FC = () => {
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
 
-  const state = syncDotState(cloudStatus, dataSource, cloudHydrated);
+  const state = syncDotState(cloudStatus, dataSource, cloudHydrated, pendingSyncCount);
   const label = state === 'green'
     ? (isBn ? 'সিঙ্ক হয়েছে' : 'Synced')
     : state === 'yellow'
@@ -58,6 +58,11 @@ export const SyncStatusDot: React.FC = () => {
               ? (isBn ? `শেষ সিঙ্ক ${savedAt}` : `Last synced ${savedAt}`)
               : (isBn ? 'শেষ সিঙ্কের তথ্য নেই' : 'No last-sync time yet')}
           </p>
+          {pendingSyncCount > 0 && (
+            <p className="mt-1 text-xs leading-relaxed text-[#5b6478] dark:text-slate-400">
+              {isBn ? `${pendingSyncCount}টি তথ্য cloud-এ যাওয়া বাকি — গেলেই বাতি সবুজ হবে।` : `${pendingSyncCount} item(s) still to reach the cloud — the light turns green once they land.`}
+            </p>
+          )}
           {dataSource === 'cache' && (
             <p className="mt-1 text-xs leading-relaxed text-[#5b6478] dark:text-slate-400">
               {isBn ? 'এখন সংরক্ষিত তথ্য দেখানো হচ্ছে, সার্ভারের তথ্য এলেই বদলে যাবে।' : 'Showing saved data until the server copy arrives.'}

@@ -20,7 +20,10 @@ check('syncStatusDot service exists', !!svc);
 if (svc) {
   const s = svc.syncDotState;
   check('connected+live = green', s('connected', 'live', true) === 'green');
-  check('syncing = yellow', s('syncing', 'live', true) === 'yellow');
+  // 23 Dec 2026: background reconcile with an empty queue is green;
+  // anything still queued is yellow (verify-sync-dot-fast-2026-12-23).
+  check('syncing+live+queue empty = green', s('syncing', 'live', true, 0) === 'green');
+  check('queue pending = yellow', s('connected', 'live', true, 2) === 'yellow');
   check('cache (not yet live) = yellow', s('connected', 'cache', false) === 'yellow');
   check('empty/not hydrated = yellow', s('syncing', 'empty', false) === 'yellow');
   check('error = red', s('error', 'cache', false) === 'red');

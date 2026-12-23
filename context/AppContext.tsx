@@ -1886,6 +1886,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   };
 
   const isRemoteUpdateRef = useRef(false);
+  // 23 Dec 2026 (phone yellow dot 30s-1min): true while a local
+  // auto-sync push is scheduled but has not fired. A remote echo
+  // re-runs the auto-sync effect and its cleanup cancels the timer;
+  // this flag lets that run reschedule the local push instead of
+  // silently dropping it.
+  const localSyncDirtyRef = useRef(false);
   const syncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const hasLoadedRemoteRef = useRef(false);
   // Job 16 (30 Nov 2026): the collections are the only remote source
@@ -3740,9 +3746,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     // it (their data is the portal subset, not the full store).
     maybeSetHydrated();
 
-    setTimeout(() => {
-      isRemoteUpdateRef.current = false;
-    }, 400);
+    // 23 Dec 2026: the remote flag is consumed by the auto-sync
+    // effect itself, not cleared on a 400ms timer — on a slow phone
+    // the render+effect lands after 400ms, so every snapshot echo
+    // re-ran the full auto-sync diff and held the dot yellow.
   };
 
   // 4 Dec 2026 (Batch J): one shared trash-takeover evaluation — the
@@ -5130,7 +5137,13 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // newer lists, and a public-feed session can never write at all
   // (guards below, unchanged from the 4 Nov clobber fix).
   useEffect(() => {
-    if (isRemoteUpdateRef.current) return;
+    if (isRemoteUpdateRef.current) {
+      isRemoteUpdateRef.current = false;
+      // Pure remote echo: nothing local to push, skip the diff.
+      // If a local push was pending, this run's cleanup cancelled
+      // its timer — fall through and reschedule it, never drop it.
+      if (!localSyncDirtyRef.current) return;
+    }
 
     // CRITICAL CLOUD PROTECTION: Never auto-sync until initial remote data status has resolved
     if (!hasLoadedRemoteRef.current) return;
@@ -5239,6 +5252,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     if (!hasLoadedAttendanceCollectionsRef.current) return;
 
     setCloudStatus('syncing');
+    localSyncDirtyRef.current = true;
 
     if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
 
@@ -5252,6 +5266,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedTrashCollectionRef.current) return;
       if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedSettingsCollectionRef.current) return;
       if (feedKindRef.current === 'public' || !hasLoadedScheduleCollectionsRef.current || !hasLoadedAcademicCollectionsRef.current || !hasLoadedClassesCollectionsRef.current || !hasLoadedFeesCollectionsRef.current || !hasLoadedRemarksCollectionRef.current || !hasLoadedPromotionHistoryCollectionRef.current || !hasLoadedAttendanceCollectionsRef.current) return;
+      localSyncDirtyRef.current = false;
       try {
         const { wrote, failedFields } = await pushDiffToCloud();
         if (wrote) {
