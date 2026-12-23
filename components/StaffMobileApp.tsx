@@ -3,7 +3,6 @@ import { useApp } from '../context/AppContext';
 import { useTheme, ACCENT_THEMES, CURATED_ACCENTS } from '../context/ThemeContext';
 import { calculateSubjectGrade, calcPassRate } from '../services/gradingEngine';
 import { studentAbsentSubjectCount, studentAppearedInExam, studentCountedInExamResults } from '../services/examPassRate';
-import { compareMeritScore } from '../services/meritOrder';
 import { calculateTotalGPA, generateVoucherNo, toBengali } from '../services/utils';
 import { normalizeRoleKey, bestDesignationRole } from '../services/roleResolution';
 import {
@@ -3061,7 +3060,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const passed = appeared.filter(r => !r.isFail);
     const avgGpa = appeared.length > 0 ? appeared.reduce((s, r) => s + r.gpa, 0) / appeared.length : 0;
     const passRate = calcPassRate(passed.length, appeared.length);
-    const sorted = [...rows].sort((a, b) => Number(b.has) - Number(a.has) || compareMeritScore(a, b));
+    const sorted = [...rows].sort((a, b) => Number(b.has) - Number(a.has) || b.gpa - a.gpa || b.totalMarks - a.totalMarks);
     return { exam, rows: sorted, appeared: appeared.length, absent: rows.filter(r => r.absent).length, passed: passed.length, failed: appeared.length - passed.length, avgGpa, passRate };
   }, [exams, marks, classStudents, classSubjects]);
 
@@ -3353,7 +3352,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         { label: 'নজর দরকার', count: scored.filter(x => x.isFail || x.gpa < 2).length },
       );
       atRiskCount = scored.filter(s => s.isFail || s.gpa < 2).length;
-      meritTop.push(...[...scored].sort(compareMeritScore).slice(0, 3).map(({ name, classLevel, gpa }) => ({ name, classLevel, gpa })));
+      meritTop.push(...[...scored].sort((a, b) => b.gpa - a.gpa).slice(0, 3).map(({ name, classLevel, gpa }) => ({ name, classLevel, gpa })));
     }
     const monthPrefix = todayStr.slice(0, 7);
     const monthNotices = (notices || []).filter(n => n && n.isActive !== false && String(n.date || n.createdAt || '').startsWith(monthPrefix));
@@ -3578,7 +3577,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       { label: 'GPA ২–২.৯৯', count: teacherScored.filter(x => !x.isFail && x.gpa >= 2 && x.gpa < 3).length },
       { label: 'নজর দরকার', count: teacherScored.filter(x => x.isFail || x.gpa < 2).length },
     ];
-    const teacherMeritTop = [...teacherScored].sort(compareMeritScore).slice(0, 3);
+    const teacherMeritTop = [...teacherScored].sort((a, b) => b.gpa - a.gpa).slice(0, 3);
     const teacherAtRisk = teacherScored.filter(x => x.isFail || x.gpa < 2);
     const teacherChronic = (() => {
       if (userRole !== 'teacher') return [] as { name: string; days: number }[];
@@ -8570,7 +8569,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 const absent = !has && studentAbsentSubjectCount(marks, st.id, exam.id, subjectIds) > 0;
                 return { st, has, sat, absent, res: calculateTotalGPA(classSubs, marks, st.id, exam.id, st.group, exams) };
               })
-              .sort((a, b) => Number(b.has) - Number(a.has) || compareMeritScore(a.res, b.res)) : [];
+              .sort((a, b) => Number(b.has) - Number(a.has) || b.res.gpa - a.res.gpa || b.res.totalMarks - a.res.totalMarks) : [];
             return (
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-1.5">
