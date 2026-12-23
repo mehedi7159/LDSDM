@@ -205,7 +205,7 @@ export type PendingConfirmKind =
   | 'feeStructures'
   | 'feeTypes';
 
-export type CloudConfirmResult = { success: boolean; message?: string; rawMessage?: string };
+export type CloudConfirmResult = { success: boolean; message?: string; rawMessage?: string; queued?: boolean };
 
 /** Union by record key; incoming (local) records win on key conflict. */
 export function mergeRecordsByKey<T>(

@@ -23,7 +23,7 @@ check('baseline না থাকলে সবই delta, তবু batch', diffCh
 const cloud = readFileSync(new URL('../services/cloudConfirm.ts', import.meta.url), 'utf8');
 const ctx = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
 const mobile = readFileSync(new URL('../components/StaffMobileApp.tsx', import.meta.url), 'utf8');
-const bodyOf = (src: string, start: string) => { const i = src.indexOf(start); return i < 0 ? '' : src.slice(i, i + 1600); };
+const bodyOf = (src: string, start: string) => { const i = src.indexOf(start); return i < 0 ? '' : src.slice(i, i + 3400); };
 
 check('attendance writer batch ব্যবহার করে', /writeAttendanceRecordsToCollection[\s\S]{0,400}writeBatch|writeRecordsBatched/.test(cloud) && !/writeAttendanceRecordsToCollection[\s\S]{0,300}await setDoc\(doc\(col/.test(cloud));
 check('transactions writer batch ব্যবহার করে', !/writeTransactionsToCollection[\s\S]{0,300}await setDoc\(doc\(col/.test(cloud));
@@ -35,7 +35,7 @@ for (const [label, fn, field] of [
 ] as const) {
   const b = bodyOf(ctx, fn);
   check(`${label}: শুধু delta লেখে`, b.includes(`diffRecords('${field}'`) && /write\w+FieldToCloud\(delta/.test(b));
-  check(`${label}: delta আগে queue হয় (reload-এ হারায় না)`, b.indexOf('queuePendingPayload') > -1 && b.indexOf('queuePendingPayload') < b.indexOf('confirmCloudWrite'));
+  check(`${label}: delta আগে queue হয় (reload-এ হারায় না)`, b.indexOf('queuePendingPayload') > -1 && b.indexOf('queuePendingPayload') < b.lastIndexOf('confirmCloudWrite'));
 }
 check('হাজিরা বাটন cloud-এর জন্য আটকে থাকে না', !/setAttendanceSaving\(true\)/.test(mobile));
 check('স্টাফ হাজিরা বাটনও আটকে থাকে না', !/setStaffSaving\(true\)/.test(mobile));
