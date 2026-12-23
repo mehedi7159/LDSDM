@@ -400,6 +400,26 @@ export function visibleMarks(marks: MarkRecord[]): MarkRecord[] {
  * snapshot order puts first (23 Dec 2026: Class 8 ICT/English 2nd
  * corrections kept "reverting" to the older copy).
  */
+/** One pass over all marks -> latest record per student for one
+ * subject+exam. Entry screens used latestMarkFor per student per
+ * render: ~4,182 marks x 30 students x 3 counts per keystroke
+ * made phone typing hang (24 Dec 2026). Same rules as
+ * latestMarkFor: cleared skipped, latest updatedAt wins. */
+export function latestMarksByStudent(
+  marks: MarkRecord[],
+  subjectId: string,
+  examId: string
+): Map<string, MarkRecord> {
+  const byStudent = new Map<string, MarkRecord>();
+  for (const m of marks || []) {
+    if (isClearedMark(m)) continue;
+    if (m.subjectId !== subjectId || m.examId !== examId) continue;
+    const best = byStudent.get(m.studentId);
+    if (!best || String(m.updatedAt || '') >= String(best.updatedAt || '')) byStudent.set(m.studentId, m);
+  }
+  return byStudent;
+}
+
 export function latestMarkFor(
   marks: MarkRecord[],
   studentId: string,

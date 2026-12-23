@@ -10,7 +10,7 @@ import { isMarkEntryAllowedForExam } from '../services/markEntryGate';
 import { CheckCircle2, Loader2, Sparkles, AlertTriangle, Lock, UserCheck, ShieldAlert, Save, Users, UserPlus, BookOpen, Plus, Award, AlertCircle, Printer } from 'lucide-react';
 import { UnconfirmedBadge } from './ui/UnconfirmedBadge';
 import { calculateSubjectGrade, calculateSubjectGradePoint } from '../services/gradingEngine';
-import { resolveEffectiveSubject, latestMarkFor } from '../services/examService';
+import { resolveEffectiveSubject, latestMarksByStudent } from '../services/examService';
 import { EmptyState } from './ui/EmptyState';
 import { shouldAutoAdvance, parsePasteColumn, matchesMarksSearch, compareStudentId, normalizeMarkInput } from '../services/marksEntryUx';
 import { PageHeader } from './ui/PageHeader';
@@ -284,6 +284,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
     const updates: (Omit<MarkRecord, 'id'> & { id?: string })[] = [];
     const remainingPending: Record<string, EditableMark> = {};
 
+    const existingByStudent = latestMarksByStudent(marks, effectiveSubject.id, selectedExamId);
     studentIds.forEach(studentId => {
       const markData = pendingUpdatesRef.current[studentId];
       if (!markData) return;
@@ -309,7 +310,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
         && (markData.mcq === '' || markData.mcq === undefined)
         && (markData.practical === '' || markData.practical === undefined);
       if (allBlank || componentBlank) {
-        const existing = latestMarkFor(marks, studentId, effectiveSubject.id, selectedExamId);
+        const existing = existingByStudent.get(studentId);
         if (existing) updates.push({
           id: existing.id, studentId, subjectId: effectiveSubject.id, examId: selectedExamId,
           obtained: 0, isAbsent: false, status: 'CLEARED',
@@ -440,8 +441,9 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
 
     const initialMarks: Record<string, EditableMark> = {};
     if (currentSubject && selectedExamId) {
+      const existingByStudent = latestMarksByStudent(marks, currentSubject.id, selectedExamId);
       enrolledStudents.forEach(student => {
-        const existing = latestMarkFor(marks, student.id, currentSubject.id, selectedExamId);
+        const existing = existingByStudent.get(student.id);
         initialMarks[student.id] = {
           obtained: existing ? existing.obtained : '',
           cq: existing?.obtainedCQ ?? '',
@@ -504,7 +506,9 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
       } else {
         setSaveStatus('saving');
         if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-        const delay = field === 'isAbsent' ? 50 : 350;
+        // 2s quiet before autosave: 350ms fired the whole save chain
+        // (cloud confirm + portal rebuild) between students while typing.
+        const delay = field === 'isAbsent' ? 350 : 2000;
         saveTimeoutRef.current = setTimeout(() => {
           flushPendingSave();
         }, delay);
