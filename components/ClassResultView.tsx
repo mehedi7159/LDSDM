@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { Download, Loader2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Exam } from '../types';
 import { calculateTotalGPA, formatNumber, getConsolidatedMark, shortenSubjectName, toBengali } from '../services/utils';
@@ -13,6 +14,58 @@ interface Props {
 export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
   const { schoolProfile, students, subjects, marks, t, language, exams } = useApp();
   const [sortBy, setSortBy] = useState<'merit' | 'name' | 'id'>('merit');
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
+  // PDF download (Sagor 23 Dec): same html2canvas + jsPDF pattern as
+  // DuesPrintModal, lazy-loaded on tap. Capturing the sheet element
+  // itself means the chosen sort, class/exam title, summary and
+  // signatures all ride along; controls are data-html2canvas-ignore.
+  const handleDownloadPdf = async () => {
+    if (!sheetRef.current || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    try {
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import('html2canvas'),
+        import('jspdf'),
+      ]);
+      const element = sheetRef.current;
+      const canvas = await html2canvas(element, {
+        scale: 2.0,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+        scrollX: 0,
+        scrollY: 0,
+        // Wide table on a narrow phone: capture the full scroll width,
+        // not just the visible slice.
+        windowWidth: Math.max(element.scrollWidth, document.documentElement.offsetWidth),
+      });
+      const imgData = canvas.toDataURL('image/jpeg', 0.98);
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pdfWidth = 297;
+      const pageHeight = 210;
+      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+      let heightLeft = pdfHeight;
+      let position = 0;
+      pdf.addImage(imgData, 'JPEG', 0, position, pdfWidth, pdfHeight);
+      heightLeft -= pageHeight;
+      while (heightLeft > 5) {
+        position = heightLeft - pdfHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, 'JPEG', 0, position, pdfWidth, pdfHeight);
+        heightLeft -= pageHeight;
+      }
+      const safe = (s: string) => s.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'sheet';
+      pdf.save(`Tabulation_${safe(exam.name)}_${safe(classLevel)}_${sortBy}.pdf`);
+    } catch (err) {
+      console.error('Tabulation PDF download error, fallback to print:', err);
+      window.print();
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
   const classStudents = students
     .filter(s => s.classLevel === classLevel && s.status === 'Active' && !s.isFormer);
@@ -103,8 +156,9 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
       : 'text-[12px]';
 
   return (
-    <div 
-      id="tabulation-sheet-inner" 
+    <div
+      ref={sheetRef}
+      id="tabulation-sheet-inner"
       className={`bg-white text-black print:border-none print:shadow-none p-3 sm:p-4 w-full ${fontClass}`}
       style={{ boxSizing: 'border-box' }}
     >
@@ -134,7 +188,7 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
              </p>
              
              {/* Controls (Hidden in Print & PDF) */}
-             <div className="mt-2 flex justify-center gap-4 print:hidden" data-html2canvas-ignore="true">
+             <div className="mt-2 flex flex-wrap justify-center items-center gap-x-4 gap-y-2 print:hidden" data-html2canvas-ignore="true">
                 <span className="text-xs font-semibold text-gray-600">বাছাই (Sort By):</span>
                 <label className="flex items-center gap-1 text-xs cursor-pointer font-medium">
                     <input type="radio" name="sortBy" value="merit" checked={sortBy === 'merit'} onChange={() => setSortBy('merit')} /> মেধা ক্রম (Merit)
@@ -145,6 +199,15 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
                 <label className="flex items-center gap-1 text-xs cursor-pointer font-medium">
                     <input type="radio" name="sortBy" value="name" checked={sortBy === 'name'} onChange={() => setSortBy('name')} /> নাম (Name)
                 </label>
+                <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={isDownloadingPdf}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-60 text-white transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                    {isDownloadingPdf ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                    <span>{language === 'bn' ? 'PDF ডাউনলোড' : 'Download PDF'}</span>
+                </button>
              </div>
         </div>
 
