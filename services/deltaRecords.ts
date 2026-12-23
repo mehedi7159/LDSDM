@@ -26,6 +26,13 @@ export function diffChangedRecords(
   keyFn: (r: any) => string,
   trashedIds?: Set<string>,
 ): any[] {
+  // Fast path (23 Dec 2026, phone yellow-dot): snapshot-applied
+  // state and the confirmed baseline share record objects, and a
+  // local edit replaces only the edited records — identical
+  // reference means identical record, so skip the recursive
+  // stableStringify that made every auto-sync diff stringify
+  // thousands of unchanged marks/attendance records on the phone.
+  if (confirmed === current) return [];
   const byKey = new Map<string, any>();
   (confirmed || []).forEach((r) => {
     const k = r ? keyFn(r) : '';
@@ -37,6 +44,7 @@ export function diffChangedRecords(
     if (trashedIds?.has(k)) return false; // anti-resurrection: trash never diffs back to cloud
     const prev = byKey.get(k);
     if (!prev) return true;
+    if (prev === r) return false;
     return stableStringify(prev) !== stableStringify(r);
   });
 }
