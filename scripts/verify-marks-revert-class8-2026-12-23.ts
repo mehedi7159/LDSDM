@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import { applyBuiltMarks, latestMarkFor, buildUpsertMarkPayload } from '../services/examService';
+import { applyBuiltMarks, latestMarkFor, buildUpsertMarkPayload, visibleMarks, isClearedMark } from '../services/examService';
 import { diffChangedRecords } from '../services/deltaRecords';
 
 let pass = 0, fail = 0;
@@ -59,6 +59,67 @@ ok('মোবাইল এন্ট্রি latestMarkFor পড়ে', mobile
 ok('মোবাইল unsaved edit স্ন্যাপশটে মুছে যায় না (dirty guard)', mobile.includes('marksDirtyRef'));
 const desktop = fs.readFileSync('components/MarksEntry.tsx', 'utf8');
 ok('ডেস্কটপ এন্ট্রি latestMarkFor পড়ে', desktop.includes('latestMarkFor('));
+
+// কেটে আবার এন্ট্রি (সাগর, 23 Dec সন্ধ্যা): ঘর ফাঁকা করে সেভ করলে
+// রেকর্ডটা CLEARED চিহ্ন পাবে — পুরনো মান ফিরবে না, শূন্য-ফেলও হবে
+// না, ফলাফলে নম্বর-ওঠেনি হিসেবে থাকবে। ডুপ্লিকেটের সব কপিতে যাবে।
+const { mark: cleared } = buildUpsertMarkPayload(
+  { studentId: 'st1', subjectId: 'sub-ict-8', examId: 'annual', obtained: 0, isAbsent: false, status: 'CLEARED', total: 50, fullMarks: 50, passMarks: 17 } as any,
+  dupRec, subject, undefined, undefined,
+);
+ok('কাটা রেকর্ড CLEARED চিহ্ন পায়', !!cleared && isClearedMark(cleared));
+ok('কাটা রেকর্ডে গ্রেড/পয়েন্ট নেই (ফেল নয়)', !!cleared && cleared.grade === undefined && cleared.gradePoint === undefined);
+const clearedMerged = applyBuiltMarks(cloud, cleared ? [cleared] : []);
+ok('কাটা ডুপ্লিকেটের সব কপিতে যায়', clearedMerged.length === 2 && clearedMerged.every(m => isClearedMark(m)));
+ok('কাটার পর এন্ট্রি পেজ ফাঁকা দেখে (latestMarkFor undefined)', latestMarkFor(clearedMerged, 'st1', 'sub-ict-8', 'annual') === undefined);
+ok('visibleMarks কাটা রেকর্ড বাদ দেয়', visibleMarks(clearedMerged).length === 0);
+const clearedDelta = diffChangedRecords(cloud, clearedMerged, (r: any) => String(r.id));
+ok('কাটার delta দুটো id-ই ক্লাউডে পাঠায়', clearedDelta.length === 2);
+
+// কাটার পর আবার এন্ট্রি: নতুন নম্বর থাকে, কাটা চিহ্ন থাকে না।
+const { mark: reentered } = buildUpsertMarkPayload(
+  { studentId: 'st1', subjectId: 'sub-ict-8', examId: 'annual', obtained: 33, total: 50, fullMarks: 50, passMarks: 17 } as any,
+  undefined, subject, undefined, undefined,
+);
+ok('আবার এন্ট্রিতে status SUBMITTED', reentered?.status === 'SUBMITTED' && reentered?.obtained === 33);
+const reMerged = applyBuiltMarks(clearedMerged, reentered ? [reentered] : []);
+ok('আবার এন্ট্রির পর সব কপিতে নতুন নম্বর', reMerged.every(m => m.obtained === 33 && !isClearedMark(m)));
+ok('আবার এন্ট্রির পর latestMarkFor নতুনটা দেয়', latestMarkFor(reMerged, 'st1', 'sub-ict-8', 'annual')?.obtained === 33);
+
+// অনুপস্থিত ↔ নম্বর: দুই দিকেই চিহ্ন ঠিকমতো বদলায়।
+const { mark: absentMark } = buildUpsertMarkPayload(
+  { studentId: 'st1', subjectId: 'sub-ict-8', examId: 'annual', obtained: 0, isAbsent: true, total: 50, fullMarks: 50, passMarks: 17 } as any,
+  dupRec, subject, undefined, undefined,
+);
+ok('নম্বর থেকে অনুপস্থিত হয়', absentMark?.isAbsent === true && absentMark?.obtained === 0);
+const { mark: backToMark } = buildUpsertMarkPayload(
+  { studentId: 'st1', subjectId: 'sub-ict-8', examId: 'annual', obtained: 28, isAbsent: false, total: 50, fullMarks: 50, passMarks: 17 } as any,
+  absentMark || undefined, subject, undefined, undefined,
+);
+ok('অনুপস্থিত থেকে নম্বরে ফেরে', backToMark?.isAbsent === false && backToMark?.obtained === 28);
+
+// অংশভিত্তিক: এক অংশ কেটে বাকিটা থাকলে মোট বাকি অংশেরই হয়,
+// কাটা অংশ undefined (পুরনো অংশ ফেরে না)।
+const compSubject: any = { ...subject, hasCQ: true, hasMCQ: true, cqMarks: 30, mcqMarks: 20 };
+const compExisting: any = { ...dupRec, obtained: 40, obtainedCQ: 25, obtainedMCQ: 15 };
+const { mark: compCut } = buildUpsertMarkPayload(
+  { studentId: 'st1', subjectId: 'sub-ict-8', examId: 'annual', obtained: 15, obtainedMCQ: 15, total: 50, fullMarks: 50, passMarks: 17 } as any,
+  compExisting, compSubject, undefined, undefined,
+);
+ok('এক অংশ কাটলে সেই অংশ ফাঁকা, মোট বাকিটার', compCut?.obtainedCQ === undefined && compCut?.obtained === 15);
+
+// সেভের পথগুলো কাটা পাঠায় কিনা (source pin)।
+ok('মোবাইল ফাঁকা ঘরে CLEARED পাঠায়', mobile.includes("status: 'CLEARED'"));
+ok('ডেস্কটপ ফাঁকা ঘরে CLEARED পাঠায়', desktop.includes("status: 'CLEARED'"));
+ok('AppContext state-এ visibleMarks ছাঁকে', ctx.includes('visibleMarks('));
+
+// সেভ বাটন নীরব নয় (সাগর, 23 Dec সন্ধ্যা): সফল বার্তা বাটনের
+// কাছেও দেখাবে (আগে শুধু পেজের ওপরে ছিল, তালিকার শেষে বাটন
+// চাপলে কিছুই দেখা যেত না), সব ঘর ফাঁকা হলে কারণ দেখাবে, আর
+// সেভ চলাকালে বাটন 'সংরক্ষণ হচ্ছে…' দেখাবে।
+ok('সেভের ফল বাটনের কাছে দেখায়', mobile.includes('data-marks-save-result'));
+ok('সব ঘর ফাঁকা হলে নীরব নয়, কারণ দেখায়', mobile.includes('কোনো ঘরে নম্বর নেই'));
+ok('সেভ বাটন cloud-এর জন্য আটকে থাকে না (instant)', !mobile.includes('setMarksSaving(true)'));
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

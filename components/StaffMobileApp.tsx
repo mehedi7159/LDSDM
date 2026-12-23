@@ -1516,7 +1516,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // means 'saved on this device, syncing' — never a false 'saved to
   // cloud'.
   const handleSaveMarks = () => {
-    if (!canEnterMarks) return; // Permission gate: admin has not enabled entry
+    if (!canEnterMarks) {
+      setMarksClosedNotice(isEn ? 'Marks entry is closed — nothing was saved.' : 'নম্বর এন্ট্রি বন্ধ আছে — কিছুই সংরক্ষণ হয়নি।');
+      return;
+    }
     // Admin switch gate: a closed exam cannot be saved, even from a
     // form opened before admin closed it. The closed notice is on
     // screen; this is defense in depth — but it must SAY so, never
@@ -1551,7 +1554,15 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       // পূর্ণমানের বেশি অংশও বাতিল — clamp কখনো নয়।
       if (selectedComponentSpecs.length > 0) {
         const comp = componentTotal(componentInputMap[st.id] || {}, selectedComponentSpecs);
-        if (comp.untouched) return;
+        if (comp.untouched) {
+          // All parts cut blank over an existing entry = clear it
+          // (tombstone), never leave the old mark to resurface.
+          if (existing0) markRecordsToUpdate.push({
+            id: existing0.id, studentId: st.id, subjectId: selectedSubjectId, examId: selectedExamId,
+            obtained: 0, isAbsent: false, status: 'CLEARED', total: fullMarks, fullMarks, passMarks,
+          });
+          return;
+        }
         if (comp.error || comp.incomplete) {
           rejected.push(`${st.name} (${comp.error || 'সব অংশের নম্বর দিন'})`);
           return;
@@ -1574,7 +1585,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         return;
       }
       const val = marksInputMap[st.id];
-      if (val !== undefined && val !== '') {
+      if (val === '' && existing0) {
+        // Cut back to blank over an existing entry = clear it.
+        markRecordsToUpdate.push({
+          id: existing0.id, studentId: st.id, subjectId: selectedSubjectId, examId: selectedExamId,
+          obtained: 0, isAbsent: false, status: 'CLEARED', total: fullMarks, fullMarks, passMarks,
+        });
+      } else if (val !== undefined && val !== '') {
         const numVal = Number(val);
         // Never clamp: a value outside 0..fullMarks is refused and
         // named, not silently squeezed into range.
@@ -1606,14 +1623,32 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
       setMarksRejectedNotice(null);
     }
 
+    if (markRecordsToUpdate.length === 0) {
+      // Never a silent dead button: say why nothing saved.
+      if (rejected.length === 0) {
+        setMarksRejectedNotice(isEn
+          ? 'Nothing was saved — no mark in any box. Type a mark (or mark absent), then save.'
+          : 'সংরক্ষণ হয়নি — কোনো ঘরে নম্বর নেই। নম্বর বসিয়ে (বা অনুপস্থিত দিয়ে) আবার সংরক্ষণ চাপুন।');
+      }
+      return;
+    }
     if (markRecordsToUpdate.length > 0) {
       // bulkUpdateMarks returns marks null when the exam is closed by
       // admin — then nothing is confirmed and no success is shown; say
       // so. Rejected rows (over-full, finalized/locked) are skipped, not
       // saved raw — their errors are shown, the valid rows still save.
-      const result = bulkUpdateMarks(markRecordsToUpdate);
+      let result: ReturnType<typeof bulkUpdateMarks>;
+      try {
+        result = bulkUpdateMarks(markRecordsToUpdate);
+      } catch (err) {
+        console.error('Marks save failed:', err);
+        setMarksSaving(false);
+        setMarksCloudFailure(MARKS_CLOUD_FAILURE_MESSAGE);
+        return;
+      }
       const nextMarks = result.marks;
       if (!nextMarks) {
+        setMarksSaving(false);
         setMarksClosedNotice(isEn ? 'Marks entry for this exam is closed by the admin — nothing was saved. Ask the admin to open entry again.' : 'এডমিন এই পরীক্ষার মার্ক এন্ট্রি বন্ধ রেখেছেন — কিছুই সংরক্ষণ হয়নি। আবার এন্ট্রি করতে এডমিনকে খুলে দিতে বলুন।');
         return;
       }
@@ -5912,6 +5947,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               {marksRejectedNotice && (
                 <div className="mx-1 mt-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold">
                   <span>{marksRejectedNotice}</span>
+                </div>
+              )}
+
+              {saveSuccessNotice && (
+                <div data-marks-save-result="1" className="mx-1 mt-3 p-3 rounded-2xl bg-[#d1fae5] dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-[#065f46] dark:text-emerald-300 text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 size={16} className="text-[#059669] shrink-0" />
+                  <span>{saveSuccessNotice}</span>
                 </div>
               )}
 

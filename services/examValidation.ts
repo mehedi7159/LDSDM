@@ -18,7 +18,7 @@ import {
 import { Student } from '../types/student';
 
 const VALID_EXAM_STATUSES = new Set(['DRAFT', 'SCHEDULED', 'MARKS_ENTRY', 'FINALIZED', 'ARCHIVED']);
-const VALID_MARK_STATUSES = new Set(['DRAFT', 'SUBMITTED', 'LOCKED', 'FINALIZED']);
+const VALID_MARK_STATUSES = new Set(['DRAFT', 'SUBMITTED', 'LOCKED', 'FINALIZED', 'CLEARED']);
 
 /**
  * Validates Exam Configuration

@@ -335,11 +335,15 @@ export function buildUpsertMarkPayload(
   // is a schedule-time copy that goes stale when the subject is edited.
   const fullMarks = subject?.fullMarks ?? examSubject?.fullMarks ?? input.total ?? input.fullMarks ?? 100;
   const passMarks = subject?.passMarks ?? examSubject?.passMarks ?? input.passMarks ?? 33;
-  const isAbsent = !!input.isAbsent;
+  // Cleared (entry cut back to blank): a tombstone, not a zero — the
+  // record stays for cloud delta/duplicate rewrite but counts as
+  // not-entered everywhere (visibleMarks filters it out of state).
+  const isCleared = input.status === 'CLEARED';
+  const isAbsent = !isCleared && !!input.isAbsent;
 
   // Calculate total obtained accurately
   let obtained = 0;
-  if (!isAbsent) {
+  if (!isAbsent && !isCleared) {
     if (input.obtainedCQ !== undefined || input.obtainedMCQ !== undefined || input.obtainedPractical !== undefined) {
       obtained = (Number(input.obtainedCQ) || 0) + (Number(input.obtainedMCQ) || 0) + (Number(input.obtainedPractical) || 0);
     } else {
@@ -347,8 +351,8 @@ export function buildUpsertMarkPayload(
     }
   }
 
-  const grade = calculateSubjectGrade(obtained, fullMarks, undefined, isAbsent, passMarks);
-  const gradePoint = calculateSubjectGradePoint(obtained, fullMarks, undefined, isAbsent, passMarks);
+  const grade = isCleared ? undefined : calculateSubjectGrade(obtained, fullMarks, undefined, isAbsent, passMarks);
+  const gradePoint = isCleared ? undefined : calculateSubjectGradePoint(obtained, fullMarks, undefined, isAbsent, passMarks);
 
   const mark: MarkRecord = {
     ...existingMark,
@@ -356,9 +360,9 @@ export function buildUpsertMarkPayload(
     id: stableId,
     institutionId: input.institutionId || existingMark?.institutionId || institutionId,
     obtained,
-    obtainedCQ: input.obtainedCQ !== undefined && !isAbsent ? Number(input.obtainedCQ) : undefined,
-    obtainedMCQ: input.obtainedMCQ !== undefined && !isAbsent ? Number(input.obtainedMCQ) : undefined,
-    obtainedPractical: input.obtainedPractical !== undefined && !isAbsent ? Number(input.obtainedPractical) : undefined,
+    obtainedCQ: input.obtainedCQ !== undefined && !isAbsent && !isCleared ? Number(input.obtainedCQ) : undefined,
+    obtainedMCQ: input.obtainedMCQ !== undefined && !isAbsent && !isCleared ? Number(input.obtainedMCQ) : undefined,
+    obtainedPractical: input.obtainedPractical !== undefined && !isAbsent && !isCleared ? Number(input.obtainedPractical) : undefined,
     total: fullMarks,
     fullMarks,
     passMarks,
@@ -366,7 +370,8 @@ export function buildUpsertMarkPayload(
     absentReason: isAbsent ? input.absentReason : undefined,
     grade,
     gradePoint,
-    status: input.status || existingMark?.status || 'SUBMITTED',
+    // Re-entry over a cleared tombstone is a fresh submission.
+    status: input.status || (existingMark?.status === 'CLEARED' ? 'SUBMITTED' : existingMark?.status) || 'SUBMITTED',
     enteredBy: existingMark?.enteredBy || actor?.uid || 'system',
     updatedBy: actor?.uid || 'system',
     createdAt: existingMark?.createdAt || now,
@@ -374,6 +379,17 @@ export function buildUpsertMarkPayload(
   };
 
   return { mark };
+}
+
+/** Entry cut back to blank: tombstone record, counts as not-entered. */
+export function isClearedMark(m?: MarkRecord | null): boolean {
+  return m?.status === 'CLEARED';
+}
+
+/** Marks state/results see only real entries; cleared tombstones stay
+ *  in the cloud list (baseline/delta) but never in app state. */
+export function visibleMarks(marks: MarkRecord[]): MarkRecord[] {
+  return (marks || []).filter(m => !isClearedMark(m));
 }
 
 /**
@@ -392,6 +408,7 @@ export function latestMarkFor(
 ): MarkRecord | undefined {
   let best: MarkRecord | undefined;
   for (const m of marks || []) {
+    if (isClearedMark(m)) continue;
     if (m.studentId !== studentId || m.subjectId !== subjectId || m.examId !== examId) continue;
     if (!best || String(m.updatedAt || '') >= String(best.updatedAt || '')) best = m;
   }
