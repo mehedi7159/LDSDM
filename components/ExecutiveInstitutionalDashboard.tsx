@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { useApp } from '../context/AppContext';
+import { compareMeritOrder } from '../services/meritOrder';
 import { 
   GraduationCap, 
   Calendar, 
@@ -145,10 +146,7 @@ export const ExecutiveInstitutionalDashboard: React.FC<ExecutiveDashboardProps> 
 
     // Sort by Merit for Top Achievers
     const sorted = [...rate.results].sort((a, b) => {
-      if (a.isFail && !b.isFail) return 1;
-      if (!a.isFail && b.isFail) return -1;
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.totalMarks - a.totalMarks;
+      return compareMeritOrder(a, b);
     });
 
     return {

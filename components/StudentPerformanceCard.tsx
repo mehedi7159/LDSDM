@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { compareMeritOrder } from '../services/meritOrder';
 import { 
   UserCheck, 
   TrendingUp, 
@@ -181,11 +182,8 @@ export const StudentPerformanceCard: React.FC<StudentPerformanceCardProps> = ({
       const classmates = students.filter(s => s.classLevel === currentStudent.classLevel && s.status !== 'Former');
       const classmatesScores = classmates.map(c => {
         const cGpa = calculateTotalGPA(studentClassSubjects, marks, c.id, exam.id, c.group, exams);
-        return { studentId: c.id, totalMarks: cGpa.totalMarks, gpa: cGpa.gpa };
-      }).sort((a, b) => {
-        if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-        return b.totalMarks - a.totalMarks;
-      });
+        return { studentId: c.id, totalMarks: cGpa.totalMarks, gpa: cGpa.gpa, isFail: cGpa.isFail, failCount: cGpa.failCount };
+      }).sort((a, b) => compareMeritOrder(a, b, currentStudent.classLevel));
 
       const rankIndex = classmatesScores.findIndex(c => c.studentId === currentStudent.id);
       const rank = rankIndex !== -1 ? rankIndex + 1 : null;

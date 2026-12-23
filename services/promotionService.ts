@@ -14,6 +14,7 @@ import {
   PromotionHistoryRecord 
 } from '../types/promotion';
 import { calculateStudentExamSummary } from './gradingEngine';
+import { compareMeritOrder, compareMeritScore } from './meritOrder';
 import { logAuditEvent } from './auditLog';
 
 export const CANONICAL_PRIMARY_INSTITUTION_ID = 'inst_madrasah_primary';
@@ -138,25 +139,18 @@ export function computeClassExamPerformance(
     });
   });
 
-  // Sort by merit: Passed students first, higher GPA, higher total marks, then current roll
+  // Sort by merit (Sagor 23 Dec): passed first; Play–Class 5 by
+  // total, Class 6–10 by GPA; then fewer failed subjects, roll.
   evaluations.sort((a, b) => {
-    // 1. Passed before failed
-    if (a.isPassed !== b.isPassed) {
-      return a.isPassed ? -1 : 1;
-    }
-    // 2. Higher GPA first
-    if (b.gpa !== a.gpa) {
-      return b.gpa - a.gpa;
-    }
-    // 3. Higher Total Marks first
-    if (b.totalObtained !== a.totalObtained) {
-      return b.totalObtained - a.totalObtained;
-    }
-    // 4. Fewer failed subjects
+    const merit = compareMeritOrder(
+      { totalMarks: a.totalObtained, gpa: a.gpa, isFail: !a.isPassed },
+      { totalMarks: b.totalObtained, gpa: b.gpa, isFail: !b.isPassed },
+      sourceClassIdentifier,
+    );
+    if (merit !== 0) return merit;
     if (a.failedSubjectCount !== b.failedSubjectCount) {
       return a.failedSubjectCount - b.failedSubjectCount;
     }
-    // 5. Existing roll number
     return a.currentRoll - b.currentRoll;
   });
 
@@ -268,12 +262,12 @@ export function recalculateRollNumbers(
       const rankA = a.examSummary?.meritRank ?? 9999;
       const rankB = b.examSummary?.meritRank ?? 9999;
       if (rankA !== rankB) return rankA - rankB;
-      const gpaA = a.examSummary?.gpa ?? 0;
-      const gpaB = b.examSummary?.gpa ?? 0;
-      if (gpaB !== gpaA) return gpaB - gpaA;
-      const marksA = a.examSummary?.totalObtained ?? 0;
-      const marksB = b.examSummary?.totalObtained ?? 0;
-      if (marksB !== marksA) return marksB - marksA;
+      const merit = compareMeritScore(
+        { totalMarks: a.examSummary?.totalObtained ?? 0, gpa: a.examSummary?.gpa ?? 0 },
+        { totalMarks: b.examSummary?.totalObtained ?? 0, gpa: b.examSummary?.gpa ?? 0 },
+        a.sourceClassLevel,
+      );
+      if (merit !== 0) return merit;
       const rollA = parseInt(a.currentRoll || '9999', 10);
       const rollB = parseInt(b.currentRoll || '9999', 10);
       return rollA - rollB;

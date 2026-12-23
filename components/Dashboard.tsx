@@ -1,4 +1,5 @@
 import { SUPER_ADMIN_EMAIL } from '../services/appConfig';
+import { compareMeritOrder } from '../services/meritOrder';
 import { upcomingItems, bnDateLong, toBnDigits } from '../services/academicCalendarGrid';
 import React, { useState, useEffect, useMemo, memo, Suspense } from 'react';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
@@ -806,10 +807,7 @@ export const Dashboard = () => {
 
     // Sorted top performers
     const sortedPerformers = [...performers].sort((a, b) => {
-      if (a.isFail && !b.isFail) return 1;
-      if (!a.isFail && b.isFail) return -1;
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.totalMarks - a.totalMarks;
+      return compareMeritOrder(a, b);
     });
 
     // At-Risk students

@@ -7,6 +7,7 @@
 import { Student, Exam, SchoolProfile, MarkRecord, Subject } from '../types';
 import { calculateTotalGPA, formatNumber } from './utils';
 import { studentCountedInExamResults } from './examPassRate';
+import { compareMeritOrder } from './meritOrder';
 
 export interface SmsGatewayConfig {
   provider: 'direct_device' | 'greenweb' | 'bulksmsbd' | 'sslwireless' | 'alpha' | 'custom_webhook';
@@ -132,12 +133,11 @@ export function generateStudentResultSmsData(params: {
         gpa: stats.isFail ? 0 : stats.gpa, 
         fail: stats.isFail 
       };
-    }).sort((a, b) => {
-      if (a.fail && !b.fail) return 1;
-      if (!a.fail && b.fail) return -1;
-      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-      return b.total - a.total;
-    });
+    }).sort((a, b) => compareMeritOrder(
+      { totalMarks: a.total, gpa: a.gpa, isFail: a.fail },
+      { totalMarks: b.total, gpa: b.gpa, isFail: b.fail },
+      student.classLevel,
+    ));
 
     const pos = rankList.findIndex(item => item.id === student.id);
     if (pos >= 0) {
