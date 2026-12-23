@@ -82,7 +82,7 @@ import { generateSampleMadrashaData, generateSampleFinanceData, defaultFeeStruct
 import { db, auth, googleProvider, setCachedGoogleAccessToken, clearCachedGoogleAccessToken, getCachedGoogleAccessToken, isCachedGoogleAccessTokenDrive } from '../services/firebase';
 import { provisionStaffFirebaseUser, createPrimaryFirebaseUser, isStaffProvisioningRole, shouldHealPortalLogin, resolveCredentialSyncNeed, getStaffCanonicalEmail } from '../services/staffProvisioning';
 import { syncStaffCredentialToFirebase, type StaffCredentialSyncStatus } from '../services/staffCredentialSync';
-import { doc, onSnapshot, setDoc, getDoc, collection } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, getDoc, getDocFromServer, collection } from 'firebase/firestore';
 import { 
   signInWithPopup, 
   signOut, 
@@ -191,6 +191,7 @@ import {
   type CloudConfirmResult,
 } from '../services/cloudConfirm';
 import { diffChangedRecords } from '../services/deltaRecords';
+import { SYNC_FEED_GROUPS, unsettledFeedKeys, type SyncFeedKey } from '../services/syncStatusDot';
 import { migrateNoticesToCollection, migrateFieldToCollection, trashCollectionTakeoverList, migrateSettingsToCollection, attendanceRecordKey } from '../services/migrationSplit';
 import { startAdmissionApplicationsCloudSync } from '../services/admissionApplicationsService';
 import { startGuardianMessagesCloudSync } from '../services/guardianMessagesService';
@@ -337,6 +338,12 @@ interface AppState {
   // copy's age (ms since epoch, null when never stamped).
   dataSource: 'cache' | 'live' | 'empty';
   cacheSavedAt: number | null;
+  // 23 Dec 2026 (boot yellow dot): serverContact = a server read
+  // actually answered this session (cache snapshots cannot fake
+  // it); unsettledFeeds = feed groups whose first snapshot has
+  // not landed yet, named in the sync-dot popover.
+  serverContact: boolean;
+  unsettledFeeds: SyncFeedKey[];
   mode: AppMode;
   isAdmin: boolean;
   authUser: User | null;
@@ -1106,6 +1113,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // while the local copy is showing, 'live' once the feeds settled
   // with a snapshot, 'empty' when there is no local copy at all.
   const [cloudHydrated, setCloudHydrated] = useState(false);
+  const [serverContact, setServerContact] = useState(false);
+  const [unsettledFeeds, setUnsettledFeeds] = useState<SyncFeedKey[]>(() =>
+    SYNC_FEED_GROUPS.map(g => g.key)
+  );
   const [cloudHydrationTimedOut, setCloudHydrationTimedOut] = useState(false);
   // Boot-time cache presence (first render only — the lists are the
   // localStorage mirrors until the first snapshot replaces them).
@@ -1904,22 +1915,24 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // The 4 Nov 2026 lesson still stands: never gate a write or a
   // login verdict on the public feed's partial state — this helper
   // only ever reads the main-feed collection flags.
-  const allCollectionsSettled = (): boolean => {
-    return hasLoadedScheduleCollectionsRef.current
-      && hasLoadedAcademicCollectionsRef.current
-      && hasLoadedStudentsCollectionRef.current
-      && hasLoadedClassesCollectionsRef.current
-      && hasLoadedFeesCollectionsRef.current
-      && hasLoadedRemarksCollectionRef.current
-      && hasLoadedPromotionHistoryCollectionRef.current
-      && hasLoadedLeavesCollectionRef.current
-      && hasLoadedTransactionsCollectionRef.current
-      && hasLoadedMarksCollectionRef.current
-      && hasLoadedTrashCollectionRef.current
-      && hasLoadedSettingsCollectionRef.current
-      && hasLoadedAttendanceCollectionsRef.current
-      && hasLoadedStaffCollectionRef.current;
-  };
+  const feedSettledRecord = (): Record<SyncFeedKey, boolean> => ({
+    schedule: hasLoadedScheduleCollectionsRef.current,
+    academic: hasLoadedAcademicCollectionsRef.current,
+    students: hasLoadedStudentsCollectionRef.current,
+    classes: hasLoadedClassesCollectionsRef.current,
+    fees: hasLoadedFeesCollectionsRef.current,
+    remarks: hasLoadedRemarksCollectionRef.current,
+    promotionHistory: hasLoadedPromotionHistoryCollectionRef.current,
+    leaves: hasLoadedLeavesCollectionRef.current,
+    transactions: hasLoadedTransactionsCollectionRef.current,
+    marks: hasLoadedMarksCollectionRef.current,
+    trash: hasLoadedTrashCollectionRef.current,
+    settings: hasLoadedSettingsCollectionRef.current,
+    attendance: hasLoadedAttendanceCollectionsRef.current,
+    staff: hasLoadedStaffCollectionRef.current,
+  });
+  const allCollectionsSettled = (): boolean =>
+    unsettledFeedKeys(feedSettledRecord()).length === 0;
 
   // Cache-first (4 Dec 2026): hydration is a property of the settled
   // flags, not of the last snapshot — the last flag can settle via an
@@ -1927,6 +1940,10 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // strand the gate on the spinner until the 30 s red panel. Called
   // from applyRemoteData and from every mark*Settled function.
   const maybeSetHydrated = () => {
+    // Keep the popover's still-settling list honest on every
+    // settle, including the last one that flips hydration.
+    const unsettled = unsettledFeedKeys(feedSettledRecord());
+    setUnsettledFeeds(prev => (prev.join(',') === unsettled.join(',') ? prev : unsettled));
     if (cloudHydratedRef.current) return;
     if (feedKindRef.current === 'public' || !allCollectionsSettled()) return;
     // No snapshot and no saved copy: nothing to show — withhold
@@ -5125,6 +5142,41 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const t = setTimeout(() => setCloudHydrationTimedOut(true), 30000);
     return () => clearTimeout(t);
   }, [cloudHydrated]);
+
+  // Boot server-contact probe (23 Dec 2026, phone yellow 30s+
+  // after opening): the sync dot may go green on the saved copy
+  // once the server has actually answered and the queue is empty,
+  // without waiting for all 14 feed groups to settle. One server
+  // read of the settings doc proves contact — a cache snapshot
+  // cannot fake it, and permission-denied also proves the server
+  // answered. Only for a signed-in session with a saved copy
+  // (the only case the boot-green path applies to); retries
+  // quietly while offline, stops on contact or hydration. This
+  // never touches the write gate: writes still wait for
+  // cloudHydrated (every feed settled) exactly as before.
+  useEffect(() => {
+    if (cloudHydrated || serverContact || !bootHasCacheRef.current) return;
+    let hasSession = false;
+    try {
+      hasSession = !!(
+        localStorage.getItem('madrasha_active_auth_session') ||
+        localStorage.getItem('madrasha_active_app_user_id')
+      );
+    } catch { /* no session */ }
+    if (!hasSession) return;
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        await getDocFromServer(settingsDocRef());
+        if (!cancelled) setServerContact(true);
+      } catch (err: any) {
+        if (!cancelled && err?.code === 'permission-denied') setServerContact(true);
+      }
+    };
+    void probe();
+    const t = setInterval(() => { void probe(); }, 15000);
+    return () => { cancelled = true; clearInterval(t); };
+  }, [cloudHydrated, serverContact]);
 
   // Phase 1 (sync hardening, 4 Nov 2026): the auto-sync is now a
   // DIFF/UNION-ONLY propagator. It compares each slice against the
@@ -9522,6 +9574,8 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       cloudHydrationTimedOut,
       dataSource,
       cacheSavedAt,
+      serverContact,
+      unsettledFeeds,
       mode,
       isAdmin,
       authUser,
