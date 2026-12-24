@@ -590,7 +590,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
         return `
           <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
             <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:700;">${rollText}</td>
-            <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-family:monospace;">${idText}</td>
+            <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-family:'Anek Bangla',sans-serif;">${idText}</td>
             <td style="border:1px solid #334155;padding:5px 8px;text-align:left;font-weight:600;">${nameText}</td>
             ${hasCQ ? `<td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${cqText}</td>` : ''}
             ${hasMCQ ? `<td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${mcqText}</td>` : ''}
