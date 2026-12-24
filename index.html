@@ -21,7 +21,7 @@
     <link rel="preconnect" href="https://securetoken.googleapis.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" />
     <script>
       // First-paint theme: apply the saved accent + dark preference
       // before the splash paints, so the loading page already wears
@@ -87,12 +87,10 @@
         --bangla-font: 'Anek Bangla', sans-serif;
         --bangla-num-font: 'Anek Bangla', sans-serif;
         /* On-screen UI font: Anek Bangla first (system rule since 24 Oct
-           2026), Inter second for Latin. Bengali glyphs and digits
-           render with Anek Bangla (crystal-clear, never clips numbers).
-           NOTE: App.tsx re-sets --ui-font at runtime from the saved
-           schoolProfile.uiFont (currently 'Tiro Bangla' in the cloud
-           profile) — that saved choice still wins live; this is the
-           default / first-paint stack. */
+           2026, restored system-wide 24 Dec 2026), Inter second for Latin.
+           Bengali glyphs and digits render with Anek Bangla (crystal-clear,
+           never clips numbers). App.tsx sets the same stack at runtime,
+           ignoring any older saved font name in the school profile. */
         --ui-font: 'Anek Bangla', 'Inter', sans-serif;
       }
 

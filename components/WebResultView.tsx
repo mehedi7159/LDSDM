@@ -373,7 +373,7 @@ export const WebResultView: React.FC = () => {
       const rowsHtml = filteredClassResults.map((item, idx) => `
         <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
           <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:800;">#${escapeHtml(toBanglaDigits(item.rank))}</td>
-          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-family:monospace;">${escapeHtml(item.student.studentId || '—')}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-family:'Anek Bangla',sans-serif;">${escapeHtml(item.student.studentId || '—')}</td>
           <td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${escapeHtml(toBanglaDigits(getStudentRoll(item.student)))}</td>
           <td style="border:1px solid #334155;padding:5px 8px;text-align:left;font-weight:700;">${escapeHtml(isBn ? (item.student.nameBn || item.student.name) : item.student.name)}</td>
           <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:700;">${escapeHtml(toBanglaDigits(item.totalMarks))}</td>

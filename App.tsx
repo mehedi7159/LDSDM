@@ -540,19 +540,12 @@ const AppContent = () => {
 
   useEffect(() => {
     const root = document.documentElement;
-    // Hind Siliguri and Noto fonts were purged system-wide: digits in Hind Siliguri
-    // clipped vertically and were illegible. Anek Bangla is the clean, unclipped default.
-    const sanitizeFont = (v?: string, fallback = 'Anek Bangla') =>
-      !v || v === 'Hind Siliguri' || v === 'Noto Sans Bengali' || v === 'Noto Serif Bengali' ? fallback : v;
-    const font = sanitizeFont(schoolProfile.banglaFont);
-    const numFont = sanitizeFont(schoolProfile.banglaNumberFont);
-    const uiFont = sanitizeFont(schoolProfile.uiFont);
-
-    root.style.setProperty('--bangla-font', `'${font}', 'Anek Bangla', sans-serif`);
-    root.style.setProperty('--bangla-num-font', `'${numFont}', 'Anek Bangla', sans-serif`);
-    // On-screen UI font: Inter keeps Latin text; Bengali glyphs + Bengali
-    // digits render in the chosen UI font (Anek Bangla by default, numbers never clip).
-    root.style.setProperty('--ui-font', `'Inter', '${uiFont}', 'Anek Bangla', sans-serif`);
+    // Anek Bangla everywhere (principal's decision, 24 Dec 2026): screen UI,
+    // print Bangla and print digits all use Anek Bangla, whatever font name
+    // an older saved profile still carries. Inter stays second for Latin.
+    root.style.setProperty('--bangla-font', `'Anek Bangla', sans-serif`);
+    root.style.setProperty('--bangla-num-font', `'Anek Bangla', sans-serif`);
+    root.style.setProperty('--ui-font', `'Anek Bangla', 'Inter', sans-serif`);
   }, [schoolProfile.banglaFont, schoolProfile.banglaNumberFont, schoolProfile.uiFont]);
 
 
