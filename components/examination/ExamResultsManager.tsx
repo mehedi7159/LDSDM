@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { formatNumber, calculateTotalGPA, calculateGrade } from '../../services/utils';
 import { calcExamPassRate } from '../../services/examPassRate';
+import { printElementAsVectorPdf, sanitizePdfFilename } from '../../services/examPdfExport';
 import { ExamManager } from '../ExamManager';
 import { MarksEntry } from '../MarksEntry';
 // Phase 5: the marksheet/result sub-views are the heaviest files in this
@@ -453,11 +454,29 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={async () => {
+                    const sheet = document.getElementById('tabulation-sheet-inner');
+                    if (!sheet) {
+                      window.print();
+                      return;
+                    }
+                    const ok = await printElementAsVectorPdf(sheet, {
+                      title: `Tabulation_${sanitizePdfFilename(selectedTabulationExam?.name || 'Exam')}_${sanitizePdfFilename(tabulationClass)}`,
+                      orientation: 'landscape',
+                      marginMm: 5,
+                      extraCss: `
+                        #tabulation-sheet-inner { width: 100% !important; padding: 0 !important; margin: 0 !important; }
+                        #tabulation-sheet-inner table { width: 100% !important; font-size: 9.5pt !important; }
+                        #tabulation-sheet-inner th, #tabulation-sheet-inner td { padding: 3px 4px !important; }
+                        #tabulation-sheet-inner td { overflow: visible !important; text-overflow: clip !important; }
+                      `,
+                    });
+                    if (!ok) window.print();
+                  }}
                   className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--color-brand)] hover:bg-[var(--color-brand-hover)] text-white transition-all flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer size={15} />
-                  <span>{isBn ? 'ট্যাবুলেশন শিট প্রিন্ট' : 'Print Tabulation'}</span>
+                  <span>{isBn ? 'ট্যাবুলেশন শিট প্রিন্ট / PDF' : 'Print / PDF Tabulation'}</span>
                 </button>
               </div>
             </div>

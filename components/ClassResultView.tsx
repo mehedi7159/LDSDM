@@ -1,11 +1,20 @@
 import React, { useRef, useState } from 'react';
-import { Download, Loader2 } from 'lucide-react';
+import { Download, Loader2, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Exam } from '../types';
 import { calculateTotalGPA, formatNumber, getConsolidatedMark, shortenSubjectName, toBengali } from '../services/utils';
 import { studentAbsentSubjectCount, studentAppearedInExam, studentCountedInExamResults } from '../services/examPassRate';
 import { compareStudentId } from '../services/marksEntryUx';
 import { compareMeritOrder } from '../services/meritOrder';
+import {
+  BENGALI_CAPTURE_CSS,
+  captureElementToCanvas,
+  computeSafeCanvasScale,
+  prepareCloneForCanvas,
+  printElementAsVectorPdf,
+  sanitizePdfFilename,
+  waitForAssetsAndFonts,
+} from '../services/examPdfExport';
 
 interface Props {
   exam: Exam;
@@ -17,6 +26,7 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
   const [sortBy, setSortBy] = useState<'merit' | 'name' | 'id'>('merit');
   const sheetRef = useRef<HTMLDivElement>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   // PDF download (Sagor 23 Dec): preview ঠিক, PDF ভাঙা — capturing
   // the live element in place reflowed it (windowWidth) and
@@ -27,15 +37,38 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
   // capture with capture-only CSS (generous line-height, inline-flex
   // boxes). Screen preview is untouched; chosen sort/title/summary/
   // signatures ride along in the clone.
+  // Native vector landscape-A4 PDF via hidden print iframe (HarfBuzz Bengali shaping).
+  const handleVectorPrint = async () => {
+    if (!sheetRef.current) return;
+    const title = `Tabulation_${sanitizePdfFilename(exam.name)}_${sanitizePdfFilename(classLevel)}_${sortBy}`;
+    const ok = await printElementAsVectorPdf(sheetRef.current, {
+      title,
+      orientation: 'landscape',
+      marginMm: 5,
+      extraCss: `
+        #tabulation-sheet-inner { width: 100% !important; padding: 0 !important; margin: 0 !important; }
+        #tabulation-sheet-inner table { width: 100% !important; font-size: 9.5pt !important; }
+        #tabulation-sheet-inner th, #tabulation-sheet-inner td { padding: 3px 4px !important; }
+        #tabulation-sheet-inner td { overflow: visible !important; text-overflow: clip !important; }
+      `,
+    });
+    if (!ok) window.print();
+  };
+
+  // PDF download (enhanced): clone onto offscreen landscape-A4 stage, wait for
+  // fonts + images, apply Bengali capture CSS, capture at high DPI (PNG), and
+  // slice cleanly at row boundaries with repeated <thead> headers on page 2+.
   const handleDownloadPdf = async () => {
     if (!sheetRef.current || isDownloadingPdf) return;
     setIsDownloadingPdf(true);
+    setPdfError(null);
     const stage = document.createElement('div');
     try {
-      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-        import('html2canvas'),
+      const [{ jsPDF }] = await Promise.all([
         import('jspdf'),
+        import('html2canvas').catch(() => null),
       ]);
+      const STAGE_W = 1123; // 297mm landscape A4 at 96 DPI
       if ((document as any).fonts) {
         await (document as any).fonts.ready.catch(() => {});
       }
@@ -52,30 +85,49 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
       const clone = sheetRef.current.cloneNode(true) as HTMLElement;
       clone.style.width = '1123px';
       clone.style.margin = '0';
+      clone.style.padding = '16px 18px';
       clone.style.boxShadow = 'none';
+      clone.style.backgroundColor = '#ffffff';
       // Sort/PDF controls must not reach the PDF.
       clone.querySelectorAll('[data-html2canvas-ignore]').forEach(el => el.remove());
+      prepareCloneForCanvas(clone);
+
       // Capture-only fixes: html2canvas places Bengali glyphs by
       // line-height, so tight preview leading clips header labels
-      // and sinks inline box text below its border.
+      // and sinks inline box text below its border. Allow long student
+      // names to wrap so wide classes never clip Total/GPA/Grade/Result.
       const captureCss = document.createElement('style');
       captureCss.textContent = `
-        #tabulation-sheet-inner { line-height: 1.55 !important; }
+        ${BENGALI_CAPTURE_CSS}
+        #tabulation-sheet-inner { line-height: 1.55 !important; width: 100% !important; min-width: 1123px !important; }
         #tabulation-sheet-inner h1 { line-height: 1.4 !important; }
-        #tabulation-sheet-inner table { line-height: 1.55 !important; }
+        #tabulation-sheet-inner table { line-height: 1.55 !important; width: 100% !important; }
         #tabulation-sheet-inner th, #tabulation-sheet-inner td {
           vertical-align: middle !important; line-height: 1.55 !important;
+          padding-top: 5px !important; padding-bottom: 5px !important;
         }
-        #tabulation-sheet-inner th div { line-height: 1.55 !important; }
+        #tabulation-sheet-inner th div { line-height: 1.5 !important; }
         #tabulation-sheet-inner div { overflow: visible !important; }
-        #tabulation-sheet-inner td { overflow: visible !important; text-overflow: clip !important; }
+        #tabulation-sheet-inner td {
+          overflow: visible !important; text-overflow: clip !important;
+        }
+        #tabulation-sheet-inner td:not(:nth-child(3)) {
+          white-space: nowrap !important;
+        }
+        #tabulation-sheet-inner td:nth-child(3) {
+          white-space: normal !important;
+          word-break: break-word !important;
+          min-width: 130px !important;
+          max-width: 210px !important;
+        }
+        #tabulation-sheet-inner td span { line-height: 1.5 !important; }
         [data-tabulation-title] {
           display: inline-flex !important; align-items: center !important;
-          justify-content: center !important; padding: 5px 20px !important;
-          min-height: 32px !important; line-height: 1.55 !important;
-          box-sizing: border-box !important;
+          justify-content: center !important; padding: 6px 22px !important;
+          min-height: 34px !important; line-height: 1.55 !important;
+          box-sizing: border-box !important; border-radius: 4px !important;
         }
-        [data-tabulation-summary] { line-height: 1.55 !important; }
+        [data-tabulation-summary] { line-height: 1.55 !important; padding: 10px 12px !important; }
         [data-tabulation-summary] span {
           display: inline-flex !important; align-items: center !important;
           line-height: 1.55 !important;
@@ -88,41 +140,136 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
       clone.appendChild(captureCss);
       stage.appendChild(clone);
       document.body.appendChild(stage);
-      await new Promise(r => setTimeout(r, 150));
+      await waitForAssetsAndFonts(clone);
+      await new Promise(r => setTimeout(r, 180));
 
-      const canvas = await html2canvas(stage, {
-        scale: 2.0,
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: '#ffffff',
-        logging: false,
-        scrollX: 0,
-        scrollY: 0,
-        width: 1123,
-        height: clone.offsetHeight,
-      });
-      const imgData = canvas.toDataURL('image/jpeg', 0.98);
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-      // Safe margins like BlankMarksheetView: full-bleed clipped edges.
-      const PDF_MARGIN = 5;
-      const pdfWidth = 297 - PDF_MARGIN * 2;
-      const pageHeight = 210 - PDF_MARGIN * 2;
-      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-      let heightLeft = pdfHeight;
-      let position = PDF_MARGIN;
-      pdf.addImage(imgData, 'JPEG', PDF_MARGIN, position, pdfWidth, pdfHeight);
-      heightLeft -= pageHeight;
-      while (heightLeft > 5) {
-        position = PDF_MARGIN + heightLeft - pdfHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, 'JPEG', PDF_MARGIN, position, pdfWidth, pdfHeight);
-        heightLeft -= pageHeight;
+      // Prevent right-hand column clipping on wide classes (10–16 subjects):
+      // expand the capture stage to fit the full table scrollWidth and scale
+      // uniformly onto landscape A4.
+      const tableEl = clone.querySelector('table') as HTMLElement | null;
+      const measuredTableW = tableEl ? Math.ceil(tableEl.scrollWidth) + 38 : STAGE_W;
+      const captureW = Math.max(STAGE_W, measuredTableW);
+      if (captureW > STAGE_W) {
+        stage.style.width = `${captureW}px`;
+        clone.style.width = `${captureW}px`;
+        await new Promise(r => setTimeout(r, 80));
       }
-      const safe = (s: string) => s.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'sheet';
+
+      // Measure clean row & footer boundaries in CSS px relative to clone top.
+      const cloneRect = clone.getBoundingClientRect();
+      const theadEl = clone.querySelector('thead') as HTMLElement | null;
+      const bodyRows = Array.from(clone.querySelectorAll<HTMLElement>('tbody tr'));
+      const summaryEl = clone.querySelector('[data-tabulation-summary]') as HTMLElement | null;
+      const sigEl = clone.querySelector('[data-tabulation-signatures]') as HTMLElement | null;
+      const totalH = Math.max(clone.offsetHeight, clone.scrollHeight);
+
+      const relTop = (el: HTMLElement) => Math.max(0, Math.round(el.getBoundingClientRect().top - cloneRect.top));
+      const relBottom = (el: HTMLElement) => Math.min(totalH, Math.round(el.getBoundingClientRect().bottom - cloneRect.top));
+
+      const theadTop = theadEl ? relTop(theadEl) : 0;
+      const theadBottom = theadEl ? relBottom(theadEl) : 0;
+      const theadH = Math.max(0, theadBottom - theadTop);
+
+      const breakPoints: number[] = [];
+      for (const tr of bodyRows) breakPoints.push(relBottom(tr));
+      if (summaryEl) breakPoints.push(relTop(summaryEl));
+      if (sigEl && !summaryEl) breakPoints.push(relTop(sigEl));
+
+      const SCALE = computeSafeCanvasScale(captureW, totalH, 2.2);
+      const captureWFinal = 1123 === captureW ? 1123 : captureW;
+      let canvas: HTMLCanvasElement;
+      try {
+        canvas = await captureElementToCanvas(stage, {
+          width: captureWFinal,
+          height: totalH,
+          scale: SCALE,
+          backgroundColor: '#ffffff',
+        });
+      } catch {
+        const { default: html2canvas } = await import('html2canvas');
+        canvas = await html2canvas(stage, {
+          width: captureWFinal,
+          height: totalH,
+          scale: SCALE,
+          useCORS: true,
+          allowTaint: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+        });
+      }
+
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+      const PDF_MARGIN = 6;
+      const FOOTER_MM = 4;
+      const pdfWidth = 297 - PDF_MARGIN * 2;
+      const usablePageHeightMm = 210 - PDF_MARGIN * 2 - FOOTER_MM;
+      const pxPerMm = canvas.width / pdfWidth; // canvas px per mm on paper
+      const cssPerMm = captureW / pdfWidth;
+      const maxSliceCssPx = usablePageHeightMm * cssPerMm;
+
+      // Pre-compute row-aligned CSS pixel slices so no row or footer block is cut in half.
+      const slices: Array<{ startCss: number; endCss: number; repeatHeader: boolean }> = [];
+      let cursor = 0;
+      let heightLeft = totalH;
+      const summaryTop = summaryEl ? relTop(summaryEl) : totalH;
+      while (heightLeft > 2) {
+        const isFirst = slices.length === 0;
+        const repeatHeader = !isFirst && theadH > 0 && theadH < maxSliceCssPx * 0.4 && cursor < summaryTop;
+        const budgetCss = maxSliceCssPx - (repeatHeader ? theadH : 0);
+        let end = cursor + budgetCss;
+        if (end >= totalH - 2) {
+          end = totalH;
+        } else {
+          // Snap backward to the last safe row/summary boundary inside this page.
+          const safeBreak = [...breakPoints].reverse().find(bp => bp > cursor + 40 && bp <= end);
+          if (safeBreak) end = safeBreak;
+        }
+        slices.push({ startCss: cursor, endCss: end, repeatHeader });
+        cursor = end;
+        heightLeft = totalH - cursor;
+      }
+
+      const cssToCanvasY = (cssY: number) => Math.round(cssY * (canvas.height / totalH));
+      const theadSrcY = cssToCanvasY(theadTop);
+      const theadSrcH = Math.max(0, cssToCanvasY(theadBottom) - theadSrcY);
+
+      for (let i = 0; i < slices.length; i++) {
+        const slice = slices[i];
+        const srcY = cssToCanvasY(slice.startCss);
+        const srcEnd = cssToCanvasY(slice.endCss);
+        const bodySrcH = Math.max(1, srcEnd - srcY);
+        const extraHeadH = slice.repeatHeader ? theadSrcH : 0;
+
+        const pageCanvas = document.createElement('canvas');
+        pageCanvas.width = canvas.width;
+        pageCanvas.height = bodySrcH + extraHeadH;
+        const ctx = pageCanvas.getContext('2d');
+        if (!ctx) continue;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+        if (slice.repeatHeader && theadSrcH > 0) {
+          ctx.drawImage(canvas, 0, theadSrcY, canvas.width, theadSrcH, 0, 0, canvas.width, theadSrcH);
+        }
+        ctx.drawImage(canvas, 0, srcY, canvas.width, bodySrcH, 0, extraHeadH, canvas.width, bodySrcH);
+
+        const imgData = pageCanvas.toDataURL('image/png');
+        if (i > 0) pdf.addPage();
+        const drawH = pageCanvas.height / pxPerMm;
+        pdf.addImage(imgData, 'PNG', PDF_MARGIN, PDF_MARGIN, pdfWidth, drawH, undefined, 'FAST');
+
+        if (slices.length > 1) {
+          pdf.setFontSize(8);
+          pdf.setTextColor(100, 116, 139);
+          pdf.text(`Page ${i + 1} / ${slices.length}`, 297 - PDF_MARGIN, 210 - 3, { align: 'right' });
+        }
+      }
+
+      const safe = (s: string) => sanitizePdfFilename(s, 'sheet');
       pdf.save(`Tabulation_${safe(exam.name)}_${safe(classLevel)}_${sortBy}.pdf`);
     } catch (err) {
-      console.error('Tabulation PDF download error, fallback to print:', err);
+      console.error('Tabulation PDF error:', err);
       window.print();
+      setPdfError(language === 'bn' ? 'PDF তৈরিতে সমস্যা—প্রিন্ট থেকে Save as PDF করুন।' : 'PDF failed—choose Save as PDF.');
     } finally {
       if (document.body.contains(stage)) {
         document.body.removeChild(stage);
@@ -263,7 +410,21 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
                     {isDownloadingPdf ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                     <span>{language === 'bn' ? 'PDF ডাউনলোড' : 'Download PDF'}</span>
                 </button>
+                <button
+                    type="button"
+                    onClick={handleVectorPrint}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white transition-all flex items-center gap-1.5 cursor-pointer"
+                    title={language === 'bn' ? 'একদম পরিষ্কার ভেক্টর PDF সেভ বা প্রিন্ট করুন' : 'Print / Save crisp Vector PDF'}
+                >
+                    <Printer size={14} />
+                    <span>{language === 'bn' ? 'ভেক্টর PDF / প্রিন্ট' : 'Vector PDF / Print'}</span>
+                </button>
              </div>
+             {pdfError && (
+               <div className="mt-2 mx-auto max-w-xl rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 print:hidden" data-html2canvas-ignore="true">
+                 {pdfError}
+               </div>
+             )}
         </div>
 
         {/* Master Tabulation Table */}
@@ -455,7 +616,7 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
         </div>
 
         {/* Official 3-Column Signatures with guaranteed solid lines */}
-        <div className="mt-6 flex justify-between items-end text-[11px] pt-2 break-inside-avoid">
+        <div data-tabulation-signatures className="mt-6 flex justify-between items-end text-[11px] pt-2 break-inside-avoid">
              <div className="w-52 text-center flex flex-col items-center">
                  <div className="h-8 w-full" />
                  <div className="w-40 h-[1.5px] bg-black my-1" />

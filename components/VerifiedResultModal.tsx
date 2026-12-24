@@ -21,6 +21,15 @@ import { QRCodeSVG } from 'qrcode.react';
 import { generateVerificationHash, getVerificationUrl } from './ResultVerificationQR';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
+import {
+  BENGALI_CAPTURE_CSS,
+  captureElementToCanvas,
+  computeSafeCanvasScale,
+  prepareCloneForCanvas,
+  printElementAsVectorPdf,
+  sanitizePdfFilename,
+  waitForAssetsAndFonts,
+} from '../services/examPdfExport';
 
 interface VerifiedResultModalProps {
   student: Student;
@@ -71,37 +80,114 @@ export const VerifiedResultModal: React.FC<VerifiedResultModalProps> = ({
     day: 'numeric'
   });
 
+  const handlePrintCertificate = async () => {
+    if (!certRef.current) {
+      window.print();
+      return;
+    }
+    const ok = await printElementAsVectorPdf(certRef.current, {
+      title: `Verified_Result_${sanitizePdfFilename(student.roll || student.studentId || student.name)}_${sanitizePdfFilename(exam.name)}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      extraCss: `
+        #lds-direct-print-portal > div {
+          max-width: 190mm !important;
+          margin: 0 auto !important;
+          box-shadow: none !important;
+          overflow: visible !important;
+        }
+      `,
+    });
+    if (!ok) window.print();
+  };
+
   const handleDownloadPDF = async () => {
     if (!certRef.current) return;
     setIsDownloading(true);
+    const stage = document.createElement('div');
     try {
-      if (typeof document !== 'undefined' && (document as any).fonts) {
-        await (document as any).fonts.ready.catch(() => {});
-      }
+      const STAGE_W = 794;
+      stage.id = 'verified-cert-pdf-stage';
+      stage.style.position = 'fixed';
+      stage.style.left = '-9999px';
+      stage.style.top = '0';
+      stage.style.width = `${STAGE_W}px`;
+      stage.style.padding = '24px';
+      stage.style.backgroundColor = '#ffffff';
+      stage.style.boxSizing = 'border-box';
+      stage.style.overflow = 'visible';
 
-      const canvas = await html2canvas(certRef.current, {
-        scale: 2.5,
-        useCORS: true,
-        allowTaint: true,
+      const clone = certRef.current.cloneNode(true) as HTMLElement;
+      clone.style.width = '100%';
+      clone.style.maxWidth = '100%';
+      clone.style.margin = '0';
+      clone.style.boxShadow = 'none';
+      clone.style.overflow = 'visible';
+      prepareCloneForCanvas(clone);
+
+      const captureCss = document.createElement('style');
+      captureCss.textContent = `
+        ${BENGALI_CAPTURE_CSS}
+        #verified-cert-pdf-stage { line-height: 1.5 !important; }
+        #verified-cert-pdf-stage th, #verified-cert-pdf-stage td {
+          vertical-align: middle !important;
+          line-height: 1.5 !important;
+        }
+        #verified-cert-pdf-stage .rounded-full {
+          display: inline-flex !important;
+          align-items: center !important;
+          line-height: 1.5 !important;
+        }
+        #verified-cert-pdf-stage .overflow-hidden {
+          overflow: visible !important;
+        }
+      `;
+      clone.appendChild(captureCss);
+      stage.appendChild(clone);
+      document.body.appendChild(stage);
+
+      await waitForAssetsAndFonts(clone);
+      await new Promise((r) => setTimeout(r, 120));
+
+      const measuredH = Math.max(Math.ceil(stage.getBoundingClientRect().height), stage.offsetHeight, stage.scrollHeight);
+      const safeScale = computeSafeCanvasScale(STAGE_W, measuredH, 2.4);
+      const canvas = await captureElementToCanvas(stage, {
+        width: STAGE_W,
+        height: measuredH,
+        scale: safeScale,
         backgroundColor: '#ffffff',
-        windowWidth: document.documentElement.offsetWidth
       });
 
       const imgData = canvas.toDataURL('image/png');
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
-        format: 'a4'
+        format: 'a4',
+        compress: true,
       });
 
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-
-      pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, Math.min(pdfHeight, 297));
-      pdf.save(`Verified_Result_${student.roll || student.studentId || student.name}_${exam.name}.pdf`);
+      // Safe 8mm margins, keeping exact aspect ratio (never squash taller certs).
+      const MARGIN = 8;
+      const maxW = 210 - MARGIN * 2;
+      const maxH = 297 - MARGIN * 2;
+      let imgW = maxW;
+      let imgH = (canvas.height / canvas.width) * imgW;
+      if (imgH > maxH) {
+        imgH = maxH;
+        imgW = (canvas.width / canvas.height) * imgH;
+      }
+      const imgX = (210 - imgW) / 2;
+      pdf.addImage(imgData, 'PNG', imgX, MARGIN, imgW, imgH, undefined, 'FAST');
+      pdf.save(
+        `Verified_Result_${sanitizePdfFilename(student.roll || student.studentId || student.name)}_${sanitizePdfFilename(exam.name)}.pdf`,
+      );
     } catch (err) {
       console.error('Failed to generate verification PDF:', err);
+      handlePrintCertificate();
     } finally {
+      if (document.body.contains(stage)) {
+        document.body.removeChild(stage);
+      }
       setIsDownloading(false);
     }
   };
@@ -131,9 +217,9 @@ export const VerifiedResultModal: React.FC<VerifiedResultModalProps> = ({
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => window.print()}
-              className="p-1.5 hover:bg-white/10 rounded-lg text-emerald-100 hover:text-white transition-colors text-xs font-semibold flex items-center gap-1 px-2.5"
-              title={isBn ? 'প্রিন্ট করুন' : 'Print Certificate'}
+              onClick={handlePrintCertificate}
+              className="p-1.5 hover:bg-white/10 rounded-lg text-emerald-100 hover:text-white transition-colors text-xs font-semibold flex items-center gap-1 px-2.5 cursor-pointer"
+              title={isBn ? 'প্রিন্ট / ভেক্টর PDF' : 'Print / Vector PDF'}
             >
               <Printer className="w-4 h-4" />
               <span className="hidden sm:inline">{isBn ? 'প্রিন্ট' : 'Print'}</span>
@@ -141,7 +227,7 @@ export const VerifiedResultModal: React.FC<VerifiedResultModalProps> = ({
             <button
               onClick={handleDownloadPDF}
               disabled={isDownloading}
-              className="p-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white transition-colors text-xs font-semibold flex items-center gap-1 px-2.5 shadow-xs"
+              className="p-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white transition-colors text-xs font-semibold flex items-center gap-1 px-2.5 shadow-sm"
               title={isBn ? 'পিডিএফ ডাউনলোড' : 'Download PDF'}
             >
               <Download className="w-4 h-4" />
@@ -160,13 +246,13 @@ export const VerifiedResultModal: React.FC<VerifiedResultModalProps> = ({
         <div className="overflow-y-auto p-5 sm:p-6 bg-slate-50/50">
           <div 
             ref={certRef}
-            className="bg-white rounded-xl border-2 border-emerald-700/80 p-6 shadow-sm relative overflow-hidden text-slate-900 font-sans"
+            className="bg-white rounded-xl border-2 border-emerald-700/80 p-6 shadow-sm relative overflow-visible text-slate-900 font-bangla"
           >
             {/* Top Ornamental Ribbon */}
-            <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700" />
+            <div className="absolute top-0 left-0 right-0 h-2 rounded-t-[10px] bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700" />
             
             {/* Background Watermark Seal */}
-            <div className="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none select-none">
+            <div className="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none select-none overflow-hidden rounded-xl">
               <ShieldCheck className="w-80 h-80 text-emerald-950" />
             </div>
 
@@ -272,7 +358,7 @@ export const VerifiedResultModal: React.FC<VerifiedResultModalProps> = ({
                 <FileCheck className="w-3.5 h-3.5 text-emerald-700" />
                 <span>{isBn ? 'বিষয়ভিত্তিক প্রাপ্ত নম্বর বিবরণী' : 'Subject-wise Marks Details'}</span>
               </h3>
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <div className="border border-slate-200 rounded-lg overflow-visible">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
@@ -332,7 +418,7 @@ export const VerifiedResultModal: React.FC<VerifiedResultModalProps> = ({
             <div className="pt-3 border-t-2 border-dashed border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
               {/* Left QR & Hash */}
               <div className="flex items-center gap-3">
-                <div className="p-1 bg-white border border-slate-300 rounded shadow-xs">
+                <div className="p-1 bg-white border border-slate-300 rounded shadow-sm">
                   <QRCodeSVG value={verificationUrl} size={54} level="M" />
                 </div>
                 <div className="text-[10px] space-y-0.5">

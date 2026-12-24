@@ -1,4 +1,6 @@
 import path from 'path';
+import { createRequire } from 'node:module';
+import { gzipSync } from 'node:zlib';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -11,6 +13,52 @@ import { handleGuardianInboxApi, handleGuardianTrxSubmitApi } from './server/gua
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
+    const isAiStudioDev = Boolean(process.env.APPLET_ID);
+    let cachedDevBundle: { gz: Buffer; raw: Buffer; version: string } | null = null;
+    let devBundleDirty = true;
+    let devBundleInFlight: Promise<{ gz: Buffer; raw: Buffer; version: string } | null> | null = null;
+
+    const ensureDevBundle = async () => {
+      if (!isAiStudioDev) return null;
+      if (!devBundleDirty && cachedDevBundle) return cachedDevBundle;
+      if (devBundleInFlight) return devBundleInFlight;
+      devBundleInFlight = (async () => {
+        try {
+          const req = createRequire(import.meta.url);
+          const esbuild = req('esbuild') as typeof import('esbuild');
+          devBundleDirty = false;
+          const result = await esbuild.build({
+            entryPoints: [path.resolve(__dirname, 'index.tsx')],
+            bundle: true,
+            minify: true,
+            splitting: false,
+            format: 'esm',
+            platform: 'browser',
+            target: ['es2020'],
+            write: false,
+            jsx: 'automatic',
+            alias: { '@': path.resolve(__dirname, '.') },
+            define: {
+              'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY || ''),
+              'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY || ''),
+              'process.env.NODE_ENV': '"production"',
+            },
+          });
+          const raw = Buffer.from(result.outputFiles[0].contents);
+          const gz = gzipSync(raw, { level: 6 });
+          cachedDevBundle = { gz, raw, version: Date.now().toString(36) };
+          return cachedDevBundle;
+        } catch (err) {
+          console.error('[AI Studio Dev Bundle Error]', err);
+          devBundleDirty = true;
+          return null;
+        } finally {
+          devBundleInFlight = null;
+        }
+      })();
+      return devBundleInFlight;
+    };
+
     return {
       server: {
         port: 3000,
@@ -107,13 +155,69 @@ export default defineConfig(({ mode }) => {
             ],
           },
           devOptions: {
-            enabled: true,
+            enabled: false,
             type: 'module',
           },
         }),
         {
           name: 'admin-bootstrap-api',
+          transformIndexHtml: {
+            order: 'post',
+            async handler(html, ctx) {
+              if (!ctx.server) return html;
+              // Silent cleanup only: never auto-reload (reload bursts hit the preview proxy rate limit).
+              const cleanup = `<script>(function(){try{if(!('serviceWorker' in navigator))return;navigator.serviceWorker.getRegistrations().then(function(regs){regs.forEach(function(r){var s=(r.active&&r.active.scriptURL)||(r.waiting&&r.waiting.scriptURL)||(r.installing&&r.installing.scriptURL)||'';if(s.indexOf('dev-sw.js')!==-1||s.indexOf('/dev-dist/')!==-1){r.unregister();}});}).catch(function(){});}catch(_){}})();</script>`;
+              let out = html.replace('</head>', `${cleanup}\n</head>`);
+              if (isAiStudioDev) {
+                const bundle = await ensureDevBundle();
+                if (bundle) {
+                  out = out
+                    .replace(/<script\s+type="module"\s+src="\/@vite\/client"><\/script>\s*/g, '')
+                    .replace(/<script\s+type="module"\s+src="\/index\.tsx"><\/script>/g, `<script type="module" src="/@ldsdm-dev.js?v=${bundle.version}"></script>`);
+                }
+              }
+              return out;
+            },
+          },
           configureServer(server) {
+            if (isAiStudioDev) {
+              void ensureDevBundle();
+              server.watcher.on('all', (_ev, file) => {
+                if (!file || file.includes('/node_modules/') || file.includes('/dist/') || file.includes('/dev-dist/')) return;
+                if (/\.(ts|tsx|js|jsx|json|html|css)$/i.test(file)) {
+                  devBundleDirty = true;
+                }
+              });
+              server.middlewares.use('/@ldsdm-dev.js', async (req, res) => {
+                const bundle = await ensureDevBundle();
+                if (!bundle) {
+                  res.statusCode = 500;
+                  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+                  res.end('console.error("Failed to build dev bundle");');
+                  return;
+                }
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+                res.setHeader('Cache-Control', 'public, max-age=300');
+                const acceptEncoding = String(req.headers['accept-encoding'] || '');
+                if (acceptEncoding.includes('gzip')) {
+                  res.setHeader('Content-Encoding', 'gzip');
+                  res.setHeader('Content-Length', bundle.gz.length);
+                  res.end(bundle.gz);
+                } else {
+                  res.setHeader('Content-Length', bundle.raw.length);
+                  res.end(bundle.raw);
+                }
+              });
+            }
+            const devSwKillSwitch = (_req: any, res: any) => {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+              res.end(`self.addEventListener('install',function(){self.skipWaiting();});self.addEventListener('activate',function(e){e.waitUntil((async function(){try{var ks=await caches.keys();await Promise.all(ks.map(function(k){return caches.delete(k);}));}catch(_){}try{await self.registration.unregister();}catch(_){}})());});`);
+            };
+            server.middlewares.use('/dev-sw.js', devSwKillSwitch);
+            server.middlewares.use('/dev-dist/sw.js', devSwKillSwitch);
             server.middlewares.use('/api/admin/bootstrap-owner', (req, res) => {
               handleAdminBootstrapApi(req, res);
             });

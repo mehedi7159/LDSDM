@@ -5,11 +5,20 @@ import { useApp } from '../context/AppContext';
 import { calculateGrade, calculateTotalGPA, formatNumber, getAutoRemark, getConsolidatedMark } from '../services/utils';
 import { compareMeritOrder } from '../services/meritOrder';
 import { Student, Exam } from '../types';
-import { Download, FileText, FileSpreadsheet, User, Users, Loader2, ChevronDown, ShieldCheck, QrCode, MessageSquare } from 'lucide-react';
+import { Download, FileText, FileSpreadsheet, User, Users, Loader2, ChevronDown, ShieldCheck, QrCode, MessageSquare, Printer } from 'lucide-react';
 import { Button } from './ui/Button';
 import { ResultVerificationQR } from './ResultVerificationQR';
 import { VerifiedResultModal } from './VerifiedResultModal';
 import { ResultSmsNotificationModal } from './ResultSmsNotificationModal';
+import {
+  BENGALI_CAPTURE_CSS,
+  captureElementToCanvas,
+  computeSafeCanvasScale,
+  prepareCloneForCanvas,
+  printElementAsVectorPdf,
+  sanitizePdfFilename,
+  waitForAssetsAndFonts,
+} from '../services/examPdfExport';
 
 // Declare html2pdf for TypeScript
 declare const html2pdf: any;
@@ -131,7 +140,7 @@ export const TermResultCard: React.FC<ResultViewProps> = ({ student, exam }) => 
     <div 
       id={`result-${student.id}`} 
       ref={cardRef} 
-      className={`bg-[#f4f9f4] mx-auto text-sm leading-tight border-[4px] border-[#008080] p-1.5 w-full max-w-[200mm] h-[285mm] relative print:shadow-none ${fontClass} flex flex-col box-border`}
+      className={`bg-[#f4f9f4] mx-auto text-sm leading-snug border-[4px] border-[#008080] p-1.5 w-full max-w-[200mm] min-h-[285mm] h-auto relative print:shadow-none ${fontClass} flex flex-col box-border`}
     >
       <div className="border border-[#008080] h-full w-full p-8 flex flex-col relative flex-grow">
       {/* Watermark */}
@@ -294,7 +303,7 @@ export const TermResultCard: React.FC<ResultViewProps> = ({ student, exam }) => 
 
       {/* Footer Signatures & QR Verification */}
       <div className="mt-auto pt-8 relative z-10">
-        <div className="flex items-end justify-between gap-4">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-4">
           <div className="flex flex-col items-start">
             {schoolProfile.showGuardianSignature !== false && (
               <div className="w-36 sm:w-44 border-t border-black pt-1.5 text-left">
@@ -309,7 +318,8 @@ export const TermResultCard: React.FC<ResultViewProps> = ({ student, exam }) => 
               exam={exam}
               schoolProfile={schoolProfile}
               language={language}
-              size={50}
+              size={52}
+              showText={false}
               onOpenVerification={() => setShowVerifyModal(true)}
             />
           </div>
@@ -391,9 +401,9 @@ export const BWTermResultCard: React.FC<ResultViewProps> = ({ student, exam }) =
     <div 
       id={`result-${student.id}`} 
       ref={cardRef} 
-      className={`bg-white mx-auto text-sm leading-tight border-[1.5px] border-black p-1 w-full max-w-[200mm] ${isCompact ? 'h-[140mm]' : 'h-[285mm]'} relative print:shadow-none ${fontClass} flex flex-col box-border`}
+      className={`bg-white mx-auto text-sm leading-snug border-[1.5px] border-black p-1 w-full max-w-[200mm] ${isCompact ? 'min-h-[140mm] h-auto' : 'min-h-[285mm] h-auto'} relative print:shadow-none ${fontClass} flex flex-col box-border`}
     >
-      <div className={`border border-black h-full w-full ${isCompact ? 'p-3' : 'p-6'} flex flex-col relative flex-grow overflow-hidden`}>
+      <div className={`border border-black h-full w-full ${isCompact ? 'p-3' : 'p-6'} flex flex-col relative flex-grow overflow-visible`}>
         {/* Header Section */}
         <div className={`flex justify-center items-center ${isCompact ? 'mb-2' : 'mb-4'}`}>
           <div className="text-center px-2">
@@ -551,10 +561,21 @@ export const BWTermResultCard: React.FC<ResultViewProps> = ({ student, exam }) =
 
         {/* Comments and Attendance */}
         <div className={`w-full ${isCompact ? 'text-[13px] mb-3' : 'text-[15px] mb-6'} leading-relaxed font-bangla`}>
-           <p className="mb-2.5 border-b border-black pb-2">
-             <span className="font-bold text-black">{t('comments')}:</span>{' '}
-             <span className="font-semibold text-gray-900 ml-1">{displayRemark}</span>
-           </p>
+           <div className="flex items-center justify-between gap-3 border-b border-black pb-2 mb-2.5">
+             <p className="flex-1 min-w-0">
+               <span className="font-bold text-black">{t('comments')}:</span>{' '}
+               <span className="font-semibold text-gray-900 ml-1">{displayRemark}</span>
+             </p>
+             <ResultVerificationQR
+               student={student}
+               exam={exam}
+               schoolProfile={schoolProfile}
+               language={language}
+               size={isCompact ? 42 : 52}
+               showText={false}
+               onOpenVerification={() => setShowVerifyModal(true)}
+             />
+           </div>
            <div className="flex justify-between items-center border border-black p-2.5 mt-2 bg-gray-50/50 rounded-sm font-bold text-black text-[12px]">
              <span><span className="font-bold">{t('workingDays')}:</span> <span className="ml-1 bg-white border border-black px-2 py-0.5 rounded shadow-sm">{existingRemark?.workingDays !== undefined ? formatNumber(existingRemark.workingDays, language) : '—'}</span></span>
              <span><span className="font-bold">{t('totalPresent')}:</span> <span className="ml-1 bg-white border border-black px-2 py-0.5 rounded shadow-sm">{existingRemark?.totalPresent !== undefined ? formatNumber(existingRemark.totalPresent, language) : '—'}</span></span>
@@ -563,30 +584,19 @@ export const BWTermResultCard: React.FC<ResultViewProps> = ({ student, exam }) =
         </div>
 
         {/* Signatures & Verification */}
-        <div className="flex justify-between items-end mt-auto text-xs pb-1 select-none gap-2">
+        <div className="grid grid-cols-3 items-end mt-auto text-xs pb-1 select-none gap-4">
            {schoolProfile.showGuardianSignature !== false ? (
-             <div className="w-32 text-center flex flex-col items-center">
+             <div className="text-center flex flex-col items-center">
                <div className="h-8 w-full" />
-               <div className="w-full border-t-[1.5px] border-black pt-1 font-bold" style={{ borderTop: '1.5px solid #000000' }}>{t('guardian')}</div>
+               <div className="w-36 border-t-[1.5px] border-black pt-1 font-bold" style={{ borderTop: '1.5px solid #000000' }}>{t('guardian')}</div>
              </div>
-           ) : <div className="w-32"></div>}
+           ) : <div />}
            {schoolProfile.showClassTeacherSignature !== false ? (
-             <div className="w-32 text-center flex flex-col items-center">
+             <div className="text-center flex flex-col items-center">
                <div className="h-8 w-full" />
-               <div className="w-full border-t-[1.5px] border-black pt-1 font-bold" style={{ borderTop: '1.5px solid #000000' }}>{t('classTeacher')}</div>
+               <div className="w-36 border-t-[1.5px] border-black pt-1 font-bold" style={{ borderTop: '1.5px solid #000000' }}>{t('classTeacher')}</div>
              </div>
-           ) : <div className="w-32"></div>}
-           
-           <div className="flex items-center justify-center px-1">
-             <ResultVerificationQR
-               student={student}
-               exam={exam}
-               schoolProfile={schoolProfile}
-               language={language}
-               size={46}
-               onOpenVerification={() => setShowVerifyModal(true)}
-             />
-           </div>
+           ) : <div />}
 
            {schoolProfile.showHeadmasterSignature !== false ? (
              <div className="w-40 text-center flex flex-col items-center">
@@ -678,9 +688,9 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
     <div 
       id={`result-${student.id}`} 
       ref={cardRef} 
-      className={`bg-white mx-auto text-[12px] leading-normal border-[3px] border-black p-1 w-full max-w-[200mm] ${isCompact ? 'h-[141mm]' : 'h-[285mm]'} relative print:shadow-none ${fontClass} flex flex-col box-border`}
+      className={`bg-white mx-auto text-[12px] leading-normal border-[3px] border-black p-1 w-full max-w-[200mm] ${isCompact ? 'min-h-[141mm] h-auto' : 'min-h-[285mm] h-auto'} relative print:shadow-none ${fontClass} flex flex-col box-border`}
     >
-      <div className={`border-[1.5px] border-black h-full w-full ${innerPad} flex flex-col justify-between relative overflow-hidden`}>
+      <div className={`border-[1.5px] border-black h-full w-full ${innerPad} flex flex-col justify-between relative overflow-visible`}>
         
         {/* Top Content Area */}
         <div className="flex flex-col w-full">
@@ -689,7 +699,7 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
             {/* Left logo / official monogram */}
             <div className="w-[130px] shrink-0 flex items-center justify-start">
               {schoolProfile.showLogoOnCard !== false ? (
-                <div className={`flex flex-col items-center justify-center ${isDense ? 'h-16 w-16' : 'h-18 w-18'} border border-black rounded-full bg-white p-0.5`}>
+                <div className={`flex flex-col items-center justify-center ${isDense ? 'h-16 w-16' : 'h-[72px] w-[72px]'} border border-black rounded-full bg-white p-0.5`}>
                   {schoolProfile.logoUrl ? (
                     <img src={schoolProfile.logoUrl} className={`${isDense ? 'h-14 w-14' : 'h-16 w-16'} object-contain`} alt="School Logo" referrerPolicy="no-referrer" />
                   ) : (
@@ -793,7 +803,7 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
                       {language === 'bn' ? 'শিক্ষার্থীর নাম' : 'Student Name'}
                     </span>
                     <span className="font-bold text-gray-800 w-3 shrink-0 text-center mr-1.5">:</span>
-                    <span className="font-black text-black uppercase overflow-hidden whitespace-nowrap text-ellipsis">
+                    <span className="font-black text-black uppercase break-words leading-snug">
                       {language === 'bn' ? (student.nameBn || student.name) : student.name}
                     </span>
                   </div>
@@ -804,7 +814,7 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
                       {language === 'bn' ? 'শ্রেণি' : 'Class'}
                     </span>
                     <span className="font-bold text-gray-800 w-3 shrink-0 text-center mr-1.5">:</span>
-                    <span className="font-bold text-black overflow-hidden whitespace-nowrap text-ellipsis">
+                    <span className="font-bold text-black break-words leading-snug">
                       {language === 'bn' ? (t(`cls_${student.classLevel.replace(' ', '')}` as any) || student.classLevel) : student.classLevel}
                       {student.group ? ` (${student.group === 'Science' ? 'বিজ্ঞান' : student.group === 'General' ? 'সাধারণ' : student.group})` : ''}
                     </span>
@@ -820,7 +830,7 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
                       {language === 'bn' ? 'পিতার নাম' : "Father's Name"}
                     </span>
                     <span className="font-bold text-gray-800 w-3 shrink-0 text-center mr-1.5">:</span>
-                    <span className="font-semibold text-black overflow-hidden whitespace-nowrap text-ellipsis">
+                    <span className="font-semibold text-black break-words leading-snug">
                       {(language === 'bn' ? (student.fatherNameBn || student.fatherName) : student.fatherName) || '—'}
                     </span>
                   </div>
@@ -855,7 +865,7 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
                       {language === 'bn' ? 'পরীক্ষা' : 'Exam'}
                     </span>
                     <span className="font-bold text-gray-800 w-3 shrink-0 text-center mr-1.5">:</span>
-                    <span className="font-bold text-black overflow-hidden whitespace-nowrap text-ellipsis">
+                    <span className="font-bold text-black break-words leading-snug">
                       {language === 'bn' ? (exam.nameBn || exam.name) : exam.name}
                     </span>
                   </div>
@@ -865,9 +875,9 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
           </table>
 
           {/* Main Transcript Table */}
-          <div className={`relative z-10 ${sectionGap} overflow-hidden`}>
+          <div className={`relative z-10 ${sectionGap} overflow-visible`}>
             {schoolProfile.showWatermark && (
-              <div className="absolute inset-0 flex items-center justify-center opacity-[0.04] pointer-events-none select-none z-0">
+              <div className="absolute inset-0 flex items-center justify-center opacity-[0.04] pointer-events-none select-none z-0 overflow-hidden">
                 {schoolProfile.logoUrl ? (
                   <img src={schoolProfile.logoUrl} className="w-72 h-72 object-contain" alt="Watermark Logo" referrerPolicy="no-referrer" />
                 ) : (
@@ -943,7 +953,7 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
                   return (
                     <tr key={sub.id} className="hover:bg-gray-50/50">
                       <td className={`border border-black ${tablePadding} text-center align-middle font-mono font-bold`}>{formatNumber(index + 1, language)}</td>
-                      <td className={`border border-black ${tablePadding} px-2.5 text-left align-middle font-bold text-black overflow-hidden whitespace-nowrap text-ellipsis`}>
+                      <td className={`border border-black ${tablePadding} px-2.5 text-left align-middle font-bold text-black break-words whitespace-normal leading-snug`}>
                         {language === 'bn' ? (sub.nameBn || sub.name) : sub.name}
                         {sub.isOptional && <span className="text-[9px] text-teal-700 font-extrabold ml-1">({language === 'bn' ? 'ঐচ্ছিক' : 'Optional'})</span>}
                       </td>
@@ -1020,7 +1030,7 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
               </div>
               
               <div className="my-0.5 flex items-center justify-center gap-1.5">
-                <span className="text-[20px] font-black leading-none font-mono text-black tracking-tight">
+                <span className="text-[20px] font-black leading-tight font-mono text-black tracking-tight">
                   {formatNumber(gpa.toFixed(2), language)}
                 </span>
                 <span className="text-[9.5px] font-bold font-mono text-gray-600">
@@ -1031,11 +1041,11 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
               <div className="flex items-center justify-center gap-2 mt-0.5">
                 <div className="text-[9.5px] font-bold text-gray-800 flex items-center gap-1">
                   <span>{language === 'bn' ? 'লেটার গ্রেড:' : 'Grade:'}</span>
-                  <span className={`text-[11px] font-black px-1.5 py-0.2 bg-white border border-black shadow-xs ${isFail ? 'text-red-700' : 'text-green-800'}`}>
+                  <span className={`text-[11px] font-black px-1.5 py-0.5 bg-white border border-black shadow-sm ${isFail ? 'text-red-700' : 'text-green-800'}`}>
                     {grade}
                   </span>
                 </div>
-                <div className={`border ${isFail ? 'border-red-600 text-red-600 bg-red-50' : 'border-emerald-700 text-emerald-800 bg-emerald-50'} px-2 py-0.2 font-black text-[9.5px] rounded-xs uppercase tracking-wide`}>
+                <div className={`border ${isFail ? 'border-red-600 text-red-600 bg-red-50' : 'border-emerald-700 text-emerald-800 bg-emerald-50'} px-2 py-0.5 font-black text-[9.5px] rounded-sm uppercase tracking-wide`}>
                   {isFail ? (language === 'bn' ? 'অকৃতকার্য' : 'FAILED') : (language === 'bn' ? 'কৃতকার্য' : 'PASSED')}
                 </div>
               </div>
@@ -1044,17 +1054,30 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
           </div>
 
           {/* Dedicated Teacher Remarks Box (Crisp, Non-Italic Bengali) */}
-          <div className={`border border-black px-2.5 py-1 ${sectionGap} bg-gray-50/30 rounded-sm flex items-center text-[10.5px]`}>
-            <span className="font-black text-black shrink-0 mr-2">
-              {language === 'bn' ? 'শ্রেণী শিক্ষকের মন্তব্য:' : 'Teacher Remarks:'}
-            </span>
-            <span className="font-semibold text-gray-900">{displayRemark}</span>
+          <div className={`border border-black px-2.5 py-1 ${sectionGap} bg-gray-50/30 rounded-sm flex items-center justify-between gap-2 text-[10.5px]`}>
+            <div className="flex items-center min-w-0">
+              <span className="font-black text-black shrink-0 mr-2">
+                {language === 'bn' ? 'শ্রেণী শিক্ষকের মন্তব্য:' : 'Teacher Remarks:'}
+              </span>
+              <span className="font-semibold text-gray-900">{displayRemark}</span>
+            </div>
+            {isCompact && (
+              <ResultVerificationQR
+                student={student}
+                exam={exam}
+                schoolProfile={schoolProfile}
+                language={language}
+                size={38}
+                showText={false}
+                onOpenVerification={() => setShowVerifyModal(true)}
+              />
+            )}
           </div>
 
           {/* Co-curricular & Attendance Assessment Grid */}
           {!isCompact && (
             <div className={`border border-black p-1.5 ${sectionGap} bg-gray-50/20 text-[10px] select-none`}>
-              <div className="grid grid-cols-2 gap-2 divide-x divide-black">
+              <div className="grid grid-cols-[1.15fr_1.45fr_auto] gap-2 divide-x divide-black items-center">
                 {/* Attendance Record */}
                 <div className="pr-1.5">
                   <div className="font-extrabold text-[9.5px] text-black border-b border-black pb-0.5 mb-0.5 flex justify-between items-center">
@@ -1104,13 +1127,15 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
                 </div>
 
                 {/* QR Verification Seal */}
-                <div className="pl-1 flex items-center justify-center">
+                <div className="pl-2 flex items-center justify-center">
                   <ResultVerificationQR
                     student={student}
                     exam={exam}
                     schoolProfile={schoolProfile}
                     language={language}
-                    size={44}
+                    size={54}
+                    showText={false}
+                    className="border-black"
                     onOpenVerification={() => setShowVerifyModal(true)}
                   />
                 </div>
@@ -1153,10 +1178,10 @@ export const PremiumDakhilResultCard: React.FC<ResultViewProps> = ({ student, ex
                   )}
                 </div>
                 <div className="w-36 h-[1.5px] bg-black my-1" />
-                <span className="font-extrabold text-black uppercase text-[10.5px] leading-tight block whitespace-nowrap">
+                <span className="font-extrabold text-black uppercase text-[10.5px] leading-snug block break-words">
                   {language === 'bn' ? (schoolProfile.headMasterNameBn || schoolProfile.headMasterName || 'সুপার / প্রধান শিক্ষক') : (schoolProfile.headMasterName || 'Headmaster')}
                 </span>
-                <span className="text-[9px] text-gray-700 font-bold leading-tight block whitespace-nowrap">
+                <span className="text-[9px] text-gray-700 font-bold leading-snug block">
                   {language === 'bn' ? 'সুপার / অধ্যক্ষ' : 'Superintendent'}
                 </span>
               </div>
@@ -1227,9 +1252,9 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
     <div 
       id={`result-${student.id}`} 
       ref={cardRef} 
-      className={`bg-white mx-auto text-[13px] leading-normal border-[3px] border-[#1e3a8a] p-1.5 w-full max-w-[200mm] ${isCompact ? 'h-[141mm]' : 'h-[285mm]'} relative print:shadow-none ${fontClass} flex flex-col box-border`}
+      className={`bg-white mx-auto text-[13px] leading-normal border-[3px] border-[#1e3a8a] p-1.5 w-full max-w-[200mm] ${isCompact ? 'min-h-[141mm] h-auto' : 'min-h-[285mm] h-auto'} relative print:shadow-none ${fontClass} flex flex-col box-border`}
     >
-      <div className={`border-[1.5px] border-[#1e3a8a]/40 h-full w-full ${isCompact ? 'p-3' : 'p-4'} flex flex-col relative flex-grow overflow-hidden`}>
+      <div className={`border-[1.5px] border-[#1e3a8a]/40 h-full w-full ${isCompact ? 'p-3' : 'p-4'} flex flex-col relative flex-grow overflow-visible`}>
         
         {/* Header Section: Logo, Centered Title + Bismillah, and grading scale */}
         <div className="flex items-center justify-between min-h-[96px] mb-3 w-full select-none border-b-2 border-[#1e3a8a]/60 pb-2">
@@ -1241,10 +1266,10 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
                   <img src={schoolProfile.logoUrl} className="h-16 w-16 object-contain" alt="School Logo" referrerPolicy="no-referrer" />
                 ) : (
                   <div className="text-center text-indigo-400">
-                    <svg className="w-12 h-12 mx-auto text-indigo-505" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-12 h-12 mx-auto text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                     </svg>
-                    {schoolProfile.eiin && <span className="text-[8px] font-bold block uppercase leading-none mt-1">EIIN: {schoolProfile.eiin}</span>}
+                    {schoolProfile.eiin && <span className="text-[8px] font-bold block uppercase leading-snug mt-1">EIIN: {schoolProfile.eiin}</span>}
                   </div>
                 )}
               </div>
@@ -1345,7 +1370,7 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
           </div>
           <div className="border-b border-[#1e3a8a]/20 p-2 flex gap-2 items-center">
             <span className="font-bold text-indigo-950 w-28 shrink-0">{t('rollNo') || 'Roll No'}:</span>
-            <span className="font-bold text-[#1e3a8a] font-mono text-[12px] uppercase bg-amber-50 px-2 py-0.5 rounded border border-amber-200 tracking-widest leading-none">
+            <span className="font-bold text-[#1e3a8a] font-mono text-[12px] uppercase bg-amber-50 px-2 py-0.5 rounded border border-amber-200 tracking-widest leading-snug">
               {student.studentId || '-'}
             </span>
           </div>
@@ -1361,9 +1386,9 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
         </div>
 
         {/* Main Transcript Table */}
-        <div className="flex-grow relative z-10 mb-4 overflow-hidden">
+        <div className="flex-grow relative z-10 mb-4 overflow-visible">
           {schoolProfile.showWatermark && (
-            <div className="absolute inset-0 flex items-center justify-center opacity-[0.04] pointer-events-none select-none z-0">
+            <div className="absolute inset-0 flex items-center justify-center opacity-[0.04] pointer-events-none select-none z-0 overflow-hidden">
               {schoolProfile.logoUrl ? (
                 <img src={schoolProfile.logoUrl} className="w-80 h-80 object-contain" alt="Watermark Logo" referrerPolicy="no-referrer" />
               ) : (
@@ -1374,7 +1399,7 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
             </div>
           )}
 
-          <table className="w-full border-collapse text-left border border-[#1e3a8a]/40 table-auto relative z-10 text-[12px] leading-tight rounded overflow-hidden">
+          <table className="w-full border-collapse text-left border border-[#1e3a8a]/40 table-auto relative z-10 text-[12px] leading-snug rounded">
             <thead>
               <tr className="bg-[#1e3a8a] text-white font-extrabold border-b border-indigo-950 select-none">
                 <th className="border border-indigo-900/40 px-3 py-2 text-center w-12 shrink-0">
@@ -1389,7 +1414,7 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
                 <th className="border border-indigo-900/40 px-3 py-2 text-center w-20 shrink-0">
                   {language === 'bn' ? 'পাস নম্বর' : 'PASS MARKS'}
                 </th>
-                <th className="border border-indigo-900/40 px-3 py-2 text-center w-20 text-text-white shrink-0">
+                <th className="border border-indigo-900/40 px-3 py-2 text-center w-20 text-white shrink-0">
                   {language === 'bn' ? 'সর্বোচ্চ' : 'HIGHEST'}
                 </th>
                 <th className="border border-indigo-900/40 px-3 py-2 text-center w-20 shrink-0">
@@ -1398,7 +1423,7 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
                 <th className="border border-indigo-900/40 px-3 py-2 text-center w-16 shrink-0">
                   {language === 'bn' ? 'গ্রেড' : 'GRADE'}
                 </th>
-                <th className="border border-indigo-900/40 px-3 py-2 text-center w-18 shrink-0">
+                <th className="border border-indigo-900/40 px-3 py-2 text-center w-[72px] shrink-0">
                   {language === 'bn' ? 'পয়েন্ট' : 'POINT'}
                 </th>
               </tr>
@@ -1462,7 +1487,7 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
         </div>
 
         {/* Results Overview Ribbons */}
-        <div className="grid grid-cols-[3fr_2fr] gap-4 mb-4 select-none animate-fade-in animate-duration-300">
+        <div className="grid grid-cols-[3fr_2fr] gap-4 mb-4 select-none">
           
           {/* Main Grade Details / Position */}
           <div className="border border-[#1e3a8a]/35 p-2.5 rounded bg-indigo-50/10 flex flex-col justify-between">
@@ -1487,31 +1512,43 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
               </div>
             </div>
 
-            <div className="border-t border-dashed border-[#1e3a8a]/30 mt-2 pt-2 text-[12px] leading-relaxed">
-              <div>
-                <span className="font-black text-indigo-950">
-                  {language === 'bn' ? 'মন্তব্য:' : 'Comments:'}
-                </span>{' '}
-                <span className="font-bold text-gray-800 italic ml-1">{displayRemark}</span>
+            <div className="border-t border-dashed border-[#1e3a8a]/30 mt-2 pt-2 text-[12px] leading-relaxed flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div>
+                  <span className="font-black text-indigo-950">
+                    {language === 'bn' ? 'মন্তব্য:' : 'Comments:'}
+                  </span>{' '}
+                  <span className="font-bold text-gray-800 italic ml-1">{displayRemark}</span>
+                </div>
+                
+                {/* Extra student presence row */}
+                <div className="flex flex-wrap gap-x-4 border-t border-indigo-100 mt-1.5 pt-1 text-[11px] text-indigo-950 font-bold">
+                  <span>{language === 'bn' ? 'কর্মদিবস' : 'Working Days'}: <span className="font-extrabold text-[#1e3a8a] font-mono">{existingRemark?.workingDays !== undefined ? String(existingRemark.workingDays) : '—'}</span></span>
+                  <span>{language === 'bn' ? 'উপস্থিতি' : 'Present'}: <span className="font-extrabold text-emerald-800 font-mono">{existingRemark?.totalPresent !== undefined ? String(existingRemark.totalPresent) : '—'}</span></span>
+                  <span>{language === 'bn' ? 'অনুপস্থিতি' : 'Absent'}: <span className="font-extrabold text-red-700 font-mono">{existingRemark?.totalAbsent !== undefined ? String(existingRemark.totalAbsent) : '—'}</span></span>
+                </div>
               </div>
-              
-              {/* Extra student presence row */}
-              <div className="flex gap-x-4 border-t border-indigo-100 mt-1.5 pt-1 text-[11px] text-indigo-950 font-bold">
-                <span>{language === 'bn' ? 'কর্মদিবস' : 'Working Days'}: <span className="font-extrabold text-[#1e3a8a] font-mono">{existingRemark?.workingDays !== undefined ? String(existingRemark.workingDays) : '—'}</span></span>
-                <span>{language === 'bn' ? 'উপস্থিতি' : 'Present'}: <span className="font-extrabold text-emerald-800 font-mono">{existingRemark?.totalPresent !== undefined ? String(existingRemark.totalPresent) : '—'}</span></span>
-                <span>{language === 'bn' ? 'অনুপস্থিতি' : 'Absent'}: <span className="font-extrabold text-red-700 font-mono">{existingRemark?.totalAbsent !== undefined ? String(existingRemark.totalAbsent) : '—'}</span></span>
-              </div>
+              <ResultVerificationQR
+                student={student}
+                exam={exam}
+                schoolProfile={schoolProfile}
+                language={language}
+                size={50}
+                showText={false}
+                className="border-[#1e3a8a]/40"
+                onOpenVerification={() => setShowVerifyModal(true)}
+              />
             </div>
           </div>
 
           {/* Big GPA & Pass/Fail Stamp Box */}
-          <div className="border border-[#1e3a8a]/40 p-2 bg-gradient-to-br from-indigo-50/50 to-indigo-100/30 rounded flex flex-col justify-center items-center text-center relative overflow-hidden shadow-sm">
+          <div className="border border-[#1e3a8a]/40 p-2 bg-gradient-to-br from-indigo-50/50 to-indigo-100/30 rounded flex flex-col justify-center items-center text-center relative shadow-sm">
             <div className="text-[9.5px] font-black text-indigo-900 tracking-wider uppercase">
               {language === 'bn' ? 'জিপিএ (গ্রেড পয়েন্ট গড়)' : 'GPA (GRADE POINT AVERAGE)'}
             </div>
             
             <div className="my-1.5 flex items-baseline gap-1.5">
-              <span className="text-[28px] font-black leading-none font-mono text-[#1e3a8a]">{gpa.toFixed(2)}</span>
+              <span className="text-[28px] font-black leading-tight font-mono text-[#1e3a8a]">{gpa.toFixed(2)}</span>
               <span className="text-[10px] font-black font-mono text-indigo-900/60">/ 5.00</span>
             </div>
 
@@ -1535,45 +1572,33 @@ export const PremiumColoredResultCard: React.FC<ResultViewProps> = ({ student, e
         </div>
 
         {/* Clear Signatures with official dotted line labels and Headmaster seal area */}
-        <div className="flex justify-between mt-6 items-end text-[11px] pb-1 relative z-10 select-none gap-2">
+        <div className="grid grid-cols-3 mt-6 items-end text-[11px] pb-1 relative z-10 select-none gap-4">
           {/* Guardian Signature */}
-          <div className="w-40 text-center flex flex-col items-center">
+          <div className="text-center flex flex-col items-center">
             {schoolProfile.showGuardianSignature !== false ? (
               <>
                 <div className="h-10" />
                 <div className="w-11/12 border-t border-[#1e3a8a]/40 pb-1" />
                 <span className="font-extrabold text-indigo-950 uppercase">{t('guardian') || 'Guardian Signature'}</span>
-                <span className="text-[9.5px] text-gray-500 font-bold font-bangla leading-none">অভিভাবকের স্বাক্ষর</span>
+                <span className="text-[9.5px] text-gray-500 font-bold font-bangla leading-snug mt-0.5">অভিভাবকের স্বাক্ষর</span>
               </>
-            ) : <div className="w-40" />}
+            ) : <div />}
           </div>
 
           {/* Class Teacher Signature */}
-          <div className="w-36 text-center flex flex-col items-center">
+          <div className="text-center flex flex-col items-center">
             {schoolProfile.showClassTeacherSignature !== false ? (
               <>
                 <div className="h-10" />
                 <div className="w-11/12 border-t border-[#1e3a8a]/40 pb-1" />
                 <span className="font-extrabold text-indigo-950 uppercase">{t('classTeacher') || 'Class Teacher'}</span>
-                <span className="text-[9.5px] text-gray-500 font-bold font-bangla leading-none">শ্রেণী শিক্ষকের স্বাক্ষর</span>
+                <span className="text-[9.5px] text-gray-500 font-bold font-bangla leading-snug mt-0.5">শ্রেণী শিক্ষকের স্বাক্ষর</span>
               </>
-            ) : <div className="w-36" />}
-          </div>
-
-          {/* QR Verification Seal */}
-          <div className="flex items-center justify-center px-1">
-            <ResultVerificationQR
-              student={student}
-              exam={exam}
-              schoolProfile={schoolProfile}
-              language={language}
-              size={48}
-              onOpenVerification={() => setShowVerifyModal(true)}
-            />
+            ) : <div />}
           </div>
 
           {/* Headmaster Signature */}
-          <div className="w-48 text-center flex flex-col items-center flex-grow-0 shrink-0">
+          <div className="text-center flex flex-col items-center">
             {schoolProfile.showHeadmasterSignature !== false ? (
               <div className="relative flex flex-col items-center w-full">
                 <div className="h-10 flex items-center justify-center relative w-full">
@@ -1678,7 +1703,7 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
     <div 
       id={`result-${student.id}`} 
       ref={cardRef} 
-      className={`bg-[#fdfcf7] mx-auto text-[12px] leading-normal w-full max-w-[210mm] ${isCompact ? 'h-[141mm]' : 'h-[285mm]'} relative shadow-2xl print:shadow-none ${fontClass} flex flex-col box-border`}
+      className={`bg-[#fdfcf7] mx-auto text-[12px] leading-normal w-full max-w-[210mm] ${isCompact ? 'min-h-[141mm] h-auto' : 'min-h-[285mm] h-auto'} relative shadow-2xl print:shadow-none ${fontClass} flex flex-col box-border`}
       style={{ 
         border: '12px double #5c0612', 
         outline: '2.5px solid #cf9c34', 
@@ -1716,13 +1741,13 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
       </div>
 
       {/* Decorative Gold Inner Filigree Border Line */}
-      <div className="border border-[#cf9c34]/45 m-2.5 p-4 flex flex-col flex-grow relative overflow-hidden bg-gradient-to-b from-[#fcfbf7] via-white to-[#faf7ed]">
+      <div className="border border-[#cf9c34]/45 m-2.5 p-4 flex flex-col flex-grow relative overflow-visible bg-gradient-to-b from-[#fcfbf7] via-white to-[#faf7ed]">
         
         {/* Subtle Diagonal Watermark Lines Background */}
         {schoolProfile.showWatermark && (
-          <div className="absolute inset-0 flex items-center justify-center opacity-[0.035] pointer-events-none select-none z-0">
+          <div className="absolute inset-0 flex items-center justify-center opacity-[0.035] pointer-events-none select-none z-0 overflow-hidden">
             {schoolProfile.logoUrl ? (
-              <img src={schoolProfile.logoUrl} className="w-88 h-88 object-contain" alt="Watermark Logo" referrerPolicy="no-referrer" />
+              <img src={schoolProfile.logoUrl} className="w-[352px] h-[352px] object-contain" alt="Watermark Logo" referrerPolicy="no-referrer" />
             ) : (
               <div className="text-center font-serif text-[#5c0612] border-8 border-double border-[#5c0612] p-12 rounded-full text-5xl font-black rotate-[14deg]">
                 {schoolProfile.name}
@@ -1793,7 +1818,7 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
             <div className="w-[120px] bg-[#5c0612]/[0.02] border-2 border-[#cf9c34]/70 rounded p-1.5 text-center shadow-inner relative shrink-0">
               <div className="absolute top-0.5 left-0.5 right-0.5 border border-dashed border-[#cf9c34]/30 rounded h-[calc(100%-4px)] pointer-events-none" />
               <span className="text-[8px] font-black uppercase text-[#5c0612] block tracking-widest">{language === 'bn' ? 'অনুমোদিত' : 'OFFICIAL'}</span>
-              <span className="text-[12px] font-black text-amber-800 font-serif leading-none mt-1 block truncate">
+              <span className="text-[12px] font-black text-amber-800 font-serif leading-snug mt-1 block">
                 {language === 'bn' ? 'প্রগতিপত্র' : 'REGISTRY'}
               </span>
               <div className="text-[8.5px] font-bold text-gray-600 mt-1 font-mono tracking-tight">
@@ -1803,7 +1828,7 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
           </div>
 
           {/* Symmetrical Gold/Crimson Ribbon Banner */}
-          <div className="w-full bg-gradient-to-r from-[#5c0612] via-[#851121] to-[#5c0612] h-7.5 flex items-center justify-center rounded shadow-md border-y border-[#cf9c34]/50 px-6 mt-1">
+          <div className="w-full bg-gradient-to-r from-[#5c0612] via-[#851121] to-[#5c0612] min-h-[30px] py-1.5 flex items-center justify-center rounded shadow-md border-y border-[#cf9c34]/50 px-6 mt-1">
             <h2 className="text-[13px] font-black tracking-widest text-[#f5db9a] uppercase font-serif">
               {language === 'bn' ? 'একাডেমিক অগ্রগতি বিবরণী ও গ্রেড প্রগতিপত্র' : 'ACADEMIC PERFORMANCE REPORT CARD'}
             </h2>
@@ -1815,38 +1840,38 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
           <div className="grid grid-cols-3 gap-y-3 gap-x-5 text-[11.5px] leading-relaxed">
             <div className="flex flex-col">
               <span className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">{t('studentName') || 'Student Name'}</span>
-              <span className="text-[13px] font-black text-[#5c0612] uppercase leading-none mt-0.5">
+              <span className="text-[13px] font-black text-[#5c0612] uppercase leading-snug mt-0.5 break-words">
                 {language === 'bn' ? (student.nameBn || student.name) : student.name}
               </span>
             </div>
             <div className="flex flex-col">
               <span className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">{t('fatherName') || "Father's Name"}</span>
-              <span className="text-[11.5px] font-bold text-gray-800 leading-none mt-0.5">
+              <span className="text-[11.5px] font-bold text-gray-800 leading-snug mt-0.5 break-words">
                 {language === 'bn' ? (student.fatherNameBn || student.fatherName) : student.fatherName}
               </span>
             </div>
             <div className="flex flex-col">
               <span className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">{t('class') || 'Class Level'}</span>
-              <span className="text-[12px] font-extrabold text-gray-900 leading-none mt-0.5">
+              <span className="text-[12px] font-extrabold text-gray-900 leading-snug mt-0.5">
                 {language === 'bn' ? (t(`cls_${student.classLevel.replace(' ', '')}` as any) || student.classLevel) : student.classLevel}
               </span>
             </div>
 
             <div className="flex flex-col pt-1 border-t border-gray-100">
               <span className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">{t('rollNo') || 'Roll Number'}</span>
-              <span className="text-[12.5px] font-black text-gray-900 font-mono tracking-wider mt-0.5">
+              <span className="text-[12.5px] font-black text-gray-900 font-mono tracking-wider mt-0.5 leading-snug">
                 {student.studentId || '-'}
               </span>
             </div>
             <div className="flex flex-col pt-1 border-t border-gray-100">
               <span className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">{t('exam') || 'Examination'}</span>
-              <span className="text-[12px] font-extrabold text-[#5c0612] leading-none mt-0.5">
+              <span className="text-[12px] font-extrabold text-[#5c0612] leading-snug mt-0.5 break-words">
                 {language === 'bn' ? (exam.nameBn || exam.name) : exam.name}
               </span>
             </div>
             <div className="flex flex-col pt-1 border-t border-gray-100">
               <span className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">{language === 'bn' ? 'শিক্ষা শ্রেনী গ্রুপ' : 'Group / Track'}</span>
-              <span className="text-[11px] font-bold text-gray-800 leading-none mt-0.5">
+              <span className="text-[11px] font-bold text-gray-800 leading-snug mt-0.5">
                 {student.group || 'All'}
               </span>
             </div>
@@ -1854,7 +1879,7 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
         </div>
 
         {/* TRANSCRIPT RESULTS GRADE SHEET (Symmetrical Clean Grid with Soft Crimson Headers) */}
-        <div className="flex-grow relative z-10 mb-4 overflow-hidden">
+        <div className="flex-grow relative z-10 mb-4 overflow-visible">
           <table className="w-full border-collapse border border-[#cf9c34]/30 text-[11px] leading-tight text-left table-auto">
             <thead>
               <tr className="bg-gradient-to-r from-[#4d0711] to-[#7f1322] text-white text-[10px] uppercase font-black select-none border-b border-[#cf9c34]/40">
@@ -1917,7 +1942,7 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
 
                       {/* CQ / MCQ split breakdown representation inside row */}
                       {markRecord && !markRecord.isAbsent && (sub.hasCQ || sub.hasMCQ) && (
-                        <div className="text-[8px] text-gray-400 font-sans tracking-tight space-x-1 px-1 py-0.5 leading-none select-none font-normal">
+                        <div className="text-[8px] text-gray-500 font-sans tracking-tight space-x-1 px-1 py-0.5 leading-snug select-none font-normal">
                           {sub.hasCQ && <span>CQ: {language === 'bn' ? getBanglaNumberStr(markRecord.obtainedCQ || 0) : (markRecord.obtainedCQ || 0)}/{language === 'bn' ? getBanglaNumberStr(sub.cqMarks || 0) : (sub.cqMarks || 0)}</span>}
                           {sub.hasMCQ && <span>MCQ: {language === 'bn' ? getBanglaNumberStr(markRecord.obtainedMCQ || 0) : (markRecord.obtainedMCQ || 0)}/{language === 'bn' ? getBanglaNumberStr(sub.mcqMarks || 0) : (sub.mcqMarks || 0)}</span>}
                         </div>
@@ -1971,45 +1996,57 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
             </div>
 
             {/* Symmetrical Quote formatted Feedback Box */}
-            <div className="border-t border-[#cf9c34]/20 mt-3 pt-3">
-              <div className="flex items-start gap-1.5">
-                <span className="text-[9px] font-black tracking-wider text-[#5c0612] uppercase shrink-0 mt-0.5">{language === 'bn' ? 'মন্তব্য ও সুপারিশ:' : 'OFFICIAL ASSESSMENT:'}</span>
-                <span className="text-[11.5px] italic text-gray-700 font-serif leading-normal font-semibold">
-                  “{displayRemark}”
-                </span>
-              </div>
+            <div className="border-t border-[#cf9c34]/20 mt-3 pt-3 flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start gap-1.5">
+                  <span className="text-[9px] font-black tracking-wider text-[#5c0612] uppercase shrink-0 mt-0.5">{language === 'bn' ? 'মন্তব্য ও সুপারিশ:' : 'OFFICIAL ASSESSMENT:'}</span>
+                  <span className="text-[11.5px] italic text-gray-700 font-serif leading-normal font-semibold">
+                    “{displayRemark}”
+                  </span>
+                </div>
 
-              {/* Styled Compact Student Calendar Presence details */}
-              <div className="flex gap-x-4 border-t border-gray-100/50 mt-2.5 pt-1.5 text-[9.5px] text-gray-600 font-semibold font-serif">
-                <span>{language === 'bn' ? 'মোট কর্মদিবস' : 'Total Working Days'}: <span className="font-bold text-gray-900 font-mono">{existingRemark?.workingDays !== undefined ? (language === 'bn' ? getBanglaNumberStr(existingRemark.workingDays) : String(existingRemark.workingDays)) : '—'}</span></span>
-                <span>{language === 'bn' ? 'মোট উপস্থিতি' : 'Days Present'}: <span className="font-bold text-green-700 font-mono">{existingRemark?.totalPresent !== undefined ? (language === 'bn' ? getBanglaNumberStr(existingRemark.totalPresent) : String(existingRemark.totalPresent)) : '—'}</span></span>
-                <span>{language === 'bn' ? 'মোট অনুপস্থিতি' : 'Days Absent'}: <span className="font-bold text-red-700 font-mono">{existingRemark?.totalAbsent !== undefined ? (language === 'bn' ? getBanglaNumberStr(existingRemark.totalAbsent) : String(existingRemark.totalAbsent)) : '—'}</span></span>
+                {/* Styled Compact Student Calendar Presence details */}
+                <div className="flex flex-wrap gap-x-4 border-t border-gray-100/50 mt-2.5 pt-1.5 text-[9.5px] text-gray-600 font-semibold font-serif">
+                  <span>{language === 'bn' ? 'মোট কর্মদিবস' : 'Total Working Days'}: <span className="font-bold text-gray-900 font-mono">{existingRemark?.workingDays !== undefined ? (language === 'bn' ? getBanglaNumberStr(existingRemark.workingDays) : String(existingRemark.workingDays)) : '—'}</span></span>
+                  <span>{language === 'bn' ? 'মোট উপস্থিতি' : 'Days Present'}: <span className="font-bold text-green-700 font-mono">{existingRemark?.totalPresent !== undefined ? (language === 'bn' ? getBanglaNumberStr(existingRemark.totalPresent) : String(existingRemark.totalPresent)) : '—'}</span></span>
+                  <span>{language === 'bn' ? 'মোট অনুপস্থিতি' : 'Days Absent'}: <span className="font-bold text-red-700 font-mono">{existingRemark?.totalAbsent !== undefined ? (language === 'bn' ? getBanglaNumberStr(existingRemark.totalAbsent) : String(existingRemark.totalAbsent)) : '—'}</span></span>
+                </div>
               </div>
+              <ResultVerificationQR
+                student={student}
+                exam={exam}
+                schoolProfile={schoolProfile}
+                language={language}
+                size={52}
+                showText={false}
+                className="border-[#cf9c34]/60"
+                onOpenVerification={() => setShowVerifyModal(true)}
+              />
             </div>
           </div>
 
           {/* Right side: Luxurious appraisal gold seal medallion */}
-          <div className="border border-[#cf9c34] p-2.5 bg-gradient-to-br from-[#faf8f2] to-[#f4ecd2] rounded shadow-md flex flex-col justify-center items-center text-center relative overflow-hidden">
+          <div className="border border-[#cf9c34] p-2.5 bg-gradient-to-br from-[#faf8f2] to-[#f4ecd2] rounded shadow-md flex flex-col justify-center items-center text-center relative">
             {/* Elegant Background Circular Seal design vector */}
-            <div className="absolute inset-0 opacity-[0.035] pointer-events-none stroke-[#5c0612] flex items-center justify-center">
+            <div className="absolute inset-0 opacity-[0.035] pointer-events-none stroke-[#5c0612] flex items-center justify-center overflow-hidden">
               <svg className="w-24 h-24 stroke-current fill-none" viewBox="0 0 100 100">
                 <circle cx="50" cy="50" r="45" strokeWidth="1" strokeDasharray="3 3" />
                 <circle cx="50" cy="50" r="38" strokeWidth="0.5" />
               </svg>
             </div>
 
-            <dt className="text-[8px] font-black text-[#5c0612] tracking-widest uppercase leading-none">
+            <dt className="text-[8px] font-black text-[#5c0612] tracking-widest uppercase leading-snug">
               {language === 'bn' ? 'গ্রেড পয়েন্ট গড় (জিপিএ)' : 'GRADE POINT AVERAGE'}
             </dt>
 
             <dd className="my-1.5 flex items-baseline gap-1 relative z-10 select-all">
-              <span className="text-[29px] font-black leading-none font-mono text-[#5c0612]">{language === 'bn' ? getBanglaNumberStr(gpa.toFixed(2)) : gpa.toFixed(2)}</span>
+              <span className="text-[29px] font-black leading-tight font-mono text-[#5c0612]">{language === 'bn' ? getBanglaNumberStr(gpa.toFixed(2)) : gpa.toFixed(2)}</span>
               <span className="text-[10px] font-bold text-[#5c0612]/60 font-mono">/ {language === 'bn' ? '৫.০০' : '5.00'}</span>
             </dd>
 
             <div className="flex gap-x-1.5 items-center relative z-10 select-none pb-2">
               <span className="text-[8.5px] font-extrabold uppercase text-gray-500">{language === 'bn' ? 'প্রাপ্ত লেটার গ্রেড:' : 'FINAL GRADE:'}</span>
-              <span className={`text-[12px] font-black px-2 py-0.5 rounded leading-none border shadow-inner ${isFail ? 'text-red-700 bg-red-100 border-red-300' : 'text-amber-900 bg-white border-amber-300'}`}>
+              <span className={`text-[12px] font-black px-2 py-0.5 rounded leading-snug border shadow-inner ${isFail ? 'text-red-700 bg-red-100 border-red-300' : 'text-amber-900 bg-white border-amber-300'}`}>
                 {grade}
               </span>
             </div>
@@ -2025,46 +2062,34 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
         </div>
 
         {/* FULL SYMMETRICAL CLEAN SIGNATURE SECTION (Perfect alignment across page footer) */}
-        <div className="flex justify-between mt-auto items-end text-[10.5px] pb-1 border-t border-gray-100 pt-3 relative z-10 select-none gap-2">
+        <div className="grid grid-cols-3 mt-auto items-end text-[10.5px] pb-1 border-t border-gray-100 pt-3 relative z-10 select-none gap-4">
           
           {/* Guardian Signature block */}
-          <div className="w-36 text-center flex flex-col items-center">
+          <div className="text-center flex flex-col items-center">
             {schoolProfile.showGuardianSignature !== false ? (
               <>
                 <div className="h-9" />
                 <div className="w-11/12 border-t border-stone-300 pb-0.5 mt-1" />
                 <span className="font-extrabold text-gray-800 uppercase">{t('guardian') || 'Guardian'}</span>
-                <span className="text-[8.5px] text-gray-500 font-bold font-bangla leading-none">অভিভাবকের স্বাক্ষর</span>
+                <span className="text-[8.5px] text-gray-500 font-bold font-bangla leading-snug mt-0.5">অভিভাবকের স্বাক্ষর</span>
               </>
-            ) : <div className="w-36" />}
+            ) : <div />}
           </div>
 
           {/* Class Teacher Signature block */}
-          <div className="w-36 text-center flex flex-col items-center">
+          <div className="text-center flex flex-col items-center">
             {schoolProfile.showClassTeacherSignature !== false ? (
               <>
                 <div className="h-9" />
                 <div className="w-11/12 border-t border-stone-300 pb-0.5 mt-1" />
                 <span className="font-extrabold text-gray-800 uppercase">{t('classTeacher') || 'Class Teacher'}</span>
-                <span className="text-[8.5px] text-gray-500 font-bold font-bangla leading-none">শ্রেণী শিক্ষকের স্বাক্ষর</span>
+                <span className="text-[8.5px] text-gray-500 font-bold font-bangla leading-snug mt-0.5">শ্রেণী শিক্ষকের স্বাক্ষর</span>
               </>
-            ) : <div className="w-36" />}
-          </div>
-
-          {/* QR Verification Seal */}
-          <div className="flex items-center justify-center px-1">
-            <ResultVerificationQR
-              student={student}
-              exam={exam}
-              schoolProfile={schoolProfile}
-              language={language}
-              size={48}
-              onOpenVerification={() => setShowVerifyModal(true)}
-            />
+            ) : <div />}
           </div>
 
           {/* Symmetrical Headmaster / Super Signature block */}
-          <div className="w-48 text-center flex flex-col items-center">
+          <div className="text-center flex flex-col items-center">
             {schoolProfile.showHeadmasterSignature !== false ? (
               <div className="flex flex-col items-center w-full">
                 <div className="h-9 flex items-center justify-center relative w-full select-none">
@@ -2074,10 +2099,10 @@ export const PremiumRoyalResultCard: React.FC<ResultViewProps> = ({ student, exa
                 </div>
                 
                 <div className="w-11/12 border-t border-[#cf9c34]/50 pb-0.5 mt-1" />
-                <span className="font-extrabold text-[#5c0612] uppercase truncate max-w-full select-all">
+                <span className="font-extrabold text-[#5c0612] uppercase break-words leading-snug max-w-full select-all">
                   {language === 'bn' ? schoolProfile.headMasterNameBn || schoolProfile.headMasterName : schoolProfile.headMasterName || t('headMaster')}
                 </span>
-                <span className="text-[8.5px] text-gray-500 font-bold uppercase leading-none select-none">
+                <span className="text-[8.5px] text-gray-500 font-bold uppercase leading-snug select-none mt-0.5">
                   {language === 'bn' ? 'অধ্যক্ষ / সুপার' : 'PRINCIPAL / HEADMASTER'}
                 </span>
               </div>
@@ -2147,7 +2172,7 @@ export const MonthlyResultCard: React.FC<ResultViewProps> = ({ student, exam }) 
     <div 
       id={`result-${student.id}`} 
       ref={cardRef} 
-      className={`bg-white mx-auto text-sm leading-tight border-4 ${primaryColor} p-6 w-full max-w-[210mm] ${isCompact ? 'h-[140mm]' : 'h-[290mm]'} relative shadow-md print:shadow-none ${fontClass} flex flex-col box-border`}
+      className={`bg-white mx-auto text-sm leading-snug border-4 ${primaryColor} p-6 w-full max-w-[210mm] ${isCompact ? 'min-h-[140mm] h-auto' : 'min-h-[290mm] h-auto'} relative shadow-md print:shadow-none ${fontClass} flex flex-col box-border`}
     >
       {/* Header */}
       <div className="text-center mb-4 relative z-10">
@@ -2170,7 +2195,7 @@ export const MonthlyResultCard: React.FC<ResultViewProps> = ({ student, exam }) 
       </div>
 
       {/* Marks Table */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-visible">
         <table className="w-full border-collapse border border-gray-400 text-xs">
           <thead>
             <tr className="bg-blue-50">
@@ -2228,10 +2253,10 @@ export const MonthlyResultCard: React.FC<ResultViewProps> = ({ student, exam }) 
           {failCount > 0 && <span className="font-bold text-red-600">{t('failedSubject')}: {formatNumber(failCount, language)}</span>}
         </div>
         {(schoolProfile.showGuardianSignature !== false || schoolProfile.showHeadmasterSignature !== false) && (
-          <div className="flex justify-between items-end mt-4 gap-2">
-            <div className="flex flex-col items-center w-28">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-end mt-4 gap-3">
+            <div className="flex flex-col items-center">
                 {schoolProfile.showGuardianSignature !== false && (
-                  <div className="w-full border-t border-gray-800 pt-1 font-bold text-center">{t('guardianSignature')}</div>
+                  <div className="w-32 border-t border-gray-800 pt-1 font-bold text-center">{t('guardianSignature')}</div>
                 )}
             </div>
 
@@ -2241,16 +2266,17 @@ export const MonthlyResultCard: React.FC<ResultViewProps> = ({ student, exam }) 
                 exam={exam}
                 schoolProfile={schoolProfile}
                 language={language}
-                size={40}
+                size={46}
+                showText={false}
                 onOpenVerification={() => setShowVerifyModal(true)}
               />
             </div>
 
-            <div className="flex flex-col items-center w-36">
+            <div className="flex flex-col items-center">
                {schoolProfile.showHeadmasterSignature !== false && (
                  <>
                    {schoolProfile.signatureUrl && <img src={schoolProfile.signatureUrl} alt="Signature" className="h-6 object-contain mb-1" referrerPolicy="no-referrer" />}
-                   <div className="w-full border-t border-gray-800 pt-1 font-bold truncate text-center">
+                   <div className="w-full border-t border-gray-800 pt-1 font-bold break-words leading-snug text-center">
                      {language === 'bn' ? (schoolProfile.headMasterNameBn || schoolProfile.headMasterName) : schoolProfile.headMasterName}
                    </div>
                  </>
@@ -2335,7 +2361,7 @@ export const ResultCard: React.FC<ResultViewProps> = ({ student, exam }) => {
     <div 
       id={`result-${student.id}`} 
       ref={cardRef} 
-      className={`bg-white mx-auto text-sm leading-relaxed border border-gray-200 print:border-none print:shadow-none relative ${fontClass} ${isCompact ? 'p-4 w-full max-w-[200mm] h-[140mm]' : 'p-8 w-full max-w-[200mm] h-[285mm]'} box-border`}
+      className={`bg-white mx-auto text-sm leading-relaxed border border-gray-200 print:border-none print:shadow-none relative ${fontClass} ${isCompact ? 'p-4 w-full max-w-[200mm] min-h-[140mm] h-auto' : 'p-8 w-full max-w-[200mm] min-h-[285mm] h-auto'} box-border`}
     >
       {/* Watermark */}
       {schoolProfile.showWatermark && (
@@ -2356,7 +2382,7 @@ export const ResultCard: React.FC<ResultViewProps> = ({ student, exam }) => {
             {schoolProfile.logoUrl && schoolProfile.showLogoOnCard !== false && <img src={schoolProfile.logoUrl} alt="Logo" className={`${isCompact ? 'w-12 h-12' : 'w-16 h-16'} object-contain`} />}
             <div>
                 <h1 className={`${isCompact ? 'text-xl' : 'text-2xl'} font-bold text-gray-900 uppercase tracking-wide`}>{language === 'bn' ? (schoolProfile.nameBn || schoolProfile.name) : schoolProfile.name}</h1>
-                <p className="text-gray-600 text-xs sm:text-sm truncate max-w-[400px] mx-auto">{language === 'bn' ? (schoolProfile.addressBn || schoolProfile.address) : schoolProfile.address}</p>
+                <p className="text-gray-600 text-xs sm:text-sm max-w-[440px] mx-auto break-words">{language === 'bn' ? (schoolProfile.addressBn || schoolProfile.address) : schoolProfile.address}</p>
                 <p className="text-[10px] sm:text-xs text-gray-500 mt-1">{t('est')}: {formatNumber(schoolProfile.established || '2000', language)} | {t('phone')}: {formatNumber(schoolProfile.phone, language)}</p>
             </div>
         </div>
@@ -2368,46 +2394,46 @@ export const ResultCard: React.FC<ResultViewProps> = ({ student, exam }) => {
 
       {/* Student Details */}
       <div className={`grid grid-cols-2 gap-x-4 gap-y-1 relative z-10 border border-gray-300 rounded bg-gray-50/50 ${isCompact ? 'mb-3 p-2 text-xs' : 'mb-5 p-3.5 text-sm'}`}>
-        <div className="flex items-center overflow-hidden">
+        <div className="flex items-start">
             <span className="font-semibold text-gray-700 w-24 shrink-0 flex justify-between pr-2">
                 <span>{t('studentId')}</span>
                 <span>:</span>
             </span> 
-            <span className="font-mono font-bold truncate">
+            <span className="font-mono font-bold break-words">
                 {student.studentId ? formatNumber(student.studentId, language) : '-'}
             </span>
         </div>
-        <div className="flex items-center overflow-hidden">
+        <div className="flex items-start">
             <span className="font-semibold text-gray-700 w-20 shrink-0 flex justify-between pr-2">
                 <span>{t('class')}</span>
                 <span>:</span>
             </span> 
-            <span className="font-bold truncate">{language === 'bn' ? (t(`cls_${student.classLevel.replace(' ', '')}` as any) || student.classLevel) : student.classLevel}</span>
+            <span className="font-bold break-words">{language === 'bn' ? (t(`cls_${student.classLevel.replace(' ', '')}` as any) || student.classLevel) : student.classLevel}</span>
         </div>
         {(student.classLevel === 'Class 9' || student.classLevel === 'Class 10') && student.group && (
-            <div className="flex items-center overflow-hidden">
+            <div className="flex items-start">
                 <span className="font-semibold text-gray-700 w-24 shrink-0 flex justify-between pr-2">
                     <span>{t('group')}</span>
                     <span>:</span>
                 </span> 
-                <span className="font-semibold truncate">{language === 'bn' ? (t(student.group.toLowerCase() as any) || student.group) : student.group}</span>
+                <span className="font-semibold break-words">{language === 'bn' ? (t(student.group.toLowerCase() as any) || student.group) : student.group}</span>
             </div>
         )}
-        <div className="flex items-center overflow-hidden">
+        <div className="flex items-start">
             <span className="font-semibold text-gray-700 w-24 shrink-0 flex justify-between pr-2">
                 <span>{t('name')}</span>
                 <span>:</span>
             </span> 
-            <span className="font-bold truncate">{language === 'bn' ? (student.nameBn || student.name) : student.name}</span>
+            <span className="font-bold break-words">{language === 'bn' ? (student.nameBn || student.name) : student.name}</span>
         </div>
-        <div className="flex items-center overflow-hidden">
+        <div className="flex items-start">
             <span className="font-semibold text-gray-700 w-20 shrink-0 flex justify-between pr-2">
                 <span>{t('fatherName')}</span>
                 <span>:</span>
             </span> 
-            <span className="truncate">{language === 'bn' ? (student.fatherNameBn || student.fatherName) : student.fatherName}</span>
+            <span className="break-words">{language === 'bn' ? (student.fatherNameBn || student.fatherName) : student.fatherName}</span>
         </div>
-        <div className="flex items-center overflow-hidden col-span-2 sm:col-span-1 pt-1 border-t border-gray-200 mt-1">
+        <div className="flex items-start col-span-2 sm:col-span-1 pt-1 border-t border-gray-200 mt-1">
             <span className="font-semibold text-gray-700 w-24 shrink-0 flex justify-between pr-2">
                 <span>{t('position')}</span>
                 <span>:</span>
@@ -2514,7 +2540,7 @@ export const ResultCard: React.FC<ResultViewProps> = ({ student, exam }) => {
 
       {/* Footer */}
       {(schoolProfile.showGuardianSignature !== false || schoolProfile.showHeadmasterSignature !== false) && (
-        <div className={`flex justify-between items-end mt-12 text-center relative z-10 gap-4 ${isCompact ? 'mt-6' : 'mt-12'}`}>
+        <div className={`grid grid-cols-[1fr_auto_1fr] items-end mt-12 text-center relative z-10 gap-4 ${isCompact ? 'mt-6' : 'mt-12'}`}>
           <div className="flex flex-col items-center">
                <div className="h-[85px] mb-1 flex flex-col items-center justify-end">
                   <div className="h-12" /> {/* Spacer to match Headmaster's signature image */}
@@ -2533,7 +2559,8 @@ export const ResultCard: React.FC<ResultViewProps> = ({ student, exam }) => {
               exam={exam}
               schoolProfile={schoolProfile}
               language={language}
-              size={52}
+              size={54}
+              showText={false}
               onOpenVerification={() => setShowVerifyModal(true)}
             />
           </div>
@@ -2544,7 +2571,7 @@ export const ResultCard: React.FC<ResultViewProps> = ({ student, exam }) => {
                       <>
                         {schoolProfile.signatureUrl ? <img src={schoolProfile.signatureUrl} alt="Signature" className="h-12 object-contain mb-1" referrerPolicy="no-referrer" /> : <div className="h-12" />}
                         <div className="w-40 border-t border-gray-400 pt-1">
-                          <p className="font-bold text-gray-800 truncate max-w-[160px] text-xs">{language === 'bn' ? (schoolProfile.headMasterNameBn || schoolProfile.headMasterName) : schoolProfile.headMasterName}</p>
+                          <p className="font-bold text-gray-800 break-words leading-snug max-w-[160px] text-xs">{language === 'bn' ? (schoolProfile.headMasterNameBn || schoolProfile.headMasterName) : schoolProfile.headMasterName}</p>
                           <p className="text-[10px] text-gray-500 font-semibold uppercase">{t('headMaster')}</p>
                         </div>
                       </>
@@ -2578,6 +2605,7 @@ export const ResultGenerator = () => {
     const [selectedStudentId, setSelectedStudentId] = useState<string>('');
     const [isGenerating, setIsGenerating] = useState(false);
     const [generationProgress, setGenerationProgress] = useState<string>('');
+    const [pdfError, setPdfError] = useState<string | null>(null);
     const [showExportMenu, setShowExportMenu] = useState(false);
     const [isBatchDownloading, setIsBatchDownloading] = useState(false);
     const [showPreviewVerifyModal, setShowPreviewVerifyModal] = useState(false);
@@ -2638,7 +2666,10 @@ export const ResultGenerator = () => {
 
         const container = document.querySelector('.print-container') as HTMLElement;
         if (container) {
-            await generatePDF(container, `All_Student_Result_Cards_${selectedClass}_${selectedExam.name}.pdf`);
+            await generatePDF(
+                container,
+                `All_Student_Result_Cards_${sanitizePdfFilename(selectedClass)}_${sanitizePdfFilename(selectedExam.name)}.pdf`,
+            );
         }
         setIsBatchDownloading(false);
     };
@@ -2658,22 +2689,23 @@ export const ResultGenerator = () => {
         }
 
         setIsGenerating(true);
+        setPdfError(null);
         setGenerationProgress('...');
 
-        // Create dedicated off-screen stage
+        // Create dedicated off-screen stage (auto height so tall cards never clip).
         const stage = document.createElement('div');
         stage.id = 'pdf-render-stage';
-        stage.style.position = 'absolute';
+        stage.style.position = 'fixed';
         stage.style.left = '-9999px';
         stage.style.top = '0';
-        stage.style.zIndex = '0';
+        stage.style.zIndex = '-99999';
         stage.style.width = '794px'; // Exactly 210mm at 96 DPI
-        stage.style.height = '1123px'; // Exactly 297mm at 96 DPI
         stage.style.backgroundColor = '#ffffff';
         stage.style.margin = '0';
         stage.style.padding = '0';
-        stage.style.overflow = 'hidden';
+        stage.style.overflow = 'visible';
         stage.style.boxSizing = 'border-box';
+        stage.style.fontFamily = "'Anek Bangla', 'Inter', sans-serif";
         document.body.appendChild(stage);
 
         try {
@@ -2681,7 +2713,7 @@ export const ResultGenerator = () => {
                 await (document as any).fonts.ready.catch(() => {});
             }
             // Give DOM time to stabilize styles
-            await new Promise(resolve => setTimeout(resolve, 200));
+            await new Promise(resolve => setTimeout(resolve, 150));
 
             // Look for individual A4 page wrappers
             const pageElements = Array.from(element.querySelectorAll<HTMLElement>('.a4-page-wrapper'));
@@ -2694,6 +2726,12 @@ export const ResultGenerator = () => {
                 compress: true
             });
 
+            // Safe printer margins so outer ornate borders are never clipped.
+            const PDF_MARGIN_MM = 4;
+            const PDF_MAX_W = 210 - PDF_MARGIN_MM * 2;
+            const PDF_MAX_H = 297 - PDF_MARGIN_MM * 2;
+            const isLargeBatch = targets.length >= 12;
+
             for (let i = 0; i < targets.length; i++) {
                 const target = targets[i];
                 setGenerationProgress(`${i + 1}/${targets.length}`);
@@ -2701,56 +2739,90 @@ export const ResultGenerator = () => {
                 stage.innerHTML = '';
                 const clone = target.cloneNode(true) as HTMLElement;
                 clone.style.width = '794px';
-                clone.style.height = '1123px';
+                clone.style.minHeight = '1123px';
+                clone.style.height = 'auto';
                 clone.style.margin = '0';
                 clone.style.padding = '0';
                 clone.style.boxShadow = 'none';
                 clone.style.border = 'none';
                 clone.style.backgroundColor = '#ffffff';
+                clone.style.overflow = 'visible';
                 clone.style.display = 'flex';
                 clone.style.flexDirection = 'column';
                 clone.style.justifyContent = 'center';
                 clone.style.alignItems = 'center';
 
-                // Strip any drop-shadows, outlines, or buggy CSS properties from all cloned children
-                clone.querySelectorAll('*').forEach((el: any) => {
-                    if (el.style) {
-                        el.style.boxShadow = 'none';
-                        if (el.style.borderStyle === 'double') el.style.borderStyle = 'solid';
-                        if (el.style.outline) el.style.outline = 'none';
+                // Use exact native browser rendering (HarfBuzz Bengali shaping)
+                // instead of html2canvas, keeping full preview fidelity.
+                clone.querySelectorAll<HTMLElement>('[style]').forEach(el => {
+                    if (el.style.transform && el.style.transform.includes('scale(0.95)')) {
+                        el.style.transform = 'none';
+                        el.style.width = '96%';
+                        el.style.height = 'auto';
+                        el.style.margin = '0 auto';
+                    } else if (el.style.transform === 'scale(1)') {
+                        el.style.transform = 'none';
                     }
-                    el.classList.remove('shadow-2xl', 'shadow-xl', 'shadow-lg', 'shadow-md', 'shadow-sm', 'shadow');
+                    if (el.style.overflow === 'hidden' && el.style.height && el.style.height.includes('mm')) {
+                        const isHalf = el.style.height.includes('148');
+                        el.style.overflow = 'visible';
+                        el.style.height = 'auto';
+                        el.style.minHeight = isHalf ? '144mm' : '288mm';
+                    }
                 });
 
+                prepareCloneForCanvas(clone);
+
+                const captureCss = document.createElement('style');
+                captureCss.textContent = `
+                    ${BENGALI_CAPTURE_CSS}
+                    #pdf-render-stage .truncate {
+                        white-space: normal !important;
+                        overflow: visible !important;
+                        text-overflow: clip !important;
+                    }
+                `;
+                clone.appendChild(captureCss);
                 stage.appendChild(clone);
-                // Allow rendering to settle
-                await new Promise(resolve => setTimeout(resolve, 60));
 
-                const canvas = await html2canvas(stage, {
-                    scale: 2.2, // ~210 DPI, crisp text and clean lines
-                    useCORS: true,
-                    logging: false,
-                    allowTaint: true,
-                    backgroundColor: '#ffffff',
-                    scrollX: 0,
-                    scrollY: 0,
-                    x: 0,
-                    y: 0,
+                await waitForAssetsAndFonts(clone);
+                // Allow rendering to settle & keep UI responsive on mobile batches
+                await new Promise(resolve => setTimeout(resolve, isLargeBatch ? 50 : 90));
+
+                const measuredH = Math.max(1123, Math.ceil(clone.getBoundingClientRect().height), clone.offsetHeight, clone.scrollHeight);
+                const safeScale = computeSafeCanvasScale(794, measuredH, isLargeBatch ? 2.0 : 2.3);
+                const canvas = await captureElementToCanvas(stage, {
                     width: 794,
-                    height: 1123
+                    height: measuredH,
+                    scale: safeScale,
+                    backgroundColor: '#ffffff',
                 });
 
-                const imgData = canvas.toDataURL('image/jpeg', 0.96);
+                const imgData = canvas.toDataURL('image/jpeg', isLargeBatch ? 0.92 : 0.96);
                 if (i > 0) {
                     pdf.addPage('a4', 'portrait');
                 }
-                pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+                // Fit inside safe margins while preserving exact aspect ratio.
+                let imgW = PDF_MAX_W;
+                let imgH = (canvas.height / canvas.width) * imgW;
+                if (imgH > PDF_MAX_H) {
+                    imgH = PDF_MAX_H;
+                    imgW = (canvas.width / canvas.height) * imgH;
+                }
+                const imgX = (210 - imgW) / 2;
+                const imgY = (297 - imgH) / 2;
+                pdf.addImage(imgData, 'JPEG', imgX, imgY, imgW, imgH, undefined, 'FAST');
             }
 
             setGenerationProgress('Saving');
             pdf.save(filename);
         } catch (err) {
             console.error('PDF Generation failed, falling back to window.print()', err);
+            setPdfError(
+                language === 'bn'
+                    ? 'সরাসরি PDF তৈরিতে সমস্যা হয়েছে। প্রিন্ট ডায়ালগ খোলা হচ্ছে—সেখান থেকে Save as PDF নির্বাচন করুন।'
+                    : 'Direct PDF download failed. Opening print dialog—please choose Save as PDF.',
+            );
             window.print();
         } finally {
             if (document.body.contains(stage)) {
@@ -2761,16 +2833,47 @@ export const ResultGenerator = () => {
         }
     };
 
+    const handleVectorPrint = async () => {
+        const container = document.querySelector('.print-container') as HTMLElement | null;
+        if (!container) return;
+        const label = mode === 'individual' && displayedStudents[0]
+            ? `Result_${sanitizePdfFilename(displayedStudents[0].studentId || displayedStudents[0].name)}_${sanitizePdfFilename(selectedExam?.name || 'Exam')}`
+            : `Results_${sanitizePdfFilename(selectedClass)}_${sanitizePdfFilename(selectedExam?.name || 'Exam')}`;
+        const ok = await printElementAsVectorPdf(container, {
+            title: label,
+            orientation: 'portrait',
+            marginMm: 0,
+            extraCss: `
+                .a4-page-wrapper {
+                    width: 210mm !important;
+                    min-height: 296mm !important;
+                    height: auto !important;
+                    overflow: visible !important;
+                    page-break-after: always !important;
+                    break-after: page !important;
+                    margin: 0 auto !important;
+                    border: none !important;
+                    box-shadow: none !important;
+                }
+                .a4-page-wrapper:last-child {
+                    page-break-after: auto !important;
+                    break-after: auto !important;
+                }
+            `,
+        });
+        if (!ok) window.print();
+    };
+
     const handleDownloadWholeClassPDF = () => {
         const container = document.querySelector('.print-container') as HTMLElement;
         if (!container) return;
-        generatePDF(container, `Results_${selectedClass}_${selectedExam?.name}.pdf`);
+        generatePDF(container, `Results_${sanitizePdfFilename(selectedClass)}_${sanitizePdfFilename(selectedExam?.name || 'Exam')}.pdf`);
     };
 
     const handleDownloadIndividualPDF = () => {
         if (!selectedExam || displayedStudents.length === 0) return;
         const student = displayedStudents[0];
-        const filename = `Result_${student.studentId || student.name}.pdf`;
+        const filename = `Result_${sanitizePdfFilename(student.studentId || student.name)}_${sanitizePdfFilename(selectedExam.name)}.pdf`;
         const container = document.querySelector('.print-container') as HTMLElement;
         if (container) {
             generatePDF(container, filename);
@@ -2963,25 +3066,37 @@ export const ResultGenerator = () => {
                     </Button>
                 )}
                 {mode === 'individual' && selectedStudentId && (
-                    <Button onClick={handleDownloadIndividualPDF} disabled={isGenerating}>
-                        {isGenerating ? (
-                            <Loader2 size={16} className="mr-2 animate-spin"/>
-                        ) : (
-                            <Download size={16} className="mr-2"/>
-                        )}
-                        {isGenerating ? (generationProgress ? `${t('generating') || 'Generating...'} (${generationProgress})` : (t('generating') || 'Generating...')) : (t('downloadPDF') || 'Print / Save PDF')}
-                    </Button>
+                    <>
+                        <Button onClick={handleDownloadIndividualPDF} disabled={isGenerating}>
+                            {isGenerating ? (
+                                <Loader2 size={16} className="mr-2 animate-spin"/>
+                            ) : (
+                                <Download size={16} className="mr-2"/>
+                            )}
+                            {isGenerating ? (generationProgress ? `${t('generating') || 'Generating...'} (${generationProgress})` : (t('generating') || 'Generating...')) : (t('downloadPDF') || 'Print / Save PDF')}
+                        </Button>
+                        <Button variant="secondary" onClick={handleVectorPrint} disabled={isGenerating} title={language === 'bn' ? 'প্রিভিউয়ের মতো একদম পরিষ্কার ভেক্টর PDF / প্রিন্ট' : 'Print / Save crisp Vector PDF'}>
+                            <Printer size={16} className="mr-1.5" />
+                            <span>{language === 'bn' ? 'ভেক্টর PDF / প্রিন্ট' : 'Vector PDF / Print'}</span>
+                        </Button>
+                    </>
                 )}
                 {/* Replaced Print with Download PDF for Whole Class */}
                 {mode === 'whole_class' && (
-                    <Button onClick={handleDownloadWholeClassPDF} disabled={isGenerating}>
-                        {isGenerating ? (
-                            <Loader2 size={16} className="mr-2 animate-spin"/>
-                        ) : (
-                            <Download size={16} className="mr-2"/>
-                        )}
-                        {isGenerating ? (generationProgress ? `${t('generating') || 'Generating...'} (${generationProgress})` : (t('generating') || 'Generating...')) : 'Print / Save All (PDF)'}
-                    </Button>
+                    <>
+                        <Button onClick={handleDownloadWholeClassPDF} disabled={isGenerating}>
+                            {isGenerating ? (
+                                <Loader2 size={16} className="mr-2 animate-spin"/>
+                            ) : (
+                                <Download size={16} className="mr-2"/>
+                            )}
+                            {isGenerating ? (generationProgress ? `${t('generating') || 'Generating...'} (${generationProgress})` : (t('generating') || 'Generating...')) : 'Print / Save All (PDF)'}
+                        </Button>
+                        <Button variant="secondary" onClick={handleVectorPrint} disabled={isGenerating} title={language === 'bn' ? 'প্রিভিউয়ের মতো একদম পরিষ্কার ভেক্টর PDF / প্রিন্ট' : 'Print / Save crisp Vector PDF'}>
+                            <Printer size={16} className="mr-1.5" />
+                            <span>{language === 'bn' ? 'ভেক্টর PDF / প্রিন্ট' : 'Vector PDF / Print'}</span>
+                        </Button>
+                    </>
                 )}
                 
                 {selectedExam && (
@@ -3023,6 +3138,12 @@ export const ResultGenerator = () => {
                 </div>
             </div>
 
+            {pdfError && (
+                <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 print:hidden">
+                    {pdfError}
+                </div>
+            )}
+
             {selectedExam && displayedStudents.length > 0 ? (
                 <div className="print-container overflow-x-auto max-w-full pb-6 print:overflow-visible">
                     {(() => {
@@ -3036,26 +3157,28 @@ export const ResultGenerator = () => {
                         return pages.map((pageStudents, pageIndex) => (
                             <div 
                                 key={`page-${pageIndex}`} 
-                                className={`a4-page-wrapper ${isGenerating ? 'p-0 m-0' : 'mb-8 shadow-xl border border-gray-200'}`}
+                                className="a4-page-wrapper mb-8 shadow-xl border border-gray-200 print:mb-0 print:shadow-none print:border-none"
                                 style={{ 
                                     width: '210mm', 
-                                    height: isGenerating ? '296.5mm' : '297mm', 
+                                    minHeight: '297mm',
+                                    height: 'auto',
                                     pageBreakAfter: pageIndex === pages.length - 1 ? 'auto' : 'always', 
                                     pageBreakInside: 'avoid',
                                     position: 'relative',
-                                    margin: isGenerating ? '0' : '0 auto',
+                                    margin: '0 auto',
                                     backgroundColor: 'white',
                                     display: 'flex',
                                     flexDirection: 'column',
                                     justifyContent: 'center',
                                     alignItems: 'center',
-                                    boxSizing: 'border-box'
+                                    boxSizing: 'border-box',
+                                    overflow: 'visible'
                                 }}
                             >
                                 {pageStudents.map((student, studentIndex) => (
                                     <React.Fragment key={student.id}>
-                                        <div style={{ height: isCompact ? '148.2mm' : (isGenerating ? '296.5mm' : '297mm'), width: '100%', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                            <div style={{ transform: isCompact ? 'scale(0.95)' : 'scale(1)', transformOrigin: 'center center', width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                        <div style={{ minHeight: isCompact ? '148.2mm' : '297mm', height: 'auto', width: '100%', overflow: 'visible', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: isCompact ? '2mm 0' : '3mm 0' }}>
+                                            <div style={{ width: isCompact ? '96%' : '100%', height: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                                 {schoolProfile.resultCardTemplate === 'Premium_Royal' ? (
                                                     <PremiumRoyalResultCard student={student} exam={selectedExam} />
                                                 ) : schoolProfile.resultCardTemplate === 'Premium_Colored' ? (
@@ -3076,16 +3199,15 @@ export const ResultGenerator = () => {
                                         {isCompact && studentIndex === 0 && pageStudents.length > 1 && (
                                             <div style={{ 
                                                 width: '100%', 
-                                                borderTop: '1px dashed #ccc', 
-                                                position: 'absolute', 
-                                                top: '50%', 
-                                                left: 0, 
-                                                zIndex: 50,
+                                                borderTop: '1px dashed #cbd5e1', 
+                                                margin: '2mm 0',
+                                                position: 'relative',
+                                                zIndex: 10,
                                                 display: 'flex',
                                                 justifyContent: 'center',
                                                 alignItems: 'center'
                                             }}>
-                                                <span style={{ backgroundColor: 'white', padding: '0 10px', color: '#999', fontSize: '10px', marginTop: '-6px' }}>✂ Cut Here ✂</span>
+                                                <span style={{ backgroundColor: 'white', padding: '0 10px', color: '#64748b', fontSize: '10px', marginTop: '-7px' }}>✂ Cut Here ✂</span>
                                             </div>
                                         )}
                                     </React.Fragment>

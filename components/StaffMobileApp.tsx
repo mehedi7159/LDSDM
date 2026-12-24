@@ -239,14 +239,14 @@ function DuesAgingBar({ current, one, twoPlus, isEn, toBn }: { current: number; 
 }
 
 // Generic present-data bar rows for report hub sections.
-function ReportBars({ title, rows, max, toBn }: { title: string; rows: { label: string; value: number; display: string }[]; max?: number; toBn: (n: number | string) => string }) {
+function ReportBars({ title, rows, max, toBn }: { title: string; rows: { key?: string; label: string; value: number; display: string }[]; max?: number; toBn: (n: number | string) => string }) {
   if (!rows.length) return null;
   const cap = max ?? Math.max(...rows.map(r => r.value), 1);
   return (
     <section className={`${premiumCardCls} p-5 space-y-2.5`}>
       <h3 className={premiumSectionLabelCls}>{title}</h3>
-      {rows.slice(0, 8).map(row => (
-        <div key={row.label} className="flex items-center gap-2 text-[12px] font-semibold">
+      {rows.slice(0, 8).map((row, idx) => (
+        <div key={row.key || `${row.label}-${idx}`} className="flex items-center gap-2 text-[12px] font-semibold">
           <span className="w-28 shrink-0 truncate">{row.label}</span>
           <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
             <span className="block h-full rounded-full brand-flat" style={{ width: `${Math.min(100, Math.round((row.value / cap) * 100))}%` }} />
@@ -3527,7 +3527,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         .map(m => {
           const sub = subjects.find(s2 => s2.id === m.subjectId);
           const full = m.total || m.fullMarks || 0;
-          return { name: sub?.nameBn || sub?.name || '', pct: full > 0 ? Math.round(((m.obtained || 0) / full) * 100) : 0 };
+          return { key: m.id || m.subjectId, name: sub?.nameBn || sub?.name || '', pct: full > 0 ? Math.round(((m.obtained || 0) / full) * 100) : 0 };
         }).filter(x => x.name).sort((a, b) => b.pct - a.pct) : [];
       const dayNames: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       const routineToday = (classRoutines || [])
@@ -3680,10 +3680,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           && (userRole !== 'teacher' || classStudents.some(st => st.id === m.studentId)));
         if (!rows.length) return null;
         const pct = Math.round(rows.reduce((sum, m) => sum + ((m.obtained || 0) / (m.total || m.fullMarks || 1)) * 100, 0) / rows.length);
-        return { label: sub.nameBn || sub.name, value: pct, display: `${pct}% · ${rows.length} জন` };
+        return { key: sub.id, label: sub.nameBn || sub.name, value: pct, display: `${pct}% · ${rows.length} জন` };
       })
       .filter(Boolean)
-      .sort((a: any, b: any) => b.value - a.value) as { label: string; value: number; display: string }[];
+      .sort((a: any, b: any) => b.value - a.value) as { key: string; label: string; value: number; display: string }[];
 
     // Class comparison: this-month attendance + seat fill per class.
     const classComparison = scopeClassNames.map(name => {
@@ -10304,8 +10304,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   {r.subjectBars.length > 0 && (
                     <div className="space-y-1.5">
                       <p className={premiumSectionLabelCls}>{isEn ? 'Subject strength — latest exam' : 'বিষয়ে শক্তি-দুর্বলতা — সর্বশেষ পরীক্ষা'}</p>
-                      {r.subjectBars.slice(0, 5).map(sub => (
-                        <div key={sub.name} className="flex items-center gap-2 text-[12px] font-semibold">
+                      {r.subjectBars.slice(0, 5).map((sub, idx) => (
+                        <div key={sub.key || `${sub.name}-${idx}`} className="flex items-center gap-2 text-[12px] font-semibold">
                           <span className="w-24 shrink-0 truncate">{sub.name}</span>
                           <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                             <span className={`block h-full rounded-full ${sub.pct < 40 ? 'bg-[#dc2626]' : sub.pct < 60 ? 'bg-[#d97706]' : 'brand-flat'}`} style={{ width: `${sub.pct}%` }} />
@@ -10973,8 +10973,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               {moreReports.subjectAverages.length > 0 && (
                 <div className="space-y-1.5">
                   <p className={premiumSectionLabelCls}>{isEn ? 'Subject averages — latest exam' : 'বিষয়ে গড় নম্বর — সর্বশেষ পরীক্ষা'}</p>
-                  {[...moreReports.subjectAverages.slice(0, 3), ...(moreReports.subjectAverages.length > 3 ? [moreReports.subjectAverages[moreReports.subjectAverages.length - 1]] : [])].map(row => (
-                    <div key={row.label} className="flex items-center gap-2 text-[12px] font-semibold">
+                  {[...moreReports.subjectAverages.slice(0, 3), ...(moreReports.subjectAverages.length > 3 ? [moreReports.subjectAverages[moreReports.subjectAverages.length - 1]] : [])].map((row, idx) => (
+                    <div key={row.key || `${row.label}-${idx}`} className="flex items-center gap-2 text-[12px] font-semibold">
                       <span className="w-28 shrink-0 truncate">{row.label}</span>
                       <span className="flex-1 h-2 rounded-full bg-[#faf8f4] dark:bg-white/5 overflow-hidden">
                         <span className={`block h-full rounded-full ${row.value < 40 ? 'bg-[#dc2626]' : 'brand-flat'}`} style={{ width: `${row.value}%` }} />

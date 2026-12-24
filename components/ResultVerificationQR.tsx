@@ -69,16 +69,26 @@ export const ResultVerificationQR: React.FC<ResultVerificationQRProps> = ({
     <div
       onClick={onOpenVerification}
       title={isBn ? 'ডিজিটাল রেজাল্ট যাচাইকরণ দেখতে ক্লিক করুন' : 'Click to view digital verification record'}
-      className={`inline-flex items-center gap-2 bg-white/95 border border-slate-300/90 rounded-lg p-1.5 print:border-black print:bg-white transition-all hover:border-emerald-500 hover:shadow-xs cursor-pointer select-none ${className}`}
+      className={
+        showText
+          ? `inline-flex items-center gap-2 bg-white/95 border border-slate-300/90 rounded-lg p-1.5 print:border-black print:bg-white transition-all hover:border-emerald-500 hover:shadow-sm cursor-pointer select-none ${className}`
+          : `inline-flex items-center justify-center bg-white border border-slate-300 rounded p-1 print:border-black print:bg-white transition-all hover:border-emerald-500 hover:shadow-sm cursor-pointer select-none shrink-0 ${className}`
+      }
     >
       {/* QR Code SVG */}
-      <div className="bg-white p-0.5 rounded border border-slate-200 print:border-black shrink-0 flex items-center justify-center">
+      <div
+        className={
+          showText
+            ? 'bg-white p-0.5 rounded border border-slate-200 print:border-black shrink-0 flex items-center justify-center'
+            : 'bg-white flex items-center justify-center shrink-0'
+        }
+      >
         <QRCodeSVG
           value={verificationUrl || `https://madrasha.edu.bd/verify?vhash=${verificationHash}`}
           size={size}
           level="M"
           includeMargin={false}
-          className="w-full h-full object-contain"
+          className="block"
         />
       </div>
 

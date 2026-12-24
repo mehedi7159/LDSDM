@@ -18,7 +18,9 @@ import {
   Star,
   Trophy,
   ShieldCheck,
-  AlertCircle
+  AlertCircle,
+  Download,
+  Loader2
 } from 'lucide-react';
 import { calculateTotalGPA, calculateGrade, getConsolidatedMark, getAutoRemark, getStudentRoll } from '../services/utils';
 import { calcPassRate } from '../services/gradingEngine';
@@ -26,6 +28,7 @@ import { studentCountedInExamResults } from '../services/examPassRate';
 import { showSecondName } from '../services/displayNames';
 import { classNamesMatch } from '../services/classNames';
 import { toAsciiDigits } from '../services/studentService';
+import { escapeHtml, exportStyledElementToPdf, sanitizePdfFilename } from '../services/examPdfExport';
 import { Exam, SchoolClass, Student, Subject } from '../types';
 
 export const WebResultView: React.FC = () => {
@@ -62,6 +65,7 @@ export const WebResultView: React.FC = () => {
   // Class-wise filters
   const [classSearchQuery, setClassSearchQuery] = useState<string>('');
   const [classStatusFilter, setClassStatusFilter] = useState<'all' | 'pass' | 'fail' | 'gpa5'>('all');
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
 
   const selectedExam = useMemo(() => {
     return exams.find(e => e.id === selectedExamId) || exams[0];
@@ -261,6 +265,180 @@ export const WebResultView: React.FC = () => {
     );
   }, [classStudents, studentSearchQuery]);
 
+  const handleDownloadStudentScorecardPdf = async () => {
+    if (!activeStudentResult || !selectedExam || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    try {
+      const isBn = language === 'bn';
+      const st = activeStudentResult.student;
+      const schoolName = escapeHtml(isBn ? (schoolProfile.nameBn || schoolProfile.name) : schoolProfile.name);
+      const schoolAddr = escapeHtml(isBn ? (schoolProfile.addressBn || schoolProfile.address) : schoolProfile.address);
+      const examName = escapeHtml(isBn ? (selectedExam.nameBn || selectedExam.name) : selectedExam.name);
+      const rowsHtml = studentSubjectBreakdown.map((row, idx) => `
+        <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${escapeHtml(toBanglaDigits(idx + 1))}</td>
+          <td style="border:1px solid #334155;padding:5px 8px;text-align:left;font-weight:700;">${escapeHtml(isBn ? (row.subject.nameBn || row.subject.name) : row.subject.name)}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${escapeHtml(toBanglaDigits(row.subject.fullMarks))}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${row.cq !== undefined ? escapeHtml(toBanglaDigits(row.cq)) : '—'}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${row.mcq !== undefined ? escapeHtml(toBanglaDigits(row.mcq)) : '—'}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:800;color:${row.isFail ? '#b91c1c' : '#0f172a'};">${row.isAbsent ? (isBn ? 'অনুপস্থিত' : 'ABS') : escapeHtml(toBanglaDigits(row.obtained))}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${escapeHtml(toBanglaDigits(row.classHighest))}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:700;">${escapeHtml(toBanglaDigits(row.gpa.toFixed(2)))}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:800;color:${row.grade === 'F' ? '#b91c1c' : '#065f46'};">${escapeHtml(row.grade)}</td>
+        </tr>`).join('');
+
+      const el = document.createElement('div');
+      el.className = 'font-bangla';
+      el.style.padding = '22px 24px';
+      el.style.background = '#ffffff';
+      el.style.color = '#0f172a';
+      el.innerHTML = `
+        <div style="border:2px solid #0d9488;border-radius:10px;padding:18px 20px;">
+          <div style="text-align:center;border-bottom:2px solid #cbd5e1;padding-bottom:10px;margin-bottom:12px;">
+            <div style="font-size:20px;font-weight:900;">${schoolName}</div>
+            ${schoolAddr ? `<div style="font-size:11px;color:#475569;">${schoolAddr}</div>` : ''}
+            <div style="display:inline-block;margin-top:8px;padding:3px 16px;background:#0d9488;color:#ffffff;border-radius:6px;font-size:12px;font-weight:800;">
+              ${examName} — ${isBn ? 'ফলাফল কার্ড' : 'Result Card'}
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 14px;margin-bottom:12px;">
+            <div><strong>${isBn ? 'শিক্ষার্থীর নাম' : 'Name'}:</strong> ${escapeHtml(isBn ? (st.nameBn || st.name) : st.name)}</div>
+            <div><strong>${isBn ? 'শ্রেণি' : 'Class'}:</strong> ${escapeHtml(selectedClass)}</div>
+            <div><strong>${isBn ? 'আইডি' : 'ID'}:</strong> ${escapeHtml(st.studentId || '—')}</div>
+            <div><strong>${isBn ? 'রোল' : 'Roll'}:</strong> ${escapeHtml(toBanglaDigits(getStudentRoll(st)))}</div>
+            ${st.fatherName ? `<div><strong>${isBn ? 'পিতা' : 'Father'}:</strong> ${escapeHtml(st.fatherName)}</div>` : ''}
+            <div><strong>${isBn ? 'মেধা স্থান' : 'Rank'}:</strong> #${escapeHtml(toBanglaDigits(activeStudentResult.rank))}</div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;text-align:center;">
+            <div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:#f0fdfa;">
+              <div style="font-size:10px;color:#0f766e;font-weight:700;">GPA</div>
+              <div style="font-size:20px;font-weight:900;color:${activeStudentResult.isFail ? '#b91c1c' : '#0f766e'};">${escapeHtml(toBanglaDigits(activeStudentResult.gpa.toFixed(2)))}</div>
+            </div>
+            <div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:#f8fafc;">
+              <div style="font-size:10px;color:#475569;font-weight:700;">${isBn ? 'গ্রেড' : 'Grade'}</div>
+              <div style="font-size:20px;font-weight:900;color:${activeStudentResult.grade === 'F' ? '#b91c1c' : '#0f172a'};">${escapeHtml(activeStudentResult.grade)}</div>
+            </div>
+            <div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:#f8fafc;">
+              <div style="font-size:10px;color:#475569;font-weight:700;">${isBn ? 'মোট নম্বর' : 'Total'}</div>
+              <div style="font-size:20px;font-weight:900;">${escapeHtml(toBanglaDigits(activeStudentResult.totalMarks))}</div>
+            </div>
+            <div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:${activeStudentResult.isFail ? '#fef2f2' : '#ecfdf5'};">
+              <div style="font-size:10px;color:#475569;font-weight:700;">${isBn ? 'অবস্থা' : 'Status'}</div>
+              <div style="font-size:13px;font-weight:900;margin-top:4px;color:${activeStudentResult.isFail ? '#b91c1c' : '#065f46'};">${activeStudentResult.isFail ? (isBn ? 'অনুত্তীর্ণ' : 'FAILED') : (isBn ? 'উত্তীর্ণ' : 'PASSED')}</div>
+            </div>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+            <thead>
+              <tr style="background:#e2e8f0;font-weight:800;">
+                <th style="border:1px solid #334155;padding:6px;width:36px;text-align:center;">#</th>
+                <th style="border:1px solid #334155;padding:6px 8px;text-align:left;">${isBn ? 'বিষয়' : 'Subject'}</th>
+                <th style="border:1px solid #334155;padding:6px;width:54px;text-align:center;">${isBn ? 'পূর্ণমান' : 'Full'}</th>
+                <th style="border:1px solid #334155;padding:6px;width:48px;text-align:center;">CQ</th>
+                <th style="border:1px solid #334155;padding:6px;width:48px;text-align:center;">MCQ</th>
+                <th style="border:1px solid #334155;padding:6px;width:68px;text-align:center;">${isBn ? 'প্রাপ্ত' : 'Obt.'}</th>
+                <th style="border:1px solid #334155;padding:6px;width:60px;text-align:center;">${isBn ? 'সর্বোচ্চ' : 'High'}</th>
+                <th style="border:1px solid #334155;padding:6px;width:54px;text-align:center;">GP</th>
+                <th style="border:1px solid #334155;padding:6px;width:52px;text-align:center;">${isBn ? 'গ্রেড' : 'Grade'}</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          ${studentRemark ? `<div data-pdf-keep="1" style="margin-top:12px;padding:8px 12px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:6px;font-size:11.5px;"><strong>${isBn ? 'মন্তব্য' : 'Remark'}:</strong> ${escapeHtml(studentRemark)}</div>` : ''}
+          <div data-pdf-keep="1" style="display:flex;justify-content:space-between;margin-top:40px;font-size:11px;font-weight:700;">
+            <div style="width:150px;text-align:center;border-top:1.5px solid #0f172a;padding-top:4px;">${isBn ? 'অভিভাবক' : 'Guardian'}</div>
+            <div style="width:150px;text-align:center;border-top:1.5px solid #0f172a;padding-top:4px;">${isBn ? 'শ্রেণি শিক্ষক' : 'Class Teacher'}</div>
+            <div style="width:160px;text-align:center;border-top:1.5px solid #0f172a;padding-top:4px;">${isBn ? 'প্রধান শিক্ষক / সুপার' : 'Principal / Superintendent'}</div>
+          </div>
+        </div>
+      `;
+
+      await exportStyledElementToPdf(el, {
+        filename: `Scorecard_${sanitizePdfFilename(st.studentId || st.name)}_${sanitizePdfFilename(selectedExam.name)}`,
+        orientation: 'portrait',
+        marginMm: 6,
+      });
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadClassMeritPdf = async () => {
+    if (!selectedExam || filteredClassResults.length === 0 || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    try {
+      const isBn = language === 'bn';
+      const schoolName = escapeHtml(isBn ? (schoolProfile.nameBn || schoolProfile.name) : schoolProfile.name);
+      const schoolAddr = escapeHtml(isBn ? (schoolProfile.addressBn || schoolProfile.address) : schoolProfile.address);
+      const examName = escapeHtml(isBn ? (selectedExam.nameBn || selectedExam.name) : selectedExam.name);
+      const rowsHtml = filteredClassResults.map((item, idx) => `
+        <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:800;">#${escapeHtml(toBanglaDigits(item.rank))}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-family:monospace;">${escapeHtml(item.student.studentId || '—')}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${escapeHtml(toBanglaDigits(getStudentRoll(item.student)))}</td>
+          <td style="border:1px solid #334155;padding:5px 8px;text-align:left;font-weight:700;">${escapeHtml(isBn ? (item.student.nameBn || item.student.name) : item.student.name)}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:700;">${escapeHtml(toBanglaDigits(item.totalMarks))}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:800;color:${item.isFail ? '#b91c1c' : '#0f766e'};">${escapeHtml(toBanglaDigits(item.gpa.toFixed(2)))}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:800;color:${item.grade === 'F' ? '#b91c1c' : '#065f46'};">${escapeHtml(item.grade)}</td>
+          <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:700;color:${item.isFail ? '#b91c1c' : '#065f46'};">${item.isFail ? (isBn ? `ফেল (${toBanglaDigits(item.failCount)})` : 'Failed') : (isBn ? 'উত্তীর্ণ' : 'Passed')}</td>
+        </tr>`).join('');
+
+      const el = document.createElement('div');
+      el.className = 'font-bangla';
+      el.style.padding = '18px 20px';
+      el.style.background = '#ffffff';
+      el.style.color = '#0f172a';
+      el.innerHTML = `
+        <div style="text-align:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px;">
+          <div style="font-size:20px;font-weight:900;">${schoolName}</div>
+          ${schoolAddr ? `<div style="font-size:11px;color:#475569;">${schoolAddr}</div>` : ''}
+          <div style="display:inline-block;margin-top:8px;padding:3px 16px;border:1px solid #0f172a;background:#f1f5f9;font-size:12px;font-weight:800;">
+            ${isBn ? 'শ্রেণিভিত্তিক মেধা তালিকা' : 'Class Merit List'}
+          </div>
+          <div style="font-size:12px;font-weight:700;margin-top:6px;">
+            ${examName} &nbsp;|&nbsp; ${isBn ? 'শ্রেণি' : 'Class'}: ${escapeHtml(selectedClass)}
+          </div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+          <thead>
+            <tr style="background:#e2e8f0;font-weight:800;">
+              <th style="border:1px solid #334155;padding:6px;width:62px;text-align:center;">${isBn ? 'মেধা স্থান' : 'Rank'}</th>
+              <th style="border:1px solid #334155;padding:6px;width:82px;text-align:center;">${isBn ? 'আইডি' : 'ID'}</th>
+              <th style="border:1px solid #334155;padding:6px;width:54px;text-align:center;">${isBn ? 'রোল' : 'Roll'}</th>
+              <th style="border:1px solid #334155;padding:6px 8px;text-align:left;">${isBn ? 'শিক্ষার্থীর নাম' : 'Student Name'}</th>
+              <th style="border:1px solid #334155;padding:6px;width:72px;text-align:center;">${isBn ? 'মোট নম্বর' : 'Total'}</th>
+              <th style="border:1px solid #334155;padding:6px;width:58px;text-align:center;">GPA</th>
+              <th style="border:1px solid #334155;padding:6px;width:56px;text-align:center;">${isBn ? 'গ্রেড' : 'Grade'}</th>
+              <th style="border:1px solid #334155;padding:6px;width:86px;text-align:center;">${isBn ? 'অবস্থা' : 'Status'}</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div data-pdf-keep="1" style="margin-top:12px;">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border:1px solid #334155;background:#f8fafc;padding:7px 12px;font-size:11px;font-weight:700;">
+            <span>${isBn ? 'মোট পরীক্ষার্থী' : 'Total'}: ${escapeHtml(toBanglaDigits(classStats.total))}</span>
+            <span style="color:#065f46;">${isBn ? 'উত্তীর্ণ' : 'Passed'}: ${escapeHtml(toBanglaDigits(classStats.passed))}</span>
+            <span style="color:#b91c1c;">${isBn ? 'অনুত্তীর্ণ' : 'Failed'}: ${escapeHtml(toBanglaDigits(classStats.failed))}</span>
+            <span>GPA 5.00: ${escapeHtml(toBanglaDigits(classStats.gpa5Count))}</span>
+            <span style="color:#0f766e;">${isBn ? 'পাসের হার' : 'Pass Rate'}: ${escapeHtml(toBanglaDigits(classStats.passRate))}%</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-top:38px;font-size:11px;font-weight:700;">
+            <div style="width:160px;text-align:center;border-top:1.5px solid #0f172a;padding-top:4px;">${isBn ? 'পরীক্ষা নিয়ন্ত্রণ কমিটি' : 'Exam Committee'}</div>
+            <div style="width:160px;text-align:center;border-top:1.5px solid #0f172a;padding-top:4px;">${isBn ? 'সুপার / প্রধান শিক্ষক' : 'Superintendent / Principal'}</div>
+          </div>
+        </div>
+      `;
+
+      await exportStyledElementToPdf(el, {
+        filename: `Merit_List_${sanitizePdfFilename(selectedClass)}_${sanitizePdfFilename(selectedExam.name)}`,
+        orientation: 'portrait',
+        marginMm: 8,
+        footerLeft: `${selectedClass} • ${selectedExam.name}`,
+      });
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200 print:hidden select-none">
       {/* Top Universal Header Banner */}
@@ -430,6 +608,17 @@ export const WebResultView: React.FC = () => {
 
                   {/* Class Rank Badge & Profile Link */}
                   <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleDownloadStudentScorecardPdf}
+                      disabled={isDownloadingPdf}
+                      className="px-3.5 py-2 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                      title={language === 'bn' ? 'ফলাফল কার্ড সরাসরি PDF ডাউনলোড করুন' : 'Download Scorecard PDF'}
+                    >
+                      {isDownloadingPdf ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+                      <span>{language === 'bn' ? 'PDF ডাউনলোড' : 'PDF'}</span>
+                    </button>
+
                     <button
                       onClick={() => {
                         localStorage.setItem('mms_logged_in_student_id', activeStudentResult.student.studentId || activeStudentResult.student.id);
@@ -688,6 +877,16 @@ export const WebResultView: React.FC = () => {
                 }`}
               >
                 {language === 'bn' ? 'অনুত্তীর্ণ' : 'Failed'}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadClassMeritPdf}
+                disabled={isDownloadingPdf || filteredClassResults.length === 0}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white transition-all flex items-center gap-1.5 cursor-pointer"
+                title={language === 'bn' ? 'মেধা তালিকা সরাসরি PDF ডাউনলোড করুন' : 'Download Merit List PDF'}
+              >
+                {isDownloadingPdf ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                <span>{language === 'bn' ? 'PDF ডাউনলোড' : 'PDF'}</span>
               </button>
             </div>
           </div>

@@ -21,7 +21,7 @@
     <link rel="preconnect" href="https://securetoken.googleapis.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" />
     <script>
       // First-paint theme: apply the saved accent + dark preference
       // before the splash paints, so the loading page already wears
@@ -451,19 +451,30 @@
       /* Print Styles */
       @media print {
         @page {
-          margin: 0;
+          margin: 5mm;
           size: auto;
         }
 
-        body {
+        html, body {
           background-color: white !important;
           color: black !important;
           padding: 0 !important;
           margin: 0 !important;
           font-size: 12pt;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+          color-adjust: exact !important;
+        }
+
+        *, *::before, *::after {
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+          color-adjust: exact !important;
         }
 
         .print\\:hidden,
+        .pdf-exclude,
+        [data-html2canvas-ignore],
         aside,
         nav,
         header,
@@ -487,6 +498,31 @@
           box-shadow: none !important;
           border: none !important;
           background: white !important;
+          overflow: visible !important;
+        }
+
+        .print-container .overflow-x-auto,
+        .print-container .overflow-y-auto,
+        .print-container .overflow-hidden {
+          overflow: visible !important;
+        }
+
+        .print-container table {
+          border-collapse: collapse !important;
+        }
+
+        .print-container thead {
+          display: table-header-group !important;
+        }
+
+        .print-container tfoot {
+          display: table-row-group !important;
+        }
+
+        .print-container tr,
+        .print-container .break-inside-avoid {
+          break-inside: avoid !important;
+          page-break-inside: avoid !important;
         }
 
         .result-card-print {
@@ -514,15 +550,29 @@
         .a4-sheet-page {
           width: 210mm !important;
           max-width: 210mm !important;
-          min-height: 297mm !important;
-          height: 297mm !important;
+          min-height: auto !important;
+          height: auto !important;
           page-break-after: always !important;
           break-after: page !important;
           break-inside: avoid !important;
-          margin: 0 !important;
-          padding: 8mm 6mm !important;
+          margin: 0 auto !important;
+          padding: 5mm 5mm !important;
           box-sizing: border-box !important;
           background: white !important;
+        }
+
+        .a4-sheet-page:last-child,
+        .a4-page-wrapper:last-child {
+          page-break-after: auto !important;
+          break-after: auto !important;
+        }
+
+        .a4-page-wrapper {
+          margin: 0 auto !important;
+          box-shadow: none !important;
+          border: none !important;
+          break-inside: avoid !important;
+          page-break-inside: avoid !important;
         }
 
         table, th, td {

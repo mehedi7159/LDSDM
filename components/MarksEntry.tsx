@@ -7,13 +7,14 @@ import { toAsciiDigits } from '../services/studentService';
 import { classNamesMatch } from '../services/classNames';
 import { MARKS_CLOUD_FAILURE_MESSAGE, RETRY_LABEL } from '../services/cloudConfirm';
 import { isMarkEntryAllowedForExam } from '../services/markEntryGate';
-import { CheckCircle2, Loader2, Sparkles, AlertTriangle, Lock, UserCheck, ShieldAlert, Save, Users, UserPlus, BookOpen, Plus, Award, AlertCircle, Printer } from 'lucide-react';
+import { CheckCircle2, Loader2, Sparkles, AlertTriangle, Lock, UserCheck, ShieldAlert, Save, Users, UserPlus, BookOpen, Plus, Award, AlertCircle, Printer, Download } from 'lucide-react';
 import { UnconfirmedBadge } from './ui/UnconfirmedBadge';
 import { calculateSubjectGrade, calculateSubjectGradePoint } from '../services/gradingEngine';
 import { resolveEffectiveSubject, latestMarksByStudent } from '../services/examService';
 import { EmptyState } from './ui/EmptyState';
 import { shouldAutoAdvance, parsePasteColumn, matchesMarksSearch, compareStudentId, normalizeMarkInput } from '../services/marksEntryUx';
 import { PageHeader } from './ui/PageHeader';
+import { escapeHtml, exportStyledElementToPdf, sanitizePdfFilename } from '../services/examPdfExport';
 
 interface MarksEntryProps {
   onNavigate?: (tab: string) => void;
@@ -126,7 +127,8 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
     isAdmin,
     userRole,
     authUser,
-    adminEmail
+    adminEmail,
+    schoolProfile
   } = useApp();
 
   const isOwnerAdmin = isSuperAdmin || (authUser?.email || adminEmail || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
@@ -156,6 +158,7 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
   const localSaveNoteTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [sortBy, setSortBy] = useState<'name' | 'id' | 'roll'>('id');
   const [marksSearch, setMarksSearch] = useState('');
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   // Local state to store edits for fast snappy input response
   const [localMarks, setLocalMarks] = useState<Record<string, EditableMark>>({});
@@ -546,6 +549,124 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
   }).length;
   const visibleStudents = enrolledStudents.filter(st => matchesMarksSearch(st, marksSearch));
 
+  const handleDownloadMarksPdf = async () => {
+    if (!currentSubject || !currentExam || enrolledStudents.length === 0 || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    try {
+      const isBn = language === 'bn';
+      const schoolName = escapeHtml(isBn ? (schoolProfile?.nameBn || schoolProfile?.name || '') : (schoolProfile?.name || ''));
+      const schoolAddr = escapeHtml(isBn ? (schoolProfile?.addressBn || schoolProfile?.address || '') : (schoolProfile?.address || ''));
+      const examTitle = escapeHtml(isBn ? (currentExam.nameBn || currentExam.name) : currentExam.name);
+      const subjectTitle = escapeHtml(isBn ? (currentSubject.nameBn || currentSubject.name) : currentSubject.name);
+      const classTitle = escapeHtml(selectedClass);
+      const hasCQ = !!currentSubject.hasCQ;
+      const hasMCQ = !!currentSubject.hasMCQ;
+      const hasPractical = !!currentSubject.hasPractical;
+
+      let passedCount = 0;
+      let failedCount = 0;
+      let absentCount = 0;
+
+      const rowsHtml = enrolledStudents.map((st, idx) => {
+        const m = localMarks[st.id];
+        const hasVal = m && (m.isAbsent || (m.obtained !== '' && m.obtained !== undefined));
+        const isAbs = !!m?.isAbsent;
+        const numObt = m && m.obtained !== '' && m.obtained !== undefined ? Number(m.obtained) : 0;
+        const gr = hasVal ? calculateSubjectGrade(numObt, effectiveSubject?.fullMarks, undefined, isAbs, effectiveSubject?.passMarks) : '—';
+        const gp = hasVal && !isAbs ? calculateSubjectGradePoint(numObt, effectiveSubject?.fullMarks, undefined, isAbs, effectiveSubject?.passMarks).toFixed(2) : '—';
+        if (hasVal) {
+          if (isAbs) absentCount++;
+          else if (gr === 'F') failedCount++;
+          else passedCount++;
+        }
+        const rollText = escapeHtml(st.rollNumber || st.roll || idx + 1);
+        const idText = escapeHtml(st.studentId || '—');
+        const nameText = escapeHtml(isBn ? (st.nameBn || st.name) : st.name);
+        const cqText = hasVal ? (isAbs ? '—' : escapeHtml(m?.cq !== '' && m?.cq !== undefined ? m.cq : '—')) : '—';
+        const mcqText = hasVal ? (isAbs ? '—' : escapeHtml(m?.mcq !== '' && m?.mcq !== undefined ? m.mcq : '—')) : '—';
+        const prText = hasVal ? (isAbs ? '—' : escapeHtml(m?.practical !== '' && m?.practical !== undefined ? m.practical : '—')) : '—';
+        const totText = hasVal ? (isAbs ? (isBn ? 'অনুপস্থিত' : 'ABS') : escapeHtml(m?.obtained)) : '—';
+        const statusColor = isAbs ? '#64748b' : gr === 'F' ? '#b91c1c' : hasVal ? '#065f46' : '#94a3b8';
+        return `
+          <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
+            <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:700;">${rollText}</td>
+            <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-family:monospace;">${idText}</td>
+            <td style="border:1px solid #334155;padding:5px 8px;text-align:left;font-weight:600;">${nameText}</td>
+            ${hasCQ ? `<td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${cqText}</td>` : ''}
+            ${hasMCQ ? `<td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${mcqText}</td>` : ''}
+            ${hasPractical ? `<td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${prText}</td>` : ''}
+            <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:800;color:${statusColor};">${totText}</td>
+            <td style="border:1px solid #334155;padding:5px 6px;text-align:center;font-weight:700;color:${statusColor};">${escapeHtml(gr)}</td>
+            <td style="border:1px solid #334155;padding:5px 6px;text-align:center;">${escapeHtml(gp)}</td>
+          </tr>`;
+      }).join('');
+
+      const sheet = document.createElement('div');
+      sheet.className = 'font-bangla';
+      sheet.style.padding = '18px 20px';
+      sheet.style.background = '#ffffff';
+      sheet.style.color = '#0f172a';
+      sheet.innerHTML = `
+        <div style="text-align:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px;">
+          <div style="font-size:20px;font-weight:900;line-height:1.3;">${schoolName}</div>
+          ${schoolAddr ? `<div style="font-size:11px;color:#475569;margin-top:2px;">${schoolAddr}</div>` : ''}
+          <div style="display:inline-block;margin-top:8px;padding:3px 16px;border:1px solid #0f172a;background:#f1f5f9;font-size:12px;font-weight:800;">
+            ${isBn ? 'বিষয়ভিত্তিক নম্বর বিবরণী' : 'Subject Marks Sheet'}
+          </div>
+          <div style="font-size:12px;font-weight:700;margin-top:6px;">
+            ${examTitle} &nbsp;|&nbsp; ${isBn ? 'শ্রেণি' : 'Class'}: ${classTitle} &nbsp;|&nbsp; ${isBn ? 'বিষয়' : 'Subject'}: ${subjectTitle}
+          </div>
+          <div style="font-size:11px;color:#334155;margin-top:3px;">
+            ${isBn ? 'পূর্ণমান' : 'Full'}: ${escapeHtml(effectiveSubject?.fullMarks ?? 100)}
+            &nbsp;•&nbsp; ${isBn ? 'পাস নম্বর' : 'Pass'}: ${escapeHtml(effectiveSubject?.passMarks ?? 33)}
+            &nbsp;•&nbsp; ${isBn ? 'নম্বর এন্ট্রি' : 'Entered'}: ${escapeHtml(enteredCount)}/${escapeHtml(enrolledStudents.length)}
+          </div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+          <thead>
+            <tr style="background:#e2e8f0;color:#0f172a;font-weight:800;">
+              <th style="border:1px solid #334155;padding:6px;width:52px;text-align:center;">${isBn ? 'রোল' : 'Roll'}</th>
+              <th style="border:1px solid #334155;padding:6px;width:82px;text-align:center;">${isBn ? 'আইডি' : 'ID'}</th>
+              <th style="border:1px solid #334155;padding:6px 8px;text-align:left;">${isBn ? 'শিক্ষার্থীর নাম' : 'Student Name'}</th>
+              ${hasCQ ? `<th style="border:1px solid #334155;padding:6px;width:64px;text-align:center;">CQ (${escapeHtml(effectiveSubject?.cqMarks ?? '')})</th>` : ''}
+              ${hasMCQ ? `<th style="border:1px solid #334155;padding:6px;width:64px;text-align:center;">MCQ (${escapeHtml(effectiveSubject?.mcqMarks ?? '')})</th>` : ''}
+              ${hasPractical ? `<th style="border:1px solid #334155;padding:6px;width:68px;text-align:center;">${isBn ? 'ব্যবহারিক' : 'Prac'} (${escapeHtml(effectiveSubject?.practicalMarks ?? '')})</th>` : ''}
+              <th style="border:1px solid #334155;padding:6px;width:78px;text-align:center;">${isBn ? 'প্রাপ্ত নম্বর' : 'Total'}</th>
+              <th style="border:1px solid #334155;padding:6px;width:56px;text-align:center;">${isBn ? 'গ্রেড' : 'Grade'}</th>
+              <th style="border:1px solid #334155;padding:6px;width:56px;text-align:center;">GP</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div data-pdf-keep="1" style="margin-top:12px;">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border:1px solid #334155;background:#f8fafc;padding:7px 12px;font-size:11px;font-weight:700;">
+            <span>${isBn ? 'মোট শিক্ষার্থী' : 'Total'}: ${escapeHtml(enrolledStudents.length)}</span>
+            <span>${isBn ? 'নম্বর উঠেছে' : 'Entered'}: ${escapeHtml(enteredCount)}</span>
+            <span style="color:#065f46;">${isBn ? 'পাস' : 'Passed'}: ${escapeHtml(passedCount)}</span>
+            <span style="color:#b91c1c;">${isBn ? 'ফেল' : 'Failed'}: ${escapeHtml(failedCount)}</span>
+            <span style="color:#475569;">${isBn ? 'অনুপস্থিত' : 'Absent'}: ${escapeHtml(absentCount)}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:38px;font-size:11px;font-weight:700;">
+            <div style="width:170px;text-align:center;border-top:1.5px solid #0f172a;padding-top:4px;">${isBn ? 'বিষয় শিক্ষকের স্বাক্ষর' : 'Subject Teacher'}</div>
+            <div style="width:170px;text-align:center;border-top:1.5px solid #0f172a;padding-top:4px;">${isBn ? 'প্রধান শিক্ষক / সুপার' : 'Principal / Superintendent'}</div>
+          </div>
+        </div>
+      `;
+
+      const fname = `Marks_${sanitizePdfFilename(selectedClass)}_${sanitizePdfFilename(currentExam.name)}_${sanitizePdfFilename(currentSubject.name)}`;
+      const ok = await exportStyledElementToPdf(sheet, {
+        filename: fname,
+        orientation: 'portrait',
+        marginMm: 8,
+        desiredScale: 2.1,
+        footerLeft: `${selectedClass} • ${currentSubject.name}`,
+      });
+      if (!ok) window.print();
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header & Status */}
@@ -770,18 +891,30 @@ export const MarksEntry: React.FC<MarksEntryProps> = ({ onNavigate }) => {
               {selectedClass} • {currentSubject?.nameBn || currentSubject?.name}{exams.find(e => e.id === selectedExamId)?.name ? ` • ${exams.find(e => e.id === selectedExamId)?.name}` : ''}
               {' · '}নম্বর ওঠা {enteredCount}/{enrolledStudents.length}
             </span>
-            <input type="search" value={marksSearch} onChange={e => setMarksSearch(e.target.value)}
-              placeholder="রোল বা নাম দিয়ে খুঁজুন"
-              className="border border-gray-300 dark:border-slate-600 rounded-lg px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 text-gray-900 dark:text-white w-52" />
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="px-3 py-1.5 rounded-xl bg-[var(--color-brand)] hover:bg-[var(--color-brand-hover)] active:scale-95 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
-              title={language === 'bn' ? 'নম্বর তালিকা প্রিন্ট করুন' : 'Print marks table'}
-            >
-              <Printer size={13} />
-              <span>{language === 'bn' ? 'প্রিন্ট' : 'Print'}</span>
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <input type="search" value={marksSearch} onChange={e => setMarksSearch(e.target.value)}
+                placeholder="রোল বা নাম দিয়ে খুঁজুন"
+                className="border border-gray-300 dark:border-slate-600 rounded-lg px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 text-gray-900 dark:text-white w-48 sm:w-52" />
+              <button
+                type="button"
+                onClick={handleDownloadMarksPdf}
+                disabled={isDownloadingPdf || enrolledStudents.length === 0}
+                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 active:scale-95 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                title={language === 'bn' ? 'নম্বর শিট সরাসরি PDF ডাউনলোড করুন' : 'Download marks sheet PDF'}
+              >
+                {isDownloadingPdf ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                <span>{language === 'bn' ? 'PDF ডাউনলোড' : 'PDF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3 py-1.5 rounded-xl bg-[var(--color-brand)] hover:bg-[var(--color-brand-hover)] active:scale-95 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                title={language === 'bn' ? 'নম্বর তালিকা প্রিন্ট করুন' : 'Print marks table'}
+              >
+                <Printer size={13} />
+                <span>{language === 'bn' ? 'প্রিন্ট' : 'Print'}</span>
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">

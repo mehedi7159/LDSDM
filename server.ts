@@ -1,13 +1,44 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
-import { handleAdminBootstrapApi } from './server/adminApi.ts';
-import { handleStaffPasswordSyncApi } from './server/staffPasswordApi.ts';
-import { handleAdminGrantApi } from './server/grantAdminApi.ts';
-import { handleAiAdvisorApi } from './server/aiAssistantApi.ts';
-import { handleAdmissionApplyApi } from './server/admissionApi.ts';
-import { handleGuardianInboxApi, handleGuardianTrxSubmitApi } from './server/guardianTransportApi.ts';
+import { registerHooks } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'url';
+
+// server/*.ts keep .js relative specifiers for Vercel builds and verify-* tests;
+// map missing local .js targets to .ts so `node server.ts` runs natively on Node 22.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      (specifier.startsWith('./') || specifier.startsWith('../')) &&
+      specifier.endsWith('.js') &&
+      context.parentURL?.startsWith('file:') &&
+      !context.parentURL.includes('/node_modules/')
+    ) {
+      const jsPath = fileURLToPath(new URL(specifier, context.parentURL));
+      const tsPath = jsPath.slice(0, -3) + '.ts';
+      if (!fs.existsSync(jsPath) && fs.existsSync(tsPath)) {
+        return nextResolve(pathToFileURL(tsPath).href, context);
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const [
+  { handleAdminBootstrapApi },
+  { handleStaffPasswordSyncApi },
+  { handleAdminGrantApi },
+  { handleAiAdvisorApi },
+  { handleAdmissionApplyApi },
+  { handleGuardianInboxApi, handleGuardianTrxSubmitApi },
+] = await Promise.all([
+  import('./server/adminApi.ts'),
+  import('./server/staffPasswordApi.ts'),
+  import('./server/grantAdminApi.ts'),
+  import('./server/aiAssistantApi.ts'),
+  import('./server/admissionApi.ts'),
+  import('./server/guardianTransportApi.ts'),
+]);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

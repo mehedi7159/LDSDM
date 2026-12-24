@@ -8,6 +8,15 @@ import { Button } from './ui/Button';
 import { Printer, Download, Eye, FileText, CheckCircle2, Scissors, ArrowLeft, Loader2, LayoutGrid, Columns } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
+import {
+  BENGALI_CAPTURE_CSS,
+  captureElementToCanvas,
+  computeSafeCanvasScale,
+  prepareCloneForCanvas,
+  printElementAsVectorPdf,
+  sanitizePdfFilename,
+  waitForAssetsAndFonts,
+} from '../services/examPdfExport';
 
 interface BlankMarksheetViewProps {
   initialClass?: string;
@@ -130,9 +139,36 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
     return list.filter(s => !s.group || s.group === subject.group);
   };
 
-  // Direct Browser Print
-  const handlePrint = () => {
-    window.print();
+  // Direct Vector Print / Save-as-PDF (isolated iframe, exact A4 portrait & HarfBuzz Bengali)
+  const handlePrint = async () => {
+    if (!printContainerRef.current) {
+      window.print();
+      return;
+    }
+    const examNameStr = currentExam?.name || 'Exam';
+    const classPart = isAllClasses ? 'AllClasses' : sanitizePdfFilename(selectedClass);
+    const ok = await printElementAsVectorPdf(printContainerRef.current, {
+      title: `Marksheet_${classPart}_${sanitizePdfFilename(examNameStr)}`,
+      orientation: 'portrait',
+      marginMm: 5,
+      extraCss: `
+        .a4-sheet-page {
+          width: 100% !important;
+          max-width: 200mm !important;
+          min-height: auto !important;
+          border: none !important;
+          padding: 0 !important;
+          margin: 0 auto !important;
+          page-break-after: always !important;
+          break-after: page !important;
+        }
+        .a4-sheet-page:last-child {
+          page-break-after: auto !important;
+          break-after: auto !important;
+        }
+      `,
+    });
+    if (!ok) window.print();
   };
 
   // 1-Click Multi-page PDF Download
@@ -143,7 +179,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
     const stage = document.createElement('div');
     stage.id = 'marksheet-pdf-stage';
     stage.style.position = 'fixed';
-    stage.style.left = '0';
+    stage.style.left = '-9999px';
     stage.style.top = '0';
     stage.style.zIndex = '-99999';
     stage.style.backgroundColor = '#ffffff';
@@ -185,6 +221,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
         stage.innerHTML = '';
         const clone = pageEl.cloneNode(true) as HTMLElement;
         clone.style.width = '794px';
+        clone.style.minHeight = 'auto';
         clone.style.margin = '0';
         clone.style.boxShadow = 'none';
         clone.style.border = 'none';
@@ -192,24 +229,39 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
         // reach the PDF — print:hidden hides them from window.print()
         // but html2canvas renders screen styles, so strip them here.
         clone.querySelectorAll('.pdf-exclude').forEach(el => el.remove());
+        prepareCloneForCanvas(clone);
+
+        const captureCss = document.createElement('style');
+        captureCss.textContent = `
+          ${BENGALI_CAPTURE_CSS}
+          #marksheet-pdf-stage { line-height: 1.48 !important; }
+          #marksheet-pdf-stage th, #marksheet-pdf-stage td {
+            vertical-align: middle !important;
+            line-height: 1.45 !important;
+          }
+          #marksheet-pdf-stage td > div, #marksheet-pdf-stage th > span {
+            line-height: 1.45 !important;
+            overflow: visible !important;
+          }
+        `;
+        clone.appendChild(captureCss);
         stage.appendChild(clone);
 
+        await waitForAssetsAndFonts(clone);
         await new Promise(r => setTimeout(r, 120));
 
         // Measure the real page height: the old fixed 1123px cropped
         // any page taller than that (compact 2x2 pages run ~1150px).
         const pageH = clone.offsetHeight;
-        const canvas = await html2canvas(stage, {
-          scale: 2.2,
-          useCORS: true,
-          logging: false,
-          allowTaint: true,
-          backgroundColor: '#ffffff',
+        const safeScale = computeSafeCanvasScale(794, pageH, 2.3);
+        const canvas = await captureElementToCanvas(stage, {
           width: 794,
-          height: pageH
+          height: pageH,
+          scale: safeScale,
+          backgroundColor: '#ffffff',
         });
 
-        const imgData = canvas.toDataURL('image/jpeg', 0.96);
+        const imgData = canvas.toDataURL('image/jpeg', 0.97);
         if (idx > 0) {
           pdf.addPage('a4', 'portrait');
         }
@@ -226,8 +278,8 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
       }
 
       const examNameStr = currentExam?.name || 'Exam';
-      const classPart = isAllClasses ? 'AllClasses' : selectedClass.replace(/\s+/g, '_');
-      pdf.save(`Marksheet_${classPart}_${examNameStr.replace(/\s+/g, '_')}.pdf`);
+      const classPart = isAllClasses ? 'AllClasses' : sanitizePdfFilename(selectedClass);
+      pdf.save(`Marksheet_${classPart}_${sanitizePdfFilename(examNameStr)}.pdf`);
     } catch (error) {
       console.error('Failed to generate marksheet PDF:', error);
       alert('PDF তৈরিতে সমস্যা হয়েছে। অনুগ্রহ করে ব্রাউজারের Print অপশন ব্যবহার করুন।');
@@ -250,7 +302,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
     return (
       <div 
         key={`${item.className}-${subject.id}`} 
-        className={`w-[48.5%] flex flex-col bg-white text-black border-2 border-black rounded-xs shadow-none font-bangla print:border-2 print:border-black ${
+        className={`w-[48.5%] flex flex-col bg-white text-black border-2 border-black rounded-sm shadow-none font-bangla print:border-2 print:border-black ${
           isCompact ? 'p-1.5 text-[10px]' : 'p-2 text-xs'
         }`}
         style={{ boxSizing: 'border-box' }}
@@ -271,7 +323,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
                 a black blob over the exam line in the real PDF, so the
                 filled background is gone for good (no bg-* here). */}
             <div className="mt-0.5 flex justify-center">
-              <span className={`inline-block text-black border border-black px-2 py-0.5 font-black ${isCompact ? 'text-[9px]' : 'text-[10px]'} tracking-wider rounded-xs uppercase leading-normal whitespace-nowrap`}>
+              <span className={`inline-block text-black border border-black px-2 py-0.5 font-black ${isCompact ? 'text-[9px]' : 'text-[10px]'} tracking-wider rounded-sm uppercase leading-normal whitespace-nowrap`}>
                 নম্বর ফর্দ
               </span>
             </div>
@@ -281,7 +333,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
             <div className={`flex flex-wrap items-center justify-center gap-x-2 ${isCompact ? 'text-[9.5px] mt-1 pt-0.5' : 'text-[11px] mt-1.5 pt-1'} font-bold text-gray-950 border-t border-black`}>
               <span><span className="font-semibold text-gray-700">শ্রেণি: </span><span className="font-black">{language === 'bn' ? (t(`cls_${item.className.replace(' ', '')}` as any) || item.className) : item.className}</span></span>
               <span className="text-gray-400">·</span>
-              <span><span className="font-semibold text-gray-700">বিষয়: </span><span className={`font-black ${isCompact ? 'text-[11px]' : 'text-[12px]'}`}>{language === 'bn' ? subNameBn : subNameEn}</span>{subject.group && subject.group !== 'All' && (<span className="ml-1 text-[9px] bg-gray-200 px-1 py-0.2 rounded font-bold">({subject.group})</span>)}</span>
+              <span><span className="font-semibold text-gray-700">বিষয়: </span><span className={`font-black ${isCompact ? 'text-[11px]' : 'text-[12px]'}`}>{language === 'bn' ? subNameBn : subNameEn}</span>{subject.group && subject.group !== 'All' && (<span className="ml-1 text-[9px] bg-gray-200 px-1 py-0.5 rounded font-bold">({subject.group})</span>)}</span>
               <span className="text-gray-400">·</span>
               <span><span className="font-semibold text-gray-700">পূর্ণমান: </span><span className="font-black">{formatNumber(subject.fullMarks, language)}</span>{subject.hasCQ && <span className="text-[9px] ml-1 text-gray-800">(CQ: {formatNumber(subject.cqMarks || 0, language)})</span>}{subject.hasMCQ && <span className="text-[9px] ml-1 text-gray-800">(MCQ: {formatNumber(subject.mcqMarks || 0, language)})</span>}</span>
             </div>
@@ -322,7 +374,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
             </thead>
             <tbody>
               {studentList.map((student) => (
-                <tr key={student.id} className={`border-b border-black hover:bg-gray-50 ${isCompact ? 'h-6.5' : 'h-7.5'}`}>
+                <tr key={student.id} className={`border-b border-black hover:bg-gray-50 ${isCompact ? 'h-[26px]' : 'h-[30px]'}`}>
                   <td className={`border border-black px-1 ${isCompact ? 'py-1' : 'py-1.5'} text-center align-middle font-bold text-gray-950 font-mono tracking-tight whitespace-nowrap`} style={{ verticalAlign: 'middle' }}>
                     <div className="flex items-center justify-center min-h-[16px] leading-normal">
                       {student.studentId?.trim() ? formatNumber(student.studentId.trim(), language) : '-'}
@@ -347,7 +399,7 @@ export const BlankMarksheetView: React.FC<BlankMarksheetViewProps> = ({
 
               {/* Extra blank rows for manual addition (Exact same height and style as student rows) */}
               {Array.from({ length: extraBlankRows }).map((_, idx) => (
-                <tr key={`blank-${idx}`} className={`border-b border-black ${isCompact ? 'h-6.5' : 'h-7.5'}`}>
+                <tr key={`blank-${idx}`} className={`border-b border-black ${isCompact ? 'h-[26px]' : 'h-[30px]'}`}>
                   <td className={`border border-black px-1 ${isCompact ? 'py-1' : 'py-1.5'} text-center align-middle text-gray-400 font-mono`} style={{ verticalAlign: 'middle' }}>
                     <div className="flex items-center justify-center min-h-[16px] leading-normal text-gray-300">
                       &nbsp;
