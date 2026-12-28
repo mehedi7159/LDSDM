@@ -769,6 +769,21 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     setIsModalOpen(false);
   };
 
+  // 28 Dec 2026 (Sagor ছবি): status বদল (প্রাক্তন/ফিরিয়ে আনা/
+  // নিষ্ক্রিয়/TC) শুধু queue-তে যেত, cloud confirm ডাকা হতো না —
+  // ব্যাজ থেকে যেত reload পর্যন্ত। এখন পেছনে confirm যায়;
+  // ব্যর্থ হলে আগের মতোই banner + Retry।
+  const confirmStatusChangeInBackground = (res: { students: Student[]; error?: string }, studentId: string) => {
+    if (res?.error) { setError(res.error); return; }
+    void confirmStudentsCloudSync(res.students).then((confirmResult: any) => {
+      if (!confirmResult.success) {
+        setPendingStudentSave(res.students);
+        setPendingStudentId(studentId);
+        setPendingSaveError(confirmResult.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
+      }
+    });
+  };
+
   const promptMoveToFormer = (student: Student) => {
     setStudentToMoveFormer(student);
     setMoveFormerReason('');
@@ -780,13 +795,13 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     const leavingReason = moveFormerReason.trim() || (language === 'bn' ? 'মাদ্রাসা ত্যাগ' : 'Left Madrasha');
     const leavingDate = moveFormerDate || new Date().toISOString().split('T')[0];
 
-    updateStudent({
+    confirmStatusChangeInBackground(updateStudent({
       ...studentToMoveFormer,
       isFormer: true,
       status: 'Former',
       leavingReason,
       leavingDate,
-    });
+    }), studentToMoveFormer.id);
 
     if (authUser) {
       recordStudentAuditEvent({
@@ -810,11 +825,11 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
 
   const confirmRestore = () => {
     if (!studentToRestore) return;
-    updateStudent({
+    confirmStatusChangeInBackground(updateStudent({
       ...studentToRestore,
       isFormer: false,
       status: 'Active',
-    });
+    }), studentToRestore.id);
 
     if (authUser) {
       recordStudentAuditEvent({
@@ -834,21 +849,21 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
 
   const toggleActiveInactive = (student: Student) => {
     const nextStatus: 'Active' | 'Inactive' = student.status === 'Inactive' ? 'Active' : 'Inactive';
-    updateStudent({
+    confirmStatusChangeInBackground(updateStudent({
       ...student,
       status: nextStatus,
       isFormer: false,
-    });
+    }), student.id);
   };
 
   const handleTcIssued = (st: Student, record: TcRecord) => {
-    updateStudent({
+    confirmStatusChangeInBackground(updateStudent({
       ...st,
       status: 'Former',
       isFormer: true,
       leavingDate: record.issueDate,
       leavingReason: `ছাড়পত্র নং: ${record.tcNumber} (${record.leavingReason})`
-    });
+    }), st.id);
     setIsTcModalOpen(false);
     setTcStudent(null);
     if (authUser) {
