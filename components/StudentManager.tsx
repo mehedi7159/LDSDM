@@ -184,6 +184,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [filterClass, setFilterClass] = useState<string>('All');
   const [filterGender, setFilterGender] = useState<GenderFilter>('all');
+  const [showClassGenderReport, setShowClassGenderReport] = useState(false);
   const [genderBulkArmed, setGenderBulkArmed] = useState(false);
   const [formGenderTouched, setFormGenderTouched] = useState(false);
   const [sortBy, setSortBy] = useState<'roll' | 'studentId' | 'name' | 'classLevel'>('roll');
@@ -1768,12 +1769,38 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
           </div>
         )}
         {desktopClassGender.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {desktopClassGender.map(r => (
-              <span key={r.classLevel} className="text-[11px] font-bold px-2.5 py-1.5 rounded-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200">
-                {r.classLevel}: ছাত্র {formatNumber(r.male, 'bn')} · ছাত্রী {formatNumber(r.female, 'bn')}{r.unknown > 0 ? ` · তথ্য নেই ${formatNumber(r.unknown, 'bn')}` : ''}
-              </span>
-            ))}
+          <div>
+            <button type="button" onClick={() => setShowClassGenderReport(v => !v)} className="text-xs font-bold cursor-pointer" style={{ color: 'var(--color-brand)' }}>
+              {language === 'bn' ? 'শ্রেণিভিত্তিক ছাত্র-ছাত্রী হিসাব' : 'Students by class'} {showClassGenderReport ? '▲' : '▼'}
+            </button>
+            {showClassGenderReport && (
+              <table className="mt-2 w-full max-w-md text-xs border-collapse">
+                <thead>
+                  <tr className="text-left text-gray-500 dark:text-slate-400 border-b border-gray-200 dark:border-slate-700">
+                    <th className="py-1.5 pr-3 font-bold">{language === 'bn' ? 'শ্রেণি' : 'Class'}</th>
+                    <th className="py-1.5 px-3 font-bold text-right">{language === 'bn' ? 'ছাত্র' : 'Boys'}</th>
+                    <th className="py-1.5 px-3 font-bold text-right">{language === 'bn' ? 'ছাত্রী' : 'Girls'}</th>
+                    <th className="py-1.5 pl-3 font-bold text-right">{language === 'bn' ? 'মোট' : 'Total'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {desktopClassGender.map(r => (
+                    <tr key={r.classLevel} className="border-b border-gray-100 dark:border-slate-800 text-gray-700 dark:text-slate-200">
+                      <td className="py-1.5 pr-3 font-bold">{r.classLevel}</td>
+                      <td className="py-1.5 px-3 text-right">{formatNumber(r.male, language)}</td>
+                      <td className="py-1.5 px-3 text-right">{formatNumber(r.female, language)}</td>
+                      <td className="py-1.5 pl-3 text-right font-bold">{formatNumber(r.male + r.female + r.unknown, language)}</td>
+                    </tr>
+                  ))}
+                  <tr className="font-black text-gray-900 dark:text-white">
+                    <td className="py-1.5 pr-3">{language === 'bn' ? 'সর্বমোট' : 'Total'}</td>
+                    <td className="py-1.5 px-3 text-right">{formatNumber(desktopGenderCounts.male, language)}</td>
+                    <td className="py-1.5 px-3 text-right">{formatNumber(desktopGenderCounts.female, language)}</td>
+                    <td className="py-1.5 pl-3 text-right">{formatNumber(scopedBaseList.length, language)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            )}
           </div>
         )}
       </div>
