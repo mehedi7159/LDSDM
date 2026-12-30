@@ -83,5 +83,10 @@ export interface PromotionHistoryRecord {
     totalMarks?: number;
     meritRank?: number;
     targetClass: string;
+    oldStudentId?: string; // public ID before promotion re-assignment
+    newStudentId?: string; // public ID after (year+class+roll)
   }[];
+  // Students whose ID could not be re-assigned safely (kept old ID)
+  // or whose roll collided (next serial given) — shown to the office.
+  idWarnings?: string[];
 }

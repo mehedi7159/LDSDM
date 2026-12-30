@@ -17,6 +17,7 @@
  */
 import type { TrashItem } from '../types';
 import { resolveUniqueStudentId } from './studentService';
+import { collectTakenStudentIds, matchesStudentId } from './studentIdRule';
 
 export interface RestoreLiveLists {
   students?: { id?: string; studentId?: string }[];
@@ -196,16 +197,18 @@ export function planTrashRestore(
     const d = entry.data || {};
     if (!d.studentId) continue;
     if ((live.students || []).some(s => s.id === d.id)) continue;
-    if (!(live.students || []).some(s => s.studentId === d.studentId)) continue;
-    const otherTrashedIds = trashBin
+    // A live student's previous ID counts as held too (30 Dec 2026
+    // ID rule) — restoring onto it would make the old ID ambiguous.
+    if (!(live.students || []).some(s => matchesStudentId(s as any, String(d.studentId)))) continue;
+    const otherTrashedData = trashBin
       .filter(t => t.id !== entry.id && t.type === 'student')
-      .map(t => t.data?.studentId);
+      .map(t => t.data);
     reassignedStudentId = {
       trashId: entry.id,
       newStudentId: resolveUniqueStudentId(
         String(d.studentId),
-        (live.students || []).map(s => s.studentId),
-        otherTrashedIds
+        collectTakenStudentIds(live.students as any),
+        collectTakenStudentIds([], otherTrashedData as any)
       ),
     };
   }

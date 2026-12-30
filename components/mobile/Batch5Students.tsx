@@ -13,6 +13,7 @@ import { useApp } from '../../context/AppContext';
 import type { AcademicTeacher, SchoolClass, Student } from '../../types';
 import { toBengali } from '../../services/utils';
 import { classNamesMatch } from '../../services/classNames';
+import { studentIdHistoryOf } from '../../services/studentIdRule';
 
 /**
  * Batch 5 native mobile pages (students) — শ্রেণি উত্তরণ,
@@ -387,7 +388,8 @@ export function StudentIdCardsPage({ onDesktop }: Batch5PageProps) {
       return (
         (s.nameBn || '').includes(query.trim()) ||
         (s.name || '').toLowerCase().includes(q) ||
-        String(s.studentId || s.studentCode || '').toLowerCase().includes(q) ||
+        studentIdHistoryOf(s).some(id => id.toLowerCase().includes(q)) ||
+        String(s.studentCode || '').toLowerCase().includes(q) ||
         String(s.roll || s.rollNumber || '') === q
       );
     })
