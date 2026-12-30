@@ -133,14 +133,31 @@ export function nextAdmissionStudentId(params: {
  * the old ID's last 4 so the PIN guardians know does not change.
  * A custom PIN is untouched.
  */
-export function studentIdChangePatch(student: Partial<Student>, newId: string): Partial<Student> {
+export function studentIdChangePatch(
+  student: Partial<Student>,
+  newId: string,
+  years?: { fromYear?: string | number | null; toYear?: string | number | null },
+): Partial<Student> {
   const oldId = ascii(student.studentId).trim();
   if (!newId || newId === oldId) return {};
   const history = studentIdHistoryOf(student).filter(id => id !== newId);
+  // Year-tagged history (Sagor, 30 Dec 2026 night): the old ID
+  // stays tied to its academic year and the new ID to its year, so
+  // year+ID result lookup can tell them apart forever.
+  const entries = [...(student.idYearHistory || [])];
+  const pushEntry = (id: string, year?: string | number | null) => {
+    const y = academicYearLabel(year) || inferIdAcademicYear(id);
+    if (id && y && !entries.some(e => e.studentId === id && e.academicYear === y)) {
+      entries.push({ studentId: id, academicYear: y });
+    }
+  };
+  if (oldId) pushEntry(oldId, years?.fromYear);
+  pushEntry(newId, years?.toYear);
   return {
     studentId: newId,
     previousStudentId: oldId || student.previousStudentId,
     idHistory: history.length ? history : undefined,
+    idYearHistory: entries.length ? entries : student.idYearHistory,
     studentCode: !student.studentCode || student.studentCode === oldId
       ? (oldId || student.studentCode)
       : student.studentCode,
@@ -159,4 +176,108 @@ export function currentAcademicYearLabel(
 ): string {
   const current = (academicYears || []).find(y => y.isCurrent || y.status === 'ACTIVE');
   return current?.name || current?.startDate || schoolProfile?.academicYear || String(new Date().getFullYear());
+}
+
+/**
+ * Year-scoped result lookup (Sagor, 30 Dec 2026 night): select the
+ * academic year first, then enter the ID the student carried in
+ * THAT year. The match is always the (academic year, ID) pair —
+ * the same ID in another year may be another student, so an old
+ * ID must never surface a different year's result.
+ */
+
+/** Full 4-digit academic year from a label/date/number, else null. */
+export function academicYearLabel(input?: string | number | null): string | null {
+  const m = ascii(input).match(/(?:19|20)\d{2}/);
+  return m ? m[0] : null;
+}
+
+/**
+ * The academic year an ID shape belongs to, for records written
+ * before idYearHistory existed: legacy 2026xxx -> 2026, the
+ * 6-digit year+class+roll ID -> 20YY. Anything else: null (the
+ * year is unknown, so a year-scoped lookup must not guess).
+ */
+export function inferIdAcademicYear(id?: string | null): string | null {
+  const text = ascii(id).trim();
+  const legacy = text.match(/^((?:19|20)\d{2})\d{3}$/);
+  if (legacy) return legacy[1];
+  const six = text.match(/^(\d{2})\d{4}$/);
+  if (six) return `20${six[1]}`;
+  return null;
+}
+
+/** Every (ID, academic year) pair one student has carried, oldest first. */
+export function studentIdYearEntries(
+  student: Partial<Student> | null | undefined,
+): Array<{ studentId: string; academicYear: string }> {
+  if (!student) return [];
+  const entries: Array<{ studentId: string; academicYear: string }> = [];
+  const push = (id?: string | null, year?: string | null) => {
+    const studentId = ascii(id).trim();
+    const academicYear = academicYearLabel(year) || inferIdAcademicYear(studentId);
+    if (!studentId || !academicYear) return;
+    if (!entries.some(e => e.studentId === studentId && e.academicYear === academicYear)) {
+      entries.push({ studentId, academicYear });
+    }
+  };
+  for (const e of student.idYearHistory || []) push(e?.studentId, e?.academicYear);
+  for (const id of [...(student.idHistory || []), student.previousStudentId]) push(id);
+  push(student.studentId);
+  return entries.sort((a, b) => a.academicYear.localeCompare(b.academicYear));
+}
+
+/** The ID the student carried in one academic year, else null. */
+export function studentIdForYear(
+  student: Partial<Student> | null | undefined,
+  academicYear: string | number | null | undefined,
+): string | null {
+  const year = academicYearLabel(academicYear);
+  if (!year) return null;
+  return studentIdYearEntries(student).find(e => e.academicYear === year)?.studentId || null;
+}
+
+/**
+ * Find a student by (academic year, ID). With a year selected the
+ * pair must match exactly — an ID from another year finds nobody.
+ * With no year, only the current ID matches, exactly as the
+ * public search behaved before year selection existed.
+ */
+export function findStudentByYearId<T extends Partial<Student>>(
+  students: T[] = [],
+  academicYear: string | number | null | undefined,
+  queryId: string,
+): T | null {
+  const q = ascii(queryId).trim().toLowerCase();
+  if (!q) return null;
+  const year = academicYearLabel(academicYear);
+  if (!year) {
+    return (students || []).find(s => ascii(s.studentId).trim().toLowerCase() === q) || null;
+  }
+  return (students || []).find(s =>
+    studentIdYearEntries(s).some(
+      e => e.academicYear === year && e.studentId.toLowerCase() === q,
+    ),
+  ) || null;
+}
+
+/** Academic years offered in the result-search dropdown, newest first. */
+export function collectResultSearchYears(params: {
+  exams?: Array<{ academicYear?: string | number | null }>;
+  students?: Array<Partial<Student>>;
+  academicYears?: Array<{ name?: string; startDate?: string }>;
+  schoolYear?: string | number | null;
+}): string[] {
+  const years = new Set<string>();
+  const add = (v?: string | number | null) => {
+    const y = academicYearLabel(v);
+    if (y) years.add(y);
+  };
+  add(params.schoolYear);
+  for (const y of params.academicYears || []) { add(y?.name); add(y?.startDate); }
+  for (const e of params.exams || []) add(e?.academicYear);
+  for (const s of params.students || []) {
+    for (const e of studentIdYearEntries(s)) years.add(e.academicYear);
+  }
+  return [...years].sort().reverse();
 }

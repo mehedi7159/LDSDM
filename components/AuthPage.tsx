@@ -30,6 +30,7 @@ import { PWAInstallButton } from './ui/PWAInstallButton';
 import { OfflineIndicator } from './ui/OfflineIndicator';
 import { calculateTotalGPA, calculateGrade, getConsolidatedMark } from '../services/utils';
 import { classNamesMatch } from '../services/classNames';
+import { academicYearLabel, collectResultSearchYears, findStudentByYearId, studentIdForYear, studentIdYearEntries } from '../services/studentIdRule';
 
 interface AuthPageProps {
   initialView?: 'gateway' | 'results' | 'login';
@@ -58,7 +59,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ initialView = 'gateway', onB
     // The exam selector is shared (AppContext): the public portal follows
     // the same exam as the Dashboard instead of always showing First Term.
     selectedExamId,
-    setSelectedExamId
+    setSelectedExamId,
+    academicYears = []
   } = useApp();
   const { showSuccess, showError } = useTheme();
 
@@ -92,6 +94,16 @@ export const AuthPage: React.FC<AuthPageProps> = ({ initialView = 'gateway', onB
   const [searchStudentQuery, setSearchStudentQuery] = useState('');
   const [searchedStudent, setSearchedStudent] = useState<any>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  // Year-scoped result lookup (Sagor, 30 Dec 2026): select the
+  // academic year first, then enter that year's student ID.
+  const [searchAcademicYear, setSearchAcademicYear] = useState('');
+  const [searchedAcademicYear, setSearchedAcademicYear] = useState('');
+  const resultSearchYears = collectResultSearchYears({
+    exams, students, academicYears, schoolYear: schoolProfile.academicYear,
+  });
+  const examsForSearchYear = searchAcademicYear
+    ? exams.filter(e => academicYearLabel(e.academicYear) === searchAcademicYear)
+    : exams;
 
   // Reset Password State
   const [isResetOpen, setIsResetOpen] = useState(false);
@@ -287,9 +299,16 @@ export const AuthPage: React.FC<AuthPageProps> = ({ initialView = 'gateway', onB
       classNamesMatch(s.classLevel, searchedStudent.class) || classNamesMatch(s.classLevel, searchedStudent.classLevel)
     );
 
-    const relevantSubjects = studentClassSubjects.filter(s => 
+    let relevantSubjects = studentClassSubjects.filter(s =>
       !s.examIds || s.examIds.length === 0 || s.examIds.includes(activeExam.id)
     );
+    // A past year's result: the student's class has moved on, so
+    // the subjects are the ones he actually has marks in for this
+    // exam. Rendering and grading below are unchanged.
+    const examMarks = marks.filter(m => m.studentId === searchedStudent.id && m.examId === activeExam.id);
+    if (examMarks.length && !relevantSubjects.some(s => examMarks.some(m => m.subjectId === s.id))) {
+      relevantSubjects = subjects.filter(s => examMarks.some(m => m.subjectId === s.id));
+    }
 
     const subjectBreakdown = relevantSubjects.map(sub => {
       const markRec = getConsolidatedMark(searchedStudent.id, sub.id, activeExam.id, exams, marks);
@@ -797,21 +816,42 @@ export const AuthPage: React.FC<AuthPageProps> = ({ initialView = 'gateway', onB
               </div>
 
               <form onSubmit={handleResultSearch} className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div className="sm:col-span-5">
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">শিক্ষাবর্ষ</label>
+                  <select
+                    value={searchAcademicYear}
+                    onChange={(e) => {
+                      const year = e.target.value;
+                      setSearchAcademicYear(year);
+                      const firstExam = year
+                        ? exams.find(ex => academicYearLabel(ex.academicYear) === year)
+                        : exams[0];
+                      if (firstExam) setSelectedExamId(firstExam.id);
+                    }}
+                    className="w-full p-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+                  >
+                    <option value="">বর্তমান শিক্ষাবর্ষ</option>
+                    {resultSearchYears.map(y => (
+                      <option key={y} value={y}>{toBn(y)}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-4">
                   <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">পরীক্ষা নির্বাচন</label>
                   <select
                     value={selectedExamId}
                     onChange={(e) => setSelectedExamId(e.target.value)}
                     className="w-full p-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
                   >
-                    {exams.map(e => (
+                    {examsForSearchYear.map(e => (
                       <option key={e.id} value={e.id}>{e.nameBn || e.name} ({toBn(e.academicYear || '২০২৬')})</option>
                     ))}
                   </select>
                 </div>
 
-                <div className="sm:col-span-5">
-                  <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">রোল নম্বর অথবা স্টুডেন্ট আইডি</label>
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">{searchAcademicYear ? `${toBn(searchAcademicYear)} শিক্ষাবর্ষের স্টুডেন্ট আইডি` : 'রোল নম্বর অথবা স্টুডেন্ট আইডি'}</label>
                   <input
                     type="text"
                     required
@@ -841,12 +881,43 @@ export const AuthPage: React.FC<AuthPageProps> = ({ initialView = 'gateway', onB
                   <AlertCircle size={24} />
                 </div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">কোনো ফলাফল পাওয়া যায়নি</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">অনুগ্রহ করে রোল বা আইডি সঠিক কিনা যাচাই করে পুনরায় অনুসন্ধান করুন।</p>
+                {searchedAcademicYear ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{toBn(searchedAcademicYear)} শিক্ষাবর্ষে এই আইডি পাওয়া যায়নি। ওই শিক্ষাবর্ষে ছাত্রের যে আইডি ছিল, সেটি দিয়ে আবার খুঁজুন।</p>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">অনুগ্রহ করে রোল বা আইডি সঠিক কিনা যাচাই করে পুনরায় অনুসন্ধান করুন।</p>
+                )}
               </div>
             )}
 
             {studentResultData && (
  <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6">
+                {/* Inside year switcher: entered with the current ID,
+                    still view an earlier year's result — only this
+                    student's own years are offered. */}
+                {studentIdYearEntries(studentResultData.student).length > 1 && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">শিক্ষাবর্ষ:</span>
+                    {studentIdYearEntries(studentResultData.student).map(entry => (
+                      <button
+                        key={entry.academicYear}
+                        type="button"
+                        onClick={() => {
+                          setSearchedAcademicYear(entry.academicYear);
+                          setSearchAcademicYear(entry.academicYear);
+                          const firstExam = exams.find(ex => academicYearLabel(ex.academicYear) === entry.academicYear);
+                          if (firstExam) setSelectedExamId(firstExam.id);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                          (searchedAcademicYear || academicYearLabel(schoolProfile.academicYear)) === entry.academicYear
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-800'
+                        }`}
+                      >
+                        {toBn(entry.academicYear)} · {entry.studentId}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 
                 {/* Result Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-slate-100 dark:border-slate-800 gap-4">
@@ -858,7 +929,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ initialView = 'gateway', onB
                       {studentResultData.student.nameBn || studentResultData.student.name}
                     </h3>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span>আইডি: <strong className="text-slate-700 dark:text-slate-200">{studentResultData.student.studentId}</strong></span>
+                      <span>আইডি: <strong className="text-slate-700 dark:text-slate-200">{(searchedAcademicYear && studentIdForYear(studentResultData.student, searchedAcademicYear)) || studentResultData.student.studentId}</strong></span>
                       <span>·</span>
                       <span>শ্রেণি: <strong className="text-slate-700 dark:text-slate-200">{studentResultData.student.class || studentResultData.student.classLevel}</strong></span>
                       <span>·</span>

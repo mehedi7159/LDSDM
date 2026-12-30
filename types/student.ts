@@ -40,6 +40,10 @@ export interface Student {
   studentId?: string; // Public student ID — 6 digits: year+class+roll (30 Dec 2026 rule)
   previousStudentId?: string; // ID before the last promotion re-assignment; stays searchable
   idHistory?: string[]; // Every earlier studentId, oldest first; never re-issued
+  // Every public ID with the academic year it belonged to, oldest
+  // first (Sagor, 30 Dec 2026): result lookup is year-scoped —
+  // select the year, then enter that year's ID. Old IDs never die.
+  idYearHistory?: Array<{ studentId: string; academicYear: string }>;
   studentCode?: string; // Standard institutional code
   admissionNumber?: string; // Institutional admission ledger number
 

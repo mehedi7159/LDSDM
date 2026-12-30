@@ -20,6 +20,7 @@ import {
 import { calculateTotalGPA, calculateGrade, formatBanglaNumber, shortenSubjectName } from '../services/utils';
 import { classNamesMatch } from '../services/classNames';
 import { toAsciiDigits } from '../services/studentService';
+import { academicYearLabel, collectResultSearchYears, findStudentByYearId, studentIdForYear, studentIdYearEntries } from '../services/studentIdRule';
 import { ResultVerificationQR } from './ResultVerificationQR';
 import { VerifiedResultModal } from './VerifiedResultModal';
 
@@ -29,13 +30,23 @@ interface PublicResultSearchProps {
 }
 
 export const PublicResultSearch: React.FC<PublicResultSearchProps> = ({ onBackToLanding, onGoToLogin }) => {
-  const { students, subjects, exams, marks, classes, schoolProfile, language } = useApp();
+  const { students, subjects, exams, marks, classes, schoolProfile, language, academicYears = [] } = useApp();
 
   const [searchStudentId, setSearchStudentId] = useState('');
   const [selectedClass, setSelectedClass] = useState(classes[0]?.name || '');
   const [selectedExamId, setSelectedExamId] = useState(exams[0]?.id || '');
   const [searchedStudent, setSearchedStudent] = useState<any | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  // Year-scoped lookup (Sagor, 30 Dec 2026): year first, then that
+  // year's student ID. Empty = current year, search as before.
+  const [searchAcademicYear, setSearchAcademicYear] = useState('');
+  const [searchedAcademicYear, setSearchedAcademicYear] = useState('');
+  const resultSearchYears = collectResultSearchYears({
+    exams, students, academicYears, schoolYear: schoolProfile.academicYear,
+  });
+  const examsForSearchYear = searchAcademicYear
+    ? exams.filter(e => academicYearLabel(e.academicYear) === searchAcademicYear)
+    : exams;
   const [showQrModal, setShowQrModal] = useState(false);
 
   const handleSearch = (e: React.FormEvent) => {
@@ -47,28 +58,37 @@ export const PublicResultSearch: React.FC<PublicResultSearchProps> = ({ onBackTo
       return;
     }
 
-    const found = students.find(s => {
+    setSearchedAcademicYear(searchAcademicYear);
+    // With a year selected the (year, ID) pair must match exactly.
+    const found = searchAcademicYear
+      ? findStudentByYearId(students, searchAcademicYear, query)
+      : students.find(s => {
       const matchId = (s.studentId && toAsciiDigits(s.studentId).toLowerCase() === toAsciiDigits(query)) || (s.id && toAsciiDigits(s.id).toLowerCase() === toAsciiDigits(query));
       // Master audit F11: search '1' must find roll '১'.
       const matchRoll = s.roll && toAsciiDigits(String(s.roll).trim()) === toAsciiDigits(query);
       const matchClass = selectedClass === 'All' || !selectedClass || classNamesMatch(s.classLevel, selectedClass);
       return (matchId || matchRoll) && matchClass;
-    }) || students.find(s => {
+    }) || (searchAcademicYear ? null : students.find(s => {
       // Fallback matching just roll or ID without class filter
       const matchId = (s.studentId && toAsciiDigits(s.studentId).toLowerCase() === toAsciiDigits(query)) || (s.id && toAsciiDigits(s.id).toLowerCase() === toAsciiDigits(query));
       const matchRoll = s.roll && toAsciiDigits(String(s.roll).trim()) === toAsciiDigits(query);
       return matchId || matchRoll;
-    });
+    }));
 
     setSearchedStudent(found || null);
   };
 
-  const selectedExam = exams.find(e => e.id === selectedExamId) || exams[0];
+  const selectedExam = examsForSearchYear.find(e => e.id === selectedExamId) || examsForSearchYear[0] || exams[0];
 
   // Calculate result details for found student
   const studentResultData = searchedStudent && selectedExam ? (() => {
-    const studentSubjects = subjects.filter(s => s.classLevel === searchedStudent.classLevel);
+    let studentSubjects = subjects.filter(s => s.classLevel === searchedStudent.classLevel);
     const studentMarks = marks.filter(m => m.studentId === searchedStudent.id && m.examId === selectedExam.id);
+    // Past year's result: subjects are the ones with marks in this
+    // exam (the student's class has since moved on).
+    if (studentMarks.length && !studentSubjects.some(s => studentMarks.some(m => m.subjectId === s.id))) {
+      studentSubjects = subjects.filter(s => studentMarks.some(m => m.subjectId === s.id));
+    }
     const gpaSummary = calculateTotalGPA(studentSubjects, marks, searchedStudent.id, selectedExam.id, searchedStudent.group, exams);
     
     return {
@@ -139,7 +159,30 @@ export const PublicResultSearch: React.FC<PublicResultSearchProps> = ({ onBackTo
         {/* Search Box Card */}
  <div className="bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/80 max-w-2xl mx-auto">
           <form onSubmit={handleSearch} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  শিক্ষাবর্ষ
+                </label>
+                <select
+                  value={searchAcademicYear}
+                  onChange={(e) => {
+                    const year = e.target.value;
+                    setSearchAcademicYear(year);
+                    const firstExam = year
+                      ? exams.find(ex => academicYearLabel(ex.academicYear) === year)
+                      : exams[0];
+                    if (firstExam) setSelectedExamId(firstExam.id);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">বর্তমান শিক্ষাবর্ষ</option>
+                  {resultSearchYears.map(y => (
+                    <option key={y} value={y}>{formatBanglaNumber(y)}</option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   পরীক্ষা নির্বাচন করুন
@@ -149,7 +192,7 @@ export const PublicResultSearch: React.FC<PublicResultSearchProps> = ({ onBackTo
                   onChange={(e) => setSelectedExamId(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 >
-                  {exams.map(ex => (
+                  {examsForSearchYear.map(ex => (
                     <option key={ex.id} value={ex.id}>{ex.nameBn || ex.name}</option>
                   ))}
                 </select>
@@ -174,7 +217,7 @@ export const PublicResultSearch: React.FC<PublicResultSearchProps> = ({ onBackTo
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                শিক্ষার্থীর রোল নম্বর অথবা আইডি (Roll / Student ID)
+                {searchAcademicYear ? `${formatBanglaNumber(searchAcademicYear)} শিক্ষাবর্ষের স্টুডেন্ট আইডি` : 'শিক্ষার্থীর রোল নম্বর অথবা আইডি (Roll / Student ID)'}
               </label>
               <div className="relative">
                 <input
@@ -204,6 +247,30 @@ export const PublicResultSearch: React.FC<PublicResultSearchProps> = ({ onBackTo
           <div className="max-w-3xl mx-auto animate-in fade-in zoom-in-95 duration-200">
             {searchedStudent && studentResultData ? (
  <div className="bg-white rounded-3xl border border-slate-200/90 overflow-hidden">
+                {studentIdYearEntries(searchedStudent).length > 1 && (
+                  <div className="flex items-center gap-2 flex-wrap px-6 pt-5">
+                    <span className="text-[11px] font-bold text-slate-500">শিক্ষাবর্ষ:</span>
+                    {studentIdYearEntries(searchedStudent).map(entry => (
+                      <button
+                        key={entry.academicYear}
+                        type="button"
+                        onClick={() => {
+                          setSearchedAcademicYear(entry.academicYear);
+                          setSearchAcademicYear(entry.academicYear);
+                          const firstExam = exams.find(ex => academicYearLabel(ex.academicYear) === entry.academicYear);
+                          if (firstExam) setSelectedExamId(firstExam.id);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                          (searchedAcademicYear || academicYearLabel(schoolProfile.academicYear)) === entry.academicYear
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        {formatBanglaNumber(entry.academicYear)} · {entry.studentId}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {/* Result Card Header */}
                 <div className="bg-emerald-800 text-white p-6 sm:p-8">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-emerald-600/60 pb-5">
@@ -239,7 +306,7 @@ export const PublicResultSearch: React.FC<PublicResultSearchProps> = ({ onBackTo
                     </div>
                     <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl">
                       <span className="text-[10px] text-emerald-200 block">রোল ও আইডি</span>
-                      <span className="font-bold text-white block">রোল: {formatBanglaNumber(searchedStudent.roll)} | ID: {searchedStudent.studentId || searchedStudent.id}</span>
+                      <span className="font-bold text-white block">রোল: {formatBanglaNumber(searchedStudent.roll)} | ID: {(searchedAcademicYear && studentIdForYear(searchedStudent, searchedAcademicYear)) || searchedStudent.studentId || searchedStudent.id}</span>
                     </div>
                     <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl">
                       <span className="text-[10px] text-emerald-200 block">শ্রেণি ও বিভাগ</span>
@@ -334,7 +401,9 @@ export const PublicResultSearch: React.FC<PublicResultSearchProps> = ({ onBackTo
                 </div>
                 <h4 className="text-base font-bold text-slate-800">কোনো ফলাফল পাওয়া যায়নি</h4>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  রোল নম্বর অথবা আইডি ও শ্রেণি পরীক্ষা সঠিকভাবে মিলিয়ে আবার সার্চ করুন। কোনো তথ্য না পেলে মাদ্রাসা অফিসের সাথে যোগাযোগ করুন।
+                  {searchedAcademicYear
+                    ? `${formatBanglaNumber(searchedAcademicYear)} শিক্ষাবর্ষে এই আইডি পাওয়া যায়নি। ওই শিক্ষাবর্ষে ছাত্রের যে আইডি ছিল, সেটি দিয়ে আবার খুঁজুন।`
+                    : 'রোল নম্বর অথবা আইডি ও শ্রেণি পরীক্ষা সঠিকভাবে মিলিয়ে আবার সার্চ করুন। কোনো তথ্য না পেলে মাদ্রাসা অফিসের সাথে যোগাযোগ করুন।'}
                 </p>
               </div>
             )}
