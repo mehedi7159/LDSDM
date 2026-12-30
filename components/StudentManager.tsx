@@ -56,6 +56,7 @@ import type { FeeDiscountType } from '../types/student';
 import { amountFor, isFeeTypeEnabled } from '../services/feeTypes';
 import { RETRY_LABEL, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE } from '../services/cloudConfirm';
 import { recordStudentAuditEvent, resolveUniqueStudentId, toAsciiDigits } from '../services/studentService';
+import { collectTakenStudentIds, currentAcademicYearLabel, matchesStudentId, nextAdmissionStudentId, studentIdChangePatch, studentIdHistoryOf } from '../services/studentIdRule';
 import { updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
 import { StudentProfileModal } from './StudentProfileModal';
 import { AccessRestrictedView } from './AccessRestrictedView';
@@ -128,6 +129,8 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     isSuperAdmin,
     trashBin = [],
     teachers = [],
+    academicYears = [],
+    schoolProfile,
     setActiveTab: setNavTab
   } = useApp() as any;
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -341,8 +344,10 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     }
 
     if (formData.studentId?.trim()) {
-      const isDuplicateId = students.some(s => 
-        s.studentId === formData.studentId.trim() && s.id !== (editingId || '')
+      // Current AND previous IDs of other students are taken — an
+      // old ID must keep pointing at its own student only.
+      const isDuplicateId = students.some(s =>
+        s.id !== (editingId || '') && matchesStudentId(s, formData.studentId.trim())
       );
       if (isDuplicateId) {
         setError(t('duplicateIdError'));
@@ -397,17 +402,39 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       : 'Active';
 
     const cleanRoll = toAsciiDigits(formData.roll?.trim() || '');
-    // Auto ID (year+roll, or year+count when no roll): resolve against
-    // every other student's ID, so a new admission never reuses one —
-    // the student's own ID does not count when editing.
-    const autoStudentId = resolveUniqueStudentId(
-      formData.studentId?.trim() || `${new Date().getFullYear()}${cleanRoll ? cleanRoll.padStart(3, '0') : String(students.length + 1).padStart(3, '0')}`,
-      students.filter(s => s.id !== editingId).map(s => s.studentId),
-      trashBin.filter(t => t.type === 'student').map(t => t.data?.studentId)
+    // Student ID rule (Sagor, 30 Dec 2026): 6 digits year+class+roll.
+    // A new admission continues after the last serial used in that
+    // year+class; gaps and previous/trashed IDs are never reused.
+    // Editing never re-mints (the ID is fixed for the year even if
+    // the roll changes); a manually typed ID is honoured but still
+    // resolved unique against current + previous + trashed IDs.
+    const takenStudentIds = collectTakenStudentIds(
+      students.filter(s => s.id !== editingId),
+      trashBin.filter(t => t.type === 'student').map(t => t.data)
     );
+    const existingStudent = editingId ? students.find(s => s.id === editingId) : undefined;
+    const manualStudentId = formData.studentId?.trim();
+    const autoStudentId = manualStudentId
+      ? resolveUniqueStudentId(manualStudentId, takenStudentIds)
+      : existingStudent?.studentId
+        ? existingStudent.studentId
+        : nextAdmissionStudentId({
+            academicYear: currentAcademicYearLabel(academicYears, schoolProfile),
+            classLevel: formData.classLevel,
+            roll: cleanRoll,
+            takenIds: takenStudentIds,
+          }) || resolveUniqueStudentId(
+            // Serial past 99 / unknown class: unique legacy ID,
+            // never a duplicate (office can correct the class).
+            `${new Date().getFullYear()}${cleanRoll ? cleanRoll.padStart(3, '0') : String(students.length + 1).padStart(3, '0')}`,
+            takenStudentIds
+          );
+    // A manual ID change keeps the old ID searchable + PIN stable.
+    const idChangePatch = existingStudent ? studentIdChangePatch(existingStudent, autoStudentId) : {};
 
     const dataToSave = {
       ...formData,
+      ...idChangePatch,
       name: name,
       studentId: autoStudentId,
       roll: cleanRoll || undefined,
@@ -415,7 +442,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       // Guardian PIN (L7): digits only, exactly 4; empty = default
       // (last 4 of the student ID) — stored as undefined so the
       // reader falls back to the default.
-      guardianPin: normalizeGuardianPin(formData.guardianPin) || undefined,
+      guardianPin: normalizeGuardianPin(formData.guardianPin) || idChangePatch.guardianPin || undefined,
       // কার মাধ্যমে এলো (শিক্ষক মূল্যায়ন): খালি = কারো হিসাবে নয়।
       referredByTeacherId: formData.referredByTeacherId || undefined,
       isFormer,
@@ -979,7 +1006,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
       return matchesClass && (
         (s.name && s.name.toLowerCase().includes(term)) ||
         (s.nameBn && s.nameBn.includes(term)) ||
-        (s.studentId && toAsciiDigits(String(s.studentId)).toLowerCase().includes(asciiTerm)) ||
+        (studentIdHistoryOf(s).some(id => toAsciiDigits(id).toLowerCase().includes(asciiTerm))) ||
         (toAsciiDigits(getStudentRoll(s)).toLowerCase().includes(asciiTerm)) ||
         (s.guardianPhone != null && String(s.guardianPhone).includes(term)) ||
         (s.fatherName && s.fatherName.toLowerCase().includes(term)) ||

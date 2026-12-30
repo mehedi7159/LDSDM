@@ -12,6 +12,7 @@
  */
 
 import type { Student, StudentFilterOptions, StudentLifecycleStatus } from '../types/student';
+import { matchesStudentId, studentIdHistoryOf } from './studentIdRule';
 import { validateStudent } from './studentValidation';
 import { showSecondName } from './displayNames';
 import { logAuditEvent } from './auditLog';
@@ -109,6 +110,9 @@ export function normalizeStudent(
     id: String(stableId),
     institutionId: raw.institutionId || defaultInstitutionId,
     studentId: raw.studentId ? String(raw.studentId) : undefined,
+    previousStudentId: raw.previousStudentId ? String(raw.previousStudentId) : undefined,
+    idHistory: Array.isArray(raw.idHistory) ? raw.idHistory.map(String) : undefined,
+    guardianPin: raw.guardianPin ? String(raw.guardianPin) : undefined,
     studentCode: raw.studentCode || raw.studentId || undefined,
     admissionNumber: raw.admissionNumber || undefined,
     name: String(raw.name || '').trim(),
@@ -219,6 +223,9 @@ export function filterStudents(
       const name = (s.name || '').toLowerCase();
       const nameBn = (s.nameBn || '');
       const studentId = (s.studentId || '').toLowerCase();
+      // Previous IDs stay searchable after a promotion re-assigns
+      // the ID (30 Dec 2026 rule) — office slips still carry them.
+      const previousIds = studentIdHistoryOf(s).join(' ').toLowerCase();
       const studentCode = (s.studentCode || '').toLowerCase();
       const admissionNumber = (s.admissionNumber || '').toLowerCase();
       const roll = (s.roll || s.rollNumber || '').toLowerCase();
@@ -230,6 +237,7 @@ export function filterStudents(
         name.includes(q) ||
         nameBn.includes(q) ||
         studentId.includes(q) ||
+        previousIds.includes(q) ||
         studentCode.includes(q) ||
         admissionNumber.includes(q) ||
         roll.includes(q) ||
@@ -260,7 +268,7 @@ export function toAsciiDigits(value: string | number | null | undefined): string
  */
 export function findStudentById(students: Student[], id: string): Student | undefined {
   if (!id) return undefined;
-  return students.find(s => s.id === id || s.studentId === id);
+  return students.find(s => s.id === id || matchesStudentId(s, id));
 }
 
 /**

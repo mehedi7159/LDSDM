@@ -18,6 +18,7 @@ import { UnconfirmedBadge } from '../ui/UnconfirmedBadge';
 import { useTheme } from '../../context/ThemeContext';
 import { RETRY_LABEL, STUDENTS_CLOUD_FAILURE_MESSAGE } from '../../services/cloudConfirm';
 import { resolveUniqueStudentId, nextFreeRoll } from '../../services/studentService';
+import { collectTakenStudentIds, currentAcademicYearLabel, nextAdmissionStudentId } from '../../services/studentIdRule';
 import { autoGenderForForm } from '../../services/studentGender';
 import {
   FileText,
@@ -54,7 +55,7 @@ export const AdmissionApplicationManager: React.FC<{
   // roll/ID by hand). StudentManager implements it.
   onAdmitApplication?: (app: AdmissionApplication) => void;
 }> = ({ onEnrollStudent, onAdmitApplication }) => {
-  const { classes, students, teachers = [], trashBin = [], addStudent, confirmStudentsCloudSync, isRecordUnconfirmed, language } = useApp() as any;
+  const { classes, students, teachers = [], trashBin = [], academicYears = [], schoolProfile, addStudent, confirmStudentsCloudSync, isRecordUnconfirmed, language } = useApp() as any;
   const { showToast } = useTheme();
   const isBn = language === 'bn';
 
@@ -237,18 +238,26 @@ export const AdmissionApplicationManager: React.FC<{
     if (enrollingRef.current.has(app.id) || enrollFailures[app.id]) return;
     try {
       // 1. Add as active enrolled student (local apply, at once)
-      const currentYear = new Date().getFullYear();
-      // Random 3 digits collide easily (only 900 values) — resolve
-      // against every existing student ID before enrolling.
-      const autoStudentId = resolveUniqueStudentId(
-        `${currentYear}${Math.floor(100 + Math.random() * 900)}`,
-        students.map(s => s.studentId),
-        trashBin.filter(t => t.type === 'student').map(t => t.data?.studentId)
-      );
       // Master audit F3: every approved applicant used to get roll '১'.
       // Next free roll in the target class (max numeric roll + 1,
       // ASCII digits) — Bengali-digit rolls count at their value.
       const nextRoll = nextFreeRoll(students, app.desiredClass);
+      // Student ID rule (Sagor, 30 Dec 2026): 6 digits
+      // year+class+roll, continuing after the last serial used in
+      // that year+class — gaps/previous/trashed IDs never reused.
+      const takenStudentIds = collectTakenStudentIds(
+        students,
+        trashBin.filter(t => t.type === 'student').map(t => t.data)
+      );
+      const autoStudentId = nextAdmissionStudentId({
+        academicYear: currentAcademicYearLabel(academicYears, schoolProfile),
+        classLevel: app.desiredClass,
+        roll: nextRoll,
+        takenIds: takenStudentIds,
+      }) || resolveUniqueStudentId(
+        `${new Date().getFullYear()}${nextRoll.padStart(3, '0')}`,
+        takenStudentIds
+      );
 
       const added = addStudent({
         name: app.applicantName,

@@ -103,6 +103,7 @@ import {
   recordStudentAuditEvent,
   hydrateStudentLifecycle
 } from '../services/studentService';
+import { collectTakenStudentIds } from '../services/studentIdRule';
 import {
   writeAttendanceFieldToCloud,
   writeStaffAttendanceFieldToCloud,
@@ -6794,7 +6795,9 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const addStudent = (student: Omit<Student, 'id'>) => {
     const actor = authUser ? { uid: authUser.uid, email: authUser.email || '' } : undefined;
-    const { student: newStudent, error } = buildCreateStudentPayload(student, 'inst_madrasah_primary', actor, students.map(s => s.studentId), trashBin.filter(t => t.type === 'student').map(t => t.data?.studentId));
+    // Taken = current + previous + historical IDs, live and trashed
+    // (30 Dec 2026 ID rule) — an old ID is never re-issued.
+    const { student: newStudent, error } = buildCreateStudentPayload(student, 'inst_madrasah_primary', actor, collectTakenStudentIds(students), collectTakenStudentIds([], trashBin.filter(t => t.type === 'student').map(t => t.data)));
     // 7 Nov 2026 Job 2 pattern (like addClass/addSubject): a builder
     // error used to fall through to a raw fallback that saved the
     // record unvalidated. Refuse instead — nothing is saved, the

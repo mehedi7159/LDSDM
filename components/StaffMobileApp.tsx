@@ -45,6 +45,7 @@ import { MonthlyAttendanceSheetPage, SyncExamAttendancePage, AttendanceReportsPa
 import { BlankMarksheetPage, TabulationSheetPage, WebResultsPage, ExamAnalyticsPage, PublicWebResultsPage } from './mobile/Batch5Results';
 import { StaffAnalyticsPage, RecycleBinPageMobile, SuperadminAuditPage, DiagnosticsPage, BackupPage, BoardingMessPage, IslamicWelfarePage } from './mobile/Batch5System';
 import { toAsciiDigits, resolveUniqueStudentId, nextFreeRoll } from '../services/studentService';
+import { collectTakenStudentIds, currentAcademicYearLabel, nextAdmissionStudentId, studentIdHistoryOf } from '../services/studentIdRule';
 import { normalizeFeeArrangement, classFeeBase, toFeeNumber } from '../services/studentFeeArrangement';
 import { nextEmployeeCode } from '../services/staffCode';
 import { dueMonthChipLabel, dueCardTotals, smsReminderLink, callReminderLink } from '../services/feeDueCard';
@@ -2354,13 +2355,22 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     setAdmSaving(true);
     setAdmError(null);
     // Same rules as the desktop office form: roll defaults to the
-    // next free roll in the class; ID is year+roll (2026xxx),
-    // resolved against live + trashed IDs so it never collides.
+    // next free roll in the class; ID is 6 digits year+class+roll
+    // (Sagor, 30 Dec 2026), continuing after the last serial used
+    // in that year+class — gaps/previous/trashed IDs never reused.
     const roll = toAsciiDigits(admRoll.trim()) || nextFreeRoll(students, admClass);
-    const autoStudentId = resolveUniqueStudentId(
+    const takenStudentIds = collectTakenStudentIds(
+      students,
+      (trashBin || []).filter(t => t.type === 'student').map(t => t.data)
+    );
+    const autoStudentId = nextAdmissionStudentId({
+      academicYear: currentAcademicYearLabel(academicYears, schoolProfile),
+      classLevel: admClass,
+      roll,
+      takenIds: takenStudentIds,
+    }) || resolveUniqueStudentId(
       `${new Date().getFullYear()}${roll.padStart(3, '0')}`,
-      students.map(s => s.studentId),
-      (trashBin || []).filter(t => t.type === 'student').map(t => t.data?.studentId)
+      takenStudentIds
     );
     const feeStruct = feeStructures.find(f => f.classLevel === admClass);
     const base = admFee.trim() ? toFeeNumber(admFee) : classFeeBase(feeStruct, feeTypes);
@@ -2916,7 +2926,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         (s.nameBn && s.nameBn.includes(q)) ||
         (s.roll && String(s.roll).includes(q)) ||
         (s.rollNumber && String(s.rollNumber).includes(q)) ||
-        (s.studentId && String(s.studentId).toLowerCase().includes(q)) ||
+        (studentIdHistoryOf(s).some(id => id.toLowerCase().includes(q))) ||
         (s.guardianPhone && String(s.guardianPhone).includes(q)) ||
         (s.classLevel && s.classLevel.toLowerCase().includes(q))
       );
@@ -4288,7 +4298,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
         (st.nameBn && st.nameBn.includes(q)) ||
         (st.roll && String(st.roll).includes(q)) ||
         (st.rollNumber && String(st.rollNumber).includes(q)) ||
-        (st.studentId && String(st.studentId).toLowerCase().includes(q)) ||
+        (studentIdHistoryOf(st).some(id => id.toLowerCase().includes(q))) ||
         (st.guardianPhone && String(st.guardianPhone).includes(q)) ||
         (st.classLevel && st.classLevel.toLowerCase().includes(q))
       );

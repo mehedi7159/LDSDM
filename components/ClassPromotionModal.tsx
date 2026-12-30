@@ -1187,8 +1187,8 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         title={language === 'bn' ? 'শ্রেণি উত্তরণ নিশ্চিতকরণ' : 'Confirm Bulk Class Promotion'}
         message={
           language === 'bn'
-            ? `আপনি কি নিশ্চিত যে ${sourceClass} শ্রেণির ${formatNumber(stats.promoteCount, language)} জন শিক্ষার্থীকে ${targetClass} শ্রেণিতে উত্তীর্ণ এবং নতুন রোল নম্বর বরাদ্দ করতে চান? এটি শিক্ষার্থীদের শ্রেণি ও রোল আপডেট করবে।`
-            : `Are you sure you want to promote ${stats.promoteCount} students from ${sourceClass} to ${targetClass} for academic year ${targetAcademicYear}? This will update their class placement and roll numbers.`
+            ? `আপনি কি নিশ্চিত যে ${sourceClass} শ্রেণির ${formatNumber(stats.promoteCount, language)} জন শিক্ষার্থীকে ${targetClass} শ্রেণিতে উত্তীর্ণ এবং নতুন রোল নম্বর বরাদ্দ করতে চান? এটি শিক্ষার্থীদের শ্রেণি ও রোল আপডেট করবে এবং স্টুডেন্ট আইডি নতুন নিয়মে (শিক্ষাবর্ষ+শ্রেণি+রোল, ৬ ডিজিট) বদলে যাবে — পুরোনো আইডি দিয়ে খুঁজলেও পাওয়া যাবে, অভিভাবকের PIN বদলাবে না।`
+            : `Are you sure you want to promote ${stats.promoteCount} students from ${sourceClass} to ${targetClass} for academic year ${targetAcademicYear}? This will update their class placement and roll numbers, and re-assign student IDs (year+class+roll, 6 digits) — old IDs stay searchable and guardian PINs do not change.`
         }
         confirmLabel={language === 'bn' ? 'হ্যাঁ, উত্তরণ সম্পন্ন করুন' : 'Yes, Execute Promotion'}
         cancelLabel={t('cancel')}
@@ -1235,6 +1235,18 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
               <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-xs font-semibold flex items-center gap-2">
                 <CheckCircle2 size={16} className="shrink-0" />
                 <span>{language === 'bn' ? 'এই ডিভাইসে সংরক্ষিত হয়েছে — cloud-এ যাচ্ছে…' : 'Saved on this device — syncing to cloud…'}</span>
+              </div>
+            )}
+
+            {/* ID re-assignment warnings (30 Dec 2026 rule): a student
+                whose new ID could not be built safely kept the old
+                ID — the office must see exactly who and why. */}
+            {(completedRecord.idWarnings || []).length > 0 && (
+              <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs text-left space-y-1">
+                <p className="font-semibold">{language === 'bn' ? 'আইডি নিয়ে সতর্কতা:' : 'Student ID warnings:'}</p>
+                {(completedRecord.idWarnings || []).map((w, i) => (
+                  <p key={i} className="leading-relaxed">{w}</p>
+                ))}
               </div>
             )}
 

@@ -37,7 +37,9 @@ export interface Student {
   institutionId?: string;
 
   // External / Institutional Identifiers
-  studentId?: string; // Legacy manual student ID string (e.g. "STD-001")
+  studentId?: string; // Public student ID — 6 digits: year+class+roll (30 Dec 2026 rule)
+  previousStudentId?: string; // ID before the last promotion re-assignment; stays searchable
+  idHistory?: string[]; // Every earlier studentId, oldest first; never re-issued
   studentCode?: string; // Standard institutional code
   admissionNumber?: string; // Institutional admission ledger number
 

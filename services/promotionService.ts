@@ -13,6 +13,7 @@ import {
   RollAssignmentMode,
   PromotionHistoryRecord 
 } from '../types/promotion';
+import { buildStudentId, collectTakenStudentIds, nextAdmissionStudentId, studentIdChangePatch } from './studentIdRule';
 import { calculateStudentExamSummary } from './gradingEngine';
 import { compareMeritOrder, compareMeritScore } from './meritOrder';
 import { logAuditEvent } from './auditLog';
@@ -315,6 +316,7 @@ export function executeClassPromotion(
   updatedStudents: Student[];
   historyRecord: PromotionHistoryRecord;
   stats: { totalPromoted: number; totalRetained: number; totalGraduated: number; totalSkipped: number };
+  idWarnings: string[];
 } {
   const now = new Date().toISOString();
   const today = now.split('T')[0];
@@ -327,6 +329,46 @@ export function executeClassPromotion(
   let totalSkipped = 0;
 
   const historyStudents: PromotionHistoryRecord['students'] = [];
+  const idWarnings: string[] = [];
+
+  // Student ID rule (Sagor, 30 Dec 2026): promotion re-assigns the
+  // public ID as year+class+roll for the target academic year.
+  // Every ID ever carried (live + previous + history) is taken, so
+  // a re-assigned ID can never collide with or reuse an old one.
+  // When no safe ID exists the old ID stays and a warning is
+  // recorded — a wrong/duplicate ID is never minted.
+  const takenIds = new Set(collectTakenStudentIds(allStudents));
+  const reassignStudentId = (
+    student: Student,
+    targetClassLevel: string,
+    newRoll: string | undefined,
+  ): Partial<Student> => {
+    const oldId = (student.studentId || '').trim();
+    const desired = buildStudentId(sessionConfig.targetAcademicYear, targetClassLevel, newRoll || student.roll || student.rollNumber);
+    if (!desired) {
+      idWarnings.push(`${student.nameBn || student.name}: নতুন আইডি বানানো যায়নি (শ্রেণি/রোল ঠিক নেই বা রোল ৯৯-এর বেশি) — পুরোনো আইডি ${oldId || '—'} রাখা হয়েছে।`);
+      return {};
+    }
+    if (desired === oldId) return {};
+    let newId = desired;
+    if (takenIds.has(desired)) {
+      // Duplicate roll (or the ID is another student's old ID):
+      // next free serial in the same year+class, never a duplicate.
+      newId = nextAdmissionStudentId({
+        academicYear: sessionConfig.targetAcademicYear,
+        classLevel: targetClassLevel,
+        roll: newRoll,
+        takenIds: [...takenIds],
+      }) || '';
+      if (!newId) {
+        idWarnings.push(`${student.nameBn || student.name}: আইডি ${desired} অন্য কারো — ফাঁকা সিরিয়াল নেই, পুরোনো আইডি ${oldId || '—'} রাখা হয়েছে।`);
+        return {};
+      }
+      idWarnings.push(`${student.nameBn || student.name}: রোল অনুযায়ী আইডি ${desired} অন্য কারো ছিল — পরের ফাঁকা সিরিয়াল ${newId} দেওয়া হয়েছে।`);
+    }
+    takenIds.add(newId);
+    return studentIdChangePatch(student, newId);
+  };
 
   const updatedStudents = allStudents.map(student => {
     const promotion = itemsMap.get(student.id);
@@ -338,6 +380,7 @@ export function executeClassPromotion(
 
     if (action === 'PROMOTE') {
       totalPromoted++;
+      const idPatch = reassignStudentId(student, targetClassLevel, newRoll);
       historyStudents.push({
         studentId: student.id,
         studentName: student.name,
@@ -349,11 +392,14 @@ export function executeClassPromotion(
         grade: examSummary?.overallGrade,
         totalMarks: examSummary?.totalObtained,
         meritRank: examSummary?.meritRank,
-        targetClass: targetClassLevel
+        targetClass: targetClassLevel,
+        oldStudentId: student.studentId,
+        newStudentId: idPatch.studentId || student.studentId
       });
 
       return {
         ...student,
+        ...idPatch,
         classLevel: targetClassLevel,
         classId: targetClassId || targetClassLevel,
         sectionId: targetSectionId !== undefined ? targetSectionId : student.sectionId,
@@ -369,6 +415,9 @@ export function executeClassPromotion(
 
     if (action === 'RETAIN') {
       totalRetained++;
+      // Retained = same class, new academic year: the ID still
+      // moves to the new year (ID is fixed per year, not forever).
+      const idPatch = reassignStudentId(student, student.classLevel, newRoll);
       historyStudents.push({
         studentId: student.id,
         studentName: student.name,
@@ -380,11 +429,14 @@ export function executeClassPromotion(
         grade: examSummary?.overallGrade,
         totalMarks: examSummary?.totalObtained,
         meritRank: examSummary?.meritRank,
-        targetClass: student.classLevel
+        targetClass: student.classLevel,
+        oldStudentId: student.studentId,
+        newStudentId: idPatch.studentId || student.studentId
       });
 
       return {
         ...student,
+        ...idPatch,
         roll: newRoll || student.roll,
         rollNumber: newRoll || student.rollNumber,
         academicYearId: targetAcademicYearId || student.academicYearId,
@@ -441,13 +493,15 @@ export function executeClassPromotion(
     totalGraduated,
     promotedBy: sessionConfig.actor.name || sessionConfig.actor.email || 'Admin',
     promotedByEmail: sessionConfig.actor.email,
-    students: historyStudents
+    students: historyStudents,
+    idWarnings: idWarnings.length ? idWarnings : undefined
   };
 
   return {
     updatedStudents,
     historyRecord,
-    stats: { totalPromoted, totalRetained, totalGraduated, totalSkipped }
+    stats: { totalPromoted, totalRetained, totalGraduated, totalSkipped },
+    idWarnings
   };
 }
 
