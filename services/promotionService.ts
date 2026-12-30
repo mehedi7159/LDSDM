@@ -367,7 +367,10 @@ export function executeClassPromotion(
       idWarnings.push(`${student.nameBn || student.name}: রোল অনুযায়ী আইডি ${desired} অন্য কারো ছিল — পরের ফাঁকা সিরিয়াল ${newId} দেওয়া হয়েছে।`);
     }
     takenIds.add(newId);
-    return studentIdChangePatch(student, newId);
+    return studentIdChangePatch(student, newId, {
+      fromYear: sessionConfig.academicYear,
+      toYear: sessionConfig.targetAcademicYear,
+    });
   };
 
   const updatedStudents = allStudents.map(student => {

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { calculateTotalGPA, calculateGrade, formatBanglaNumber, toBengali } from '../services/utils';
 import { classNamesMatch } from '../services/classNames';
+import { academicYearLabel, collectResultSearchYears } from '../services/studentIdRule';
 import { resolveGuardianChildren } from '../services/guardianScope';
 import { calculateStudentAttendanceForExamFromRecords } from '../services/dailyAttendanceService';
 import { calculateTotalDues, localMonthStr, academicYearFallbackStartMonth } from '../services/studentDuesService';
@@ -86,6 +87,16 @@ export const GuardianPortal: React.FC = () => {
   // portal switches tabs any more (Job 3 G4).
   const [activeTab] = useState<GuardianPortalTab>(() => readPortalTabHint());
   const [selectedExamId, setSelectedExamId] = useState(exams[0]?.id || '');
+  // Past-year results (Sagor, 30 Dec 2026): login stays on the
+  // current ID; inside, the guardian can pick an academic year
+  // and see that year's exams/results.
+  const [resultAcademicYear, setResultAcademicYear] = useState('');
+  const resultSearchYears = collectResultSearchYears({
+    exams, academicYears, schoolYear: schoolProfile.academicYear,
+  });
+  const examsForResultYear = resultAcademicYear
+    ? exams.filter(e => academicYearLabel(e.academicYear) === resultAcademicYear)
+    : exams;
   const [showQrModal, setShowQrModal] = useState(false);
 
   // The guardian's OWN child(ren) — the single linkage in
@@ -279,13 +290,17 @@ export const GuardianPortal: React.FC = () => {
     setTrxNote({ type: 'success', text: 'TrxID জমা হয়েছে (এই ফোনে)। অফিসকে WhatsApp-এ পাঠান — যাচাই হলে রসিদ পাবেন।' });
   };
 
-  const selectedExam = exams.find(e => e.id === selectedExamId) || exams[0];
+  const selectedExam = examsForResultYear.find(e => e.id === selectedExamId) || examsForResultYear[0] || exams[0];
 
   // Calculate results for the student
   const resultData = useMemo(() => {
     if (!linkedStudent || !selectedExam) return null;
-    const studentSubjects = subjects.filter(s => classNamesMatch(s.classLevel, linkedStudent.classLevel));
+    let studentSubjects = subjects.filter(s => classNamesMatch(s.classLevel, linkedStudent.classLevel));
     const studentMarks = marks.filter(m => m.studentId === linkedStudent.id && m.examId === selectedExam.id);
+    // Past year's exam: subjects are the ones with marks in it.
+    if (studentMarks.length && !studentSubjects.some(s => studentMarks.some(m => m.subjectId === s.id))) {
+      studentSubjects = subjects.filter(s => studentMarks.some(m => m.subjectId === s.id));
+    }
     const gpaSummary = calculateTotalGPA(studentSubjects, marks, linkedStudent.id, selectedExam.id, linkedStudent.group, exams);
 
     return {
@@ -595,13 +610,31 @@ export const GuardianPortal: React.FC = () => {
             {exams.length > 0 && (
             <div className="bg-white dark:bg-[#161c2e] p-4 rounded-2xl border border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">শিক্ষাবর্ষ:</span>
+                <select
+                  value={resultAcademicYear}
+                  onChange={(e) => {
+                    const year = e.target.value;
+                    setResultAcademicYear(year);
+                    const firstExam = year
+                      ? exams.find(ex => academicYearLabel(ex.academicYear) === year)
+                      : exams[0];
+                    if (firstExam) setSelectedExamId(firstExam.id);
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-slate-100 bg-white dark:bg-[#161c2e] focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">বর্তমান শিক্ষাবর্ষ</option>
+                  {resultSearchYears.map(y => (
+                    <option key={y} value={y}>{formatBanglaNumber(y)}</option>
+                  ))}
+                </select>
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-200">পরীক্ষা নির্বাচন:</span>
                 <select
                   value={selectedExamId}
                   onChange={(e) => setSelectedExamId(e.target.value)}
                   className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-slate-100 bg-white dark:bg-[#161c2e] focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 >
-                  {exams.map(ex => (
+                  {examsForResultYear.map(ex => (
                     <option key={ex.id} value={ex.id}>{ex.nameBn || ex.name}</option>
                   ))}
                 </select>

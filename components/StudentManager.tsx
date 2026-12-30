@@ -56,7 +56,7 @@ import type { FeeDiscountType } from '../types/student';
 import { amountFor, isFeeTypeEnabled } from '../services/feeTypes';
 import { RETRY_LABEL, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE } from '../services/cloudConfirm';
 import { recordStudentAuditEvent, resolveUniqueStudentId, toAsciiDigits } from '../services/studentService';
-import { collectTakenStudentIds, currentAcademicYearLabel, matchesStudentId, nextAdmissionStudentId, studentIdChangePatch, studentIdHistoryOf } from '../services/studentIdRule';
+import { collectTakenStudentIds, currentAcademicYearLabel, matchesStudentId, nextAdmissionStudentId, studentIdChangePatch, studentIdHistoryOf, studentIdYearEntries } from '../services/studentIdRule';
 import { updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
 import { StudentProfileModal } from './StudentProfileModal';
 import { AccessRestrictedView } from './AccessRestrictedView';
@@ -430,7 +430,12 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
             takenStudentIds
           );
     // A manual ID change keeps the old ID searchable + PIN stable.
-    const idChangePatch = existingStudent ? studentIdChangePatch(existingStudent, autoStudentId) : {};
+    const idChangePatch = existingStudent
+      ? studentIdChangePatch(existingStudent, autoStudentId, {
+          fromYear: currentAcademicYearLabel(academicYears, schoolProfile),
+          toYear: currentAcademicYearLabel(academicYears, schoolProfile),
+        })
+      : {};
 
     const dataToSave = {
       ...formData,
@@ -1088,6 +1093,12 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                   {(student.studentId || '').trim() || '—'}
                 </span>
               </div>
+              {studentIdYearEntries(student).length > 1 && (
+                <div className="text-[10px] text-gray-500 dark:text-slate-400 font-mono">
+                  {language === 'bn' ? 'আইডির ইতিহাস: ' : 'ID history: '}
+                  {studentIdYearEntries(student).map(e => `${formatNumber(e.academicYear, language)}: ${e.studentId}`).join(' · ')}
+                </div>
+              )}
               {/* Job 0 (instant save): a record whose background cloud
                   confirm failed stays visibly marked until its queued
                   payload lands — same pattern as the staff badge. */}

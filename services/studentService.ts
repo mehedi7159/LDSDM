@@ -112,6 +112,11 @@ export function normalizeStudent(
     studentId: raw.studentId ? String(raw.studentId) : undefined,
     previousStudentId: raw.previousStudentId ? String(raw.previousStudentId) : undefined,
     idHistory: Array.isArray(raw.idHistory) ? raw.idHistory.map(String) : undefined,
+    idYearHistory: Array.isArray(raw.idYearHistory)
+      ? raw.idYearHistory
+          .filter((e: any) => e && e.studentId && e.academicYear)
+          .map((e: any) => ({ studentId: String(e.studentId), academicYear: String(e.academicYear) }))
+      : undefined,
     guardianPin: raw.guardianPin ? String(raw.guardianPin) : undefined,
     studentCode: raw.studentCode || raw.studentId || undefined,
     admissionNumber: raw.admissionNumber || undefined,
