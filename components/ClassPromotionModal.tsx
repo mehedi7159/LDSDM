@@ -19,6 +19,9 @@ import {
   findAlreadyPromotedStudents,
   planDoublePromotionRepair,
   executeDoublePromotionRepair,
+  planRetainedRollIdRepair,
+  executeRetainedRollIdRepair,
+  retainedBaseRoll,
   promotionBlockForStudent,
   promotionHistoryCounts,
   promotionHistoryDateLabel,
@@ -265,11 +268,25 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
   // A finished repair must not keep the red warning box alive:
   // success reads green, only an unfinished repair reads amber.
   const [repairMessageOk, setRepairMessageOk] = useState(false);
+  // Retained roll/ID repair (Sagor, 31 Dec 2026): retained
+  // students kept old rolls, promoted-in students took 1..N, so
+  // one class has duplicate rolls. The plan names the duplicate
+  // classes and who is retained; one confirmation moves retained
+  // roll/ID after the promoted-in students.
+  const retainedPlan = useMemo(
+    () => planRetainedRollIdRepair({ students, promotionHistory, targetAcademicYear }),
+    [students, promotionHistory, targetAcademicYear]
+  );
+  const [isRetainedConfirmOpen, setIsRetainedConfirmOpen] = useState(false);
+  const [isRetainedRepairing, setIsRetainedRepairing] = useState(false);
+  const [retainedMessage, setRetainedMessage] = useState<string | null>(null);
+  const [retainedMessageOk, setRetainedMessageOk] = useState(false);
+  const retainedBase = retainedBaseRoll(students, sourceClass, targetAcademicYear, promotionHistory);
 
   // Handle re-calculating roll numbers when roll mode changes
   const handleRollModeChange = (mode: RollAssignmentMode) => {
     setRollMode(mode);
-    setPromotionItems(prev => recalculateRollNumbers(prev, mode));
+    setPromotionItems(prev => recalculateRollNumbers(prev, mode, retainedBase));
   };
 
   // Toggle individual student promotion action
@@ -285,7 +302,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         }
         return item;
       });
-      return recalculateRollNumbers(updated, rollMode);
+      return recalculateRollNumbers(updated, rollMode, retainedBase);
     });
   };
 
@@ -314,7 +331,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
           selected: isPassed
         };
       });
-      return recalculateRollNumbers(updated, rollMode);
+      return recalculateRollNumbers(updated, rollMode, retainedBase);
     });
   };
 
@@ -327,7 +344,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         action: targetAction,
         selected: true
       }));
-      return recalculateRollNumbers(updated, rollMode);
+      return recalculateRollNumbers(updated, rollMode, retainedBase);
     });
   };
 
@@ -339,7 +356,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         action: 'RETAIN' as PromotionAction,
         selected: false
       }));
-      return recalculateRollNumbers(updated, 'keep_existing');
+      return recalculateRollNumbers(updated, 'keep_existing', retainedBase);
     });
   };
 
@@ -405,7 +422,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
           : item.action === 'PROMOTE'
             ? item.newRoll
             : item.action === 'RETAIN'
-              ? item.currentRoll
+              ? item.newRoll
               : undefined;
     return sortRowsByNumber(filtered, valueOf, tableSort.dir);
   }, [promotionItems, filterAction, tableSearch, tableSort]);
@@ -612,6 +629,52 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         err instanceof Error ? err.message : String(err), language === 'bn' ? 'bn' : 'en'));
     } finally {
       setIsRepairing(false);
+    }
+  };
+
+  const handleRepairRetainedRollId = async () => {
+    if (isRetainedRepairing || isProcessing) return;
+    setIsRetainedRepairing(true);
+    setRetainedMessage(null);
+    try {
+      const actor = {
+        uid: authUser?.uid || 'admin_user',
+        email: authUser?.email || '',
+        name: authUser?.displayName || (isSuperAdmin ? 'Super Admin' : 'Administrator')
+      };
+      const { updatedStudents, historyRecord, repairs } = executeRetainedRollIdRepair({
+        students, promotionHistory, targetAcademicYear, actor
+      });
+      setIsRetainedConfirmOpen(false);
+      if (!historyRecord || repairs.length === 0) {
+        setRetainedMessageOk(true);
+        setRetainedMessage(language === 'bn'
+          ? 'ঠিক করার মতো কেউ নেই — সবার রোল ঠিক আছে।'
+          : 'Nobody needs fixing — every roll is already right.');
+        return;
+      }
+      await bulkPromoteStudents(updatedStudents, historyRecord);
+      const nextHistory = [historyRecord, ...promotionHistory];
+      setPendingPromotionHistory(nextHistory);
+      setPendingPromotionStudents(updatedStudents);
+      setPendingPromotionError(null);
+      setPromotionCloudConfirmed(false);
+      const confirmed = await runPromotionConfirms(nextHistory, updatedStudents);
+      setRetainedMessageOk(confirmed);
+      setRetainedMessage(confirmed
+        ? (language === 'bn'
+          ? `${formatNumber(repairs.length, language)} জন বহাল ছাত্রের রোল ও আইডি প্রমোশন পেয়ে আসাদের পরে বসানো হয়েছে, cloud-এও গেছে ✓`
+          : `${repairs.length} retained student(s) moved after the promoted-in rolls, saved to cloud ✓`)
+        : (language === 'bn'
+          ? `${formatNumber(repairs.length, language)} জন বহাল ছাত্রের রোল ও আইডি এই ফোনে ঠিক করা হয়েছে, কিন্তু cloud-এ যায়নি — তথ্য ফোনে নিরাপদ আছে, উপরের "আবার চেষ্টা করুন" চাপুন।`
+          : `${repairs.length} retained student(s) fixed on this phone, but not yet in the cloud — data is safe here, tap retry above.`));
+    } catch (err) {
+      console.error('Failed to repair retained roll/ID:', err);
+      setRetainedMessageOk(false);
+      setRetainedMessage(cloudFailureReasonMessage(
+        err instanceof Error ? err.message : String(err), language === 'bn' ? 'bn' : 'en'));
+    } finally {
+      setIsRetainedRepairing(false);
     }
   };
 
@@ -1030,6 +1093,72 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                 </div>
               )}
 
+              {/* Retained roll/ID repair: duplicate rolls per
+                  class, who is retained, and the one button that
+                  moves retained roll/ID after promoted-in. */}
+              {retainedPlan.repairs.length > 0 && (
+                <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
+                  <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+                  <div className="flex-1 min-w-0 leading-relaxed space-y-1.5">
+                    <p className="font-semibold">
+                      {language === 'bn'
+                        ? 'সতর্কতা: বহাল থাকা ছাত্রদের পুরোনো রোল রয়ে যাওয়ায় একই শ্রেণিতে একই রোল দুইজনের হয়ে গেছে। বহালদের রোল ও আইডি প্রমোশন পেয়ে আসাদের পরে বসবে:'
+                        : 'Warning: retained students kept old rolls, so one class has duplicate rolls. Retained roll and ID will move after the promoted-in students:'}
+                    </p>
+                    {retainedPlan.duplicates.map(d => (
+                      <p key={d.classLevel}>
+                        {language === 'bn'
+                          ? `${d.classLevel}: রোল ${d.rolls.map(r => formatNumber(r, language)).join(', ')} দুইজনের — ${d.students.map(x => `${x.studentName}${x.isRetained ? ' (বহাল)' : ''}`).join(', ')}`
+                          : `${d.classLevel}: roll ${d.rolls.join(', ')} held by two — ${d.students.map(x => `${x.studentName}${x.isRetained ? ' (retained)' : ''}`).join(', ')}`}
+                      </p>
+                    ))}
+                    <ul className="list-disc ps-5 space-y-0.5">
+                      {retainedPlan.repairs.map(r => (
+                        <li key={r.studentId}>
+                          {language === 'bn'
+                            ? `${r.studentName} (${r.classLevel}, বহাল): রোল ${formatNumber(r.fromRoll || '—', language)} → ${formatNumber(r.toRoll, language)}, আইডি ${formatNumber(r.fromStudentId || '—', language)} → ${formatNumber(r.toStudentId || '—', language)}`
+                            : `${r.studentName} (${r.classLevel}, retained): roll ${r.fromRoll || '—'} → ${r.toRoll}, ID ${r.fromStudentId || '—'} → ${r.toStudentId || '—'}`}
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => setIsRetainedConfirmOpen(true)}
+                      disabled={isRetainedRepairing || isProcessing}
+                      className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                    >
+                      {isRetainedRepairing && <RefreshCw size={12} className="animate-spin" />}
+                      {isRetainedRepairing
+                        ? (language === 'bn' ? 'ঠিক করা হচ্ছে, cloud-এ পাঠানো হচ্ছে…' : 'Fixing, sending to cloud…')
+                        : (language === 'bn' ? 'রোল ও ID ঠিক করুন' : 'Fix roll and ID')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {retainedPlan.blocked.length > 0 && (
+                <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
+                  <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                  <p className="flex-1 min-w-0 leading-relaxed">
+                    <span className="font-semibold">
+                      {language === 'bn'
+                        ? `বাকি আছে: ${formatNumber(retainedPlan.blocked.length, language)} জনের রোল নিজে থেকে ঠিক করা যাবে না, হাতে দেখতে হবে — `
+                        : `Still to check by hand: ${retainedPlan.blocked.length} roll(s) cannot be fixed automatically — `}
+                    </span>
+                    {retainedPlan.blocked.map(b => `${b.studentName} (${b.classLevel}: ${b.reason})`).join(', ')}
+                  </p>
+                </div>
+              )}
+              {retainedMessage && (
+                <div className={`p-3.5 rounded-xl border text-xs sm:text-sm flex items-start gap-2.5 ${retainedMessageOk
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                  {retainedMessageOk
+                    ? <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+                    : <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />}
+                  <p className="flex-1 min-w-0 leading-relaxed font-semibold">{retainedMessage}</p>
+                </div>
+              )}
+
               {/* Summary Stats Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-xs">
                 <div className="bg-white p-3 rounded-xl border border-slate-200">
@@ -1334,7 +1463,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                                 />
                               ) : isActionRetain ? (
                                 <span className="text-amber-800 font-semibold text-xs">
-                                  {item.currentRoll ? formatNumber(item.currentRoll, language) : '-'} ({language === 'bn' ? 'বহাল' : 'Same'})
+                                  {item.newRoll ? formatNumber(item.newRoll, language) : '-'} ({language === 'bn' ? 'বহাল' : 'Retained'})
                                 </span>
                               ) : isActionGraduate ? (
                                 <span className="text-purple-700 font-bold text-xs">
@@ -1617,6 +1746,23 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         cancelLabel={t('cancel')}
         variant="primary"
         isLoading={isRepairing}
+      />
+
+      {/* Retained roll/ID repair confirmation (31 Dec 2026) */}
+      <ConfirmDialog
+        isOpen={isRetainedConfirmOpen}
+        onClose={() => setIsRetainedConfirmOpen(false)}
+        onConfirm={handleRepairRetainedRollId}
+        title={language === 'bn' ? 'বহাল ছাত্রের রোল ও আইডি ঠিক করা' : 'Fix retained roll and ID'}
+        message={
+          language === 'bn'
+            ? `${formatNumber(retainedPlan.repairs.length, language)} জন বহাল ছাত্রের রোল ও আইডি প্রমোশন পেয়ে আসা ছাত্রদের পরে বসানো হবে। কারো নম্বর, ফি, উপস্থিতি বা অভিভাবকের PIN বদলাবে না, পুরোনো আইডিটা ইতিহাসে থেকে যাবে। নিশ্চিত তো?`
+            : `${retainedPlan.repairs.length} retained student(s) will get roll and ID after the promoted-in students. Marks, fees, attendance and guardian PIN do not change; the old ID stays in history. Are you sure?`
+        }
+        confirmLabel={language === 'bn' ? 'হ্যাঁ, ঠিক করুন' : 'Yes, fix them'}
+        cancelLabel={t('cancel')}
+        variant="primary"
+        isLoading={isRetainedRepairing}
       />
 
       {/* Clear History Confirmation */}

@@ -388,6 +388,313 @@ export function executeDoublePromotionRepair(params: {
 }
 
 /**
+ * Retained roll/ID rule (Sagor, 31 Dec 2026): retained students
+ * kept their old roll and ID while promoted-in students took
+ * rolls 1..N by merit, so one class had two students on the same
+ * roll. Retained roll and ID come AFTER the promoted-in
+ * students — whichever batch is run first. If retained students
+ * were placed first, the later promotion into their class shifts
+ * them after the promoted-in rolls in the same execution (their
+ * old IDs stay in history and are never re-issued, so ID serials
+ * then run promoted-in first, retained after).
+ */
+const rollNum = (v?: string | null): number => {
+  const n = parseInt(normRoll(v), 10);
+  return Number.isFinite(n) ? n : 0;
+};
+const isActiveStudent = (s: Student) => !s.isFormer && s.status !== 'Former';
+
+/** Latest PROMOTE/RETAIN history row per student for one target year. */
+function placementRows(
+  promotionHistory: PromotionHistoryRecord[] = [],
+  targetYear: string | null,
+): Map<string, { rec: PromotionHistoryRecord; row: PromotionHistoryRecord['students'][number] }> {
+  const map = new Map<string, { rec: PromotionHistoryRecord; row: PromotionHistoryRecord['students'][number] }>();
+  if (!targetYear) return map;
+  const records = [...promotionHistory]
+    .sort((x, y) => (x.timestamp || x.date || '').localeCompare(y.timestamp || y.date || ''));
+  for (const rec of records) {
+    if (academicYearLabel(rec.targetAcademicYear) !== targetYear) continue;
+    for (const row of rec.students || []) {
+      if (row.action === 'PROMOTE' || row.action === 'RETAIN') map.set(row.studentId, { rec, row });
+    }
+  }
+  return map;
+}
+
+const placedForYear = (
+  student: Student,
+  targetYear: string | null,
+  promotionHistory: PromotionHistoryRecord[] = [],
+) => !!targetYear && promotionBlockForStudent(student, {
+  targetAcademicYear: targetYear, promotionHistory,
+}) === 'already_promoted';
+
+/**
+ * Highest roll already taken in a class by students placed for
+ * the target year (promoted-in, earlier retained, new admission).
+ * New retained rolls start after this.
+ */
+export function retainedBaseRoll(
+  students: Student[],
+  classLevel: string,
+  targetAcademicYear: string | null | undefined,
+  promotionHistory: PromotionHistoryRecord[] = [],
+): number {
+  const year = academicYearLabel(targetAcademicYear);
+  let base = 0;
+  for (const s of students || []) {
+    if (!isActiveStudent(s) || normClass(s.classLevel) !== normClass(classLevel)) continue;
+    if (placedForYear(s, year, promotionHistory)) base = Math.max(base, rollNum(s.roll || s.rollNumber));
+  }
+  return base;
+}
+
+/** ID serial for year+class, e.g. 270203 -> 3, else 0. */
+function idSerial(studentId: string | undefined, year: string | null, classLevel: string): number {
+  const prefix = buildStudentId(year, classLevel, 1)?.slice(0, 4);
+  if (!prefix || !studentId?.startsWith(prefix)) return 0;
+  const n = parseInt(studentId.slice(4), 10);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * Pick a retained student's new ID: the roll's ID when free,
+ * else the next free serial after every serial already used in
+ * the year+class. A current ID already after the promoted
+ * serials is kept, so re-running a repair changes nothing.
+ */
+function retainedStudentId(params: {
+  student: Student;
+  year: string | null;
+  classLevel: string;
+  toRoll: number;
+  takenIds: Set<string>;
+  afterSerial: number;
+}): string | null {
+  const { student, year, classLevel, toRoll, takenIds, afterSerial } = params;
+  const currentSerial = idSerial(student.studentId, year, classLevel);
+  if (currentSerial > afterSerial) return student.studentId || null;
+  const desired = buildStudentId(year, classLevel, toRoll);
+  if (desired && !takenIds.has(desired)) return desired;
+  return nextAdmissionStudentId({
+    academicYear: year, classLevel, roll: toRoll, takenIds: [...takenIds],
+  });
+}
+
+export interface RetainedRollIdRepair {
+  studentId: string;
+  studentName: string;
+  classLevel: string;
+  targetAcademicYear: string;
+  fromRoll?: string;
+  toRoll: string;
+  fromStudentId?: string;
+  toStudentId?: string;
+}
+export interface RetainedRollIdBlocked {
+  studentId: string;
+  studentName: string;
+  classLevel: string;
+  reason: string;
+}
+export interface DuplicateRollGroup {
+  classLevel: string;
+  rolls: string[];
+  students: Array<{ studentId: string; studentName: string; roll: string; studentIdPublic?: string; isRetained: boolean }>;
+}
+
+/**
+ * Repair plan for classes already messed up: duplicate rolls are
+ * listed per class with who is retained (from the RETAIN history
+ * row for the target year). Retained students move after the
+ * promoted-in rolls/serials. A duplicate nobody can be identified
+ * as retained for is never auto-changed — it is listed by name
+ * and reason for a manual decision.
+ */
+export function planRetainedRollIdRepair(params: {
+  students: Student[];
+  promotionHistory?: PromotionHistoryRecord[];
+  targetAcademicYear?: string | null;
+}): { repairs: RetainedRollIdRepair[]; blocked: RetainedRollIdBlocked[]; duplicates: DuplicateRollGroup[] } {
+  const history = params.promotionHistory || [];
+  const year = academicYearLabel(params.targetAcademicYear)
+    || history.map(r => academicYearLabel(r.targetAcademicYear)).filter(Boolean).sort().reverse()[0]
+    || null;
+  const repairs: RetainedRollIdRepair[] = [];
+  const blocked: RetainedRollIdBlocked[] = [];
+  const duplicates: DuplicateRollGroup[] = [];
+  if (!year) return { repairs, blocked, duplicates };
+  const placements = placementRows(history, year);
+  const takenIds = new Set(collectTakenStudentIds(params.students || []));
+  const active = (params.students || []).filter(isActiveStudent);
+  const classes = [...new Set(active.map(s => s.classLevel).filter(Boolean))];
+
+  for (const classLevel of classes) {
+    const occupants = active.filter(s => normClass(s.classLevel) === normClass(classLevel));
+    const isRetained = (s: Student) => {
+      const p = placements.get(s.id);
+      return p?.row.action === 'RETAIN' && normClass(p.row.targetClass) === normClass(classLevel);
+    };
+    const retained = occupants.filter(isRetained).sort((a, b) => {
+      const pa = placements.get(a.id)?.row, pb = placements.get(b.id)?.row;
+      const rankA = pa?.meritRank ?? 9999, rankB = pb?.meritRank ?? 9999;
+      if (rankA !== rankB) return rankA - rankB;
+      return rollNum(pa?.oldRoll || a.roll) - rollNum(pb?.oldRoll || b.roll);
+    });
+    const others = occupants.filter(s => !isRetained(s));
+    const placedOthers = others.filter(s => placedForYear(s, year, history));
+    const baseRoll = placedOthers.reduce((m, s) => Math.max(m, rollNum(s.roll || s.rollNumber)), 0);
+    const afterSerial = placedOthers.reduce(
+      (m, s) => Math.max(m, idSerial(s.studentId, year, classLevel)), 0);
+
+    // Duplicate rolls in this class, as it stands now.
+    const byRoll = new Map<string, Student[]>();
+    for (const s of occupants) {
+      const r = normRoll(s.roll || s.rollNumber);
+      if (r) byRoll.set(r, [...(byRoll.get(r) || []), s]);
+    }
+    const dupGroups = [...byRoll.entries()].filter(([, list]) => list.length > 1);
+    if (dupGroups.length) {
+      duplicates.push({
+        classLevel,
+        rolls: dupGroups.map(([r]) => r),
+        students: dupGroups.flatMap(([, list]) => list.map(s => ({
+          studentId: s.id,
+          studentName: s.nameBn || s.name,
+          roll: normRoll(s.roll || s.rollNumber),
+          studentIdPublic: s.studentId,
+          isRetained: isRetained(s),
+        }))),
+      });
+    }
+
+    const finalRoll = new Map(occupants.map(s => [s.id, rollNum(s.roll || s.rollNumber)]));
+    retained.forEach((student, idx) => {
+      const toRoll = baseRoll + idx + 1;
+      const toStudentId = retainedStudentId({
+        student, year, classLevel, toRoll, takenIds, afterSerial,
+      }) || undefined;
+      const needs = rollNum(student.roll || student.rollNumber) !== toRoll
+        || (!!toStudentId && toStudentId !== student.studentId);
+      if (!needs) return;
+      if (toRoll > 99 || !toStudentId) {
+        blocked.push({
+          studentId: student.id, studentName: student.nameBn || student.name, classLevel,
+          reason: 'রোল/আইডির সিরিয়াল ৯৯ ছাড়িয়ে যাচ্ছে — হাতে দেখতে হবে',
+        });
+        return;
+      }
+      takenIds.add(toStudentId);
+      finalRoll.set(student.id, toRoll);
+      repairs.push({
+        studentId: student.id,
+        studentName: student.nameBn || student.name,
+        classLevel,
+        targetAcademicYear: year,
+        fromRoll: student.roll || student.rollNumber || undefined,
+        toRoll: String(toRoll),
+        fromStudentId: student.studentId,
+        toStudentId,
+      });
+    });
+
+    // Whatever duplicate would remain after the retained moves
+    // is not auto-changed: name it for a manual decision.
+    const finalByRoll = new Map<number, Student[]>();
+    for (const s of occupants) {
+      const r = finalRoll.get(s.id) || 0;
+      if (r) finalByRoll.set(r, [...(finalByRoll.get(r) || []), s]);
+    }
+    for (const [roll, list] of finalByRoll) {
+      if (list.length < 2) continue;
+      for (const s of list) {
+        if (repairs.some(r => r.studentId === s.id)) continue;
+        blocked.push({
+          studentId: s.id, studentName: s.nameBn || s.name, classLevel,
+          reason: `রোল ${roll} আরেকজনেরও আছে, কে বহাল তা ইতিহাস থেকে নিশ্চিত নয় — হাতে দেখতে হবে`,
+        });
+      }
+    }
+  }
+  return { repairs, blocked, duplicates };
+}
+
+/**
+ * Apply the retained roll/ID repair: only roll and ID change —
+ * marks, fees, attendance and guardian PIN stay (a blank PIN is
+ * pinned to the old ID's last 4 by the ID patch, so the PIN
+ * guardians know does not change). Written as a CORRECTION
+ * history entry; a second run finds nobody and writes nothing.
+ */
+export function executeRetainedRollIdRepair(params: {
+  students: Student[];
+  promotionHistory?: PromotionHistoryRecord[];
+  targetAcademicYear?: string | null;
+  actor: { uid: string; email: string; name?: string };
+}): {
+  updatedStudents: Student[];
+  historyRecord: PromotionHistoryRecord | null;
+  repairs: RetainedRollIdRepair[];
+  blocked: RetainedRollIdBlocked[];
+  duplicates: DuplicateRollGroup[];
+} {
+  const { repairs, blocked, duplicates } = planRetainedRollIdRepair(params);
+  if (!repairs.length) {
+    return { updatedStudents: params.students, historyRecord: null, repairs, blocked, duplicates };
+  }
+  const now = new Date().toISOString();
+  const repairById = new Map(repairs.map(r => [r.studentId, r]));
+  const updatedStudents = params.students.map(student => {
+    const repair = repairById.get(student.id);
+    if (!repair) return student;
+    const idPatch = repair.toStudentId && repair.toStudentId !== student.studentId
+      ? studentIdChangePatch(student, repair.toStudentId, {
+          fromYear: repair.targetAcademicYear,
+          toYear: repair.targetAcademicYear,
+        })
+      : {};
+    return {
+      ...student,
+      ...idPatch,
+      roll: repair.toRoll,
+      rollNumber: repair.toRoll,
+      updatedAt: now,
+      updatedBy: params.actor.uid,
+    };
+  });
+  const years = [...new Set(repairs.map(r => r.targetAcademicYear))];
+  const historyRecord: PromotionHistoryRecord = {
+    id: `prom_corr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    timestamp: now,
+    date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date(now)),
+    sourceClass: [...new Set(repairs.map(r => r.classLevel))].join(', '),
+    targetClass: [...new Set(repairs.map(r => r.classLevel))].join(', '),
+    examName: 'বহাল ছাত্রের রোল ও আইডি ঠিক করা (সংশোধন)',
+    academicYear: String(Number(years[0]) - 1 || years[0]),
+    targetAcademicYear: years[0],
+    totalEvaluated: repairs.length,
+    totalPromoted: 0,
+    totalRetained: 0,
+    totalGraduated: 0,
+    totalCorrected: repairs.length,
+    promotedBy: params.actor.name || params.actor.email || 'Admin',
+    promotedByEmail: params.actor.email,
+    students: repairs.map(r => ({
+      studentId: r.studentId,
+      studentName: r.studentName,
+      action: 'CORRECTION' as const,
+      oldRoll: r.fromRoll,
+      newRoll: r.toRoll,
+      targetClass: r.classLevel,
+      oldStudentId: r.fromStudentId,
+      newStudentId: r.toStudentId,
+    })),
+  };
+  return { updatedStudents, historyRecord, repairs, blocked, duplicates };
+}
+
+/**
  * Determine the next class in the academic hierarchy based on order/level
  */
 export function getNextClass(
@@ -639,8 +946,17 @@ export function buildInitialPromotionItems(
     }];
   });
 
-  // Calculate initial roll numbers based on mode
-  return recalculateRollNumbers(items, config.rollAssignmentMode);
+  // Calculate initial roll numbers based on mode. Retained rolls
+  // start after the students already placed in this class for the
+  // target year (promoted-in / earlier retained), never on top
+  // of their rolls.
+  const base = retainedBaseRoll(
+    students,
+    config.sourceClassLevel,
+    config.targetAcademicYear || config.targetAcademicYearId,
+    config.promotionHistory,
+  );
+  return recalculateRollNumbers(items, config.rollAssignmentMode, base);
 }
 
 /**
@@ -648,12 +964,29 @@ export function buildInitialPromotionItems(
  */
 export function recalculateRollNumbers(
   items: StudentPromotionItem[],
-  mode: RollAssignmentMode
+  mode: RollAssignmentMode,
+  retainedBase: number = 0
 ): StudentPromotionItem[] {
+  // Retained students (Sagor, 31 Dec 2026): new roll after the
+  // promoted-in students, in old roll / merit order — in every
+  // mode except manual, where executeClassPromotion still
+  // enforces the same rule before anything is saved.
+  const retainedRolls = new Map<string, string>();
+  items.filter(i => i.action === 'RETAIN')
+    .sort((a, b) => {
+      const rankA = a.examSummary?.meritRank ?? 9999;
+      const rankB = b.examSummary?.meritRank ?? 9999;
+      if (rankA !== rankB) return rankA - rankB;
+      return rollNum(a.currentRoll) - rollNum(b.currentRoll);
+    })
+    .forEach((item, idx) => retainedRolls.set(item.studentId, String(retainedBase + idx + 1)));
+
   if (mode === 'keep_existing') {
     return items.map(item => ({
       ...item,
-      newRoll: item.currentRoll || ''
+      newRoll: item.action === 'RETAIN'
+        ? retainedRolls.get(item.studentId) || item.currentRoll || ''
+        : item.currentRoll || ''
     }));
   }
 
@@ -687,6 +1020,12 @@ export function recalculateRollNumbers(
         return {
           ...item,
           newRoll: newRollMap[item.studentId] || item.currentRoll || ''
+        };
+      }
+      if (item.action === 'RETAIN') {
+        return {
+          ...item,
+          newRoll: retainedRolls.get(item.studentId) || item.currentRoll || ''
         };
       }
       return {
@@ -779,9 +1118,162 @@ export function executeClassPromotion(
     });
   };
 
+  // Retained roll/ID rule, enforced here (Sagor, 31 Dec 2026):
+  // final rolls are decided before anything is written, so no
+  // class can end up with two students on one roll or one ID.
+  // Promoted-in keep their merit rolls; retained students in this
+  // run take rolls after the students already placed in the
+  // source class; retained students already placed in the target
+  // class shift after the promoted-in rolls. ID patches are
+  // minted in that same order: promoted, retained, shifted.
+  const targetYear = academicYearLabel(sessionConfig.targetAcademicYear);
+  const placements = placementRows(sessionConfig.promotionHistory || [], targetYear);
+  const studentById = new Map(allStudents.map(s => [s.id, s]));
+  const effectiveItems = promotionItems.filter(item => {
+    const student = studentById.get(item.studentId);
+    if (!student || !['PROMOTE', 'RETAIN', 'GRADUATE'].includes(item.action)) return false;
+    if (item.promotionBlock === 'no_marks_entered') return true;
+    const block = promotionBlockForStudent(student, {
+      targetAcademicYear: sessionConfig.targetAcademicYear,
+      promotionHistory: sessionConfig.promotionHistory,
+      performance: item.examSummary,
+      examSelected: !!sessionConfig.examId && sessionConfig.examId !== 'none',
+    });
+    return block !== 'already_promoted' && block !== 'did_not_sit';
+  });
+  const finalRoll = new Map<string, string>();
+  const idPatchById = new Map<string, Partial<Student>>();
+  const byMeritThenRoll = (a: StudentPromotionItem, b: StudentPromotionItem) => {
+    const rankA = a.examSummary?.meritRank ?? 9999;
+    const rankB = b.examSummary?.meritRank ?? 9999;
+    if (rankA !== rankB) return rankA - rankB;
+    return rollNum(a.currentRoll) - rollNum(b.currentRoll);
+  };
+  const promotedItems = effectiveItems.filter(i => i.action === 'PROMOTE');
+  const retainedItems = effectiveItems.filter(i => i.action === 'RETAIN').sort(byMeritThenRoll);
+  const effectiveIds = new Set(effectiveItems.map(i => i.studentId));
+  const isRetainedOccupant = (s: Student, classLevel: string) => {
+    const p = placements.get(s.id);
+    return p?.row.action === 'RETAIN' && normClass(p.row.targetClass) === normClass(classLevel);
+  };
+  const placedOccupants = (classLevel: string) => allStudents.filter(s =>
+    isActiveStudent(s) && normClass(s.classLevel) === normClass(classLevel)
+    && !effectiveIds.has(s.id) && placedForYear(s, targetYear, sessionConfig.promotionHistory || []));
+
+  const takenRolls = new Set(placedOccupants(sessionConfig.targetClass)
+    .filter(s => !isRetainedOccupant(s, sessionConfig.targetClass))
+    .map(s => rollNum(s.roll || s.rollNumber)).filter(Boolean));
+  for (const item of promotedItems) {
+    let roll = rollNum(item.newRoll) || rollNum(item.currentRoll) || 1;
+    const wanted = roll;
+    while (takenRolls.has(roll)) roll++;
+    if (roll !== wanted) {
+      const student = studentById.get(item.studentId)!;
+      idWarnings.push(`${student.nameBn || student.name}: রোল ${wanted} এই শ্রেণিতে আরেকজনের ছিল — রোল ${roll} দেওয়া হয়েছে।`);
+    }
+    takenRolls.add(roll);
+    finalRoll.set(item.studentId, String(roll));
+  }
+  // Retained base per class: students already placed there, and
+  // students promoted into that class in this same run. A manual
+  // roll already after the base is kept; anything at or below
+  // the base moves to the next free roll after it.
+  const retainedCursor = new Map<string, number>();
+  for (const item of retainedItems) {
+    const student = studentById.get(item.studentId)!;
+    const key = normClass(student.classLevel);
+    if (!retainedCursor.has(key)) {
+      const promotedInto = promotedItems
+        .filter(i => normClass(i.targetClassLevel) === key)
+        .map(i => rollNum(finalRoll.get(i.studentId)));
+      retainedCursor.set(key, Math.max(
+        retainedBaseRoll(allStudents, student.classLevel, targetYear, sessionConfig.promotionHistory || []),
+        ...promotedInto, 0));
+    }
+    const cursor = retainedCursor.get(key)!;
+    const wanted = rollNum(item.newRoll);
+    const roll = wanted > cursor ? wanted : cursor + 1;
+    retainedCursor.set(key, roll);
+    finalRoll.set(item.studentId, String(roll));
+  }
+
+  const shiftedRetained = placedOccupants(sessionConfig.targetClass)
+    .filter(s => isRetainedOccupant(s, sessionConfig.targetClass))
+    .sort((a, b) => rollNum(a.roll) - rollNum(b.roll));
+  const promotedMaxRoll = Math.max(0,
+    ...promotedItems.map(i => rollNum(finalRoll.get(i.studentId))),
+    ...placedOccupants(sessionConfig.targetClass)
+      .filter(s => !isRetainedOccupant(s, sessionConfig.targetClass))
+      .map(s => rollNum(s.roll || s.rollNumber)));
+  const shiftedRolls = shiftedRetained.map(s => rollNum(s.roll || s.rollNumber));
+  const needsShift = shiftedRetained.length > 0 && (
+    shiftedRolls.some(r => r <= promotedMaxRoll)
+    || new Set(shiftedRolls).size !== shiftedRolls.length);
+  const shifted = needsShift ? shiftedRetained : [];
+  shifted.forEach((student, idx) =>
+    finalRoll.set(student.id, String(promotedMaxRoll + idx + 1)));
+
+  for (const item of promotedItems) {
+    const student = studentById.get(item.studentId)!;
+    idPatchById.set(item.studentId,
+      reassignStudentId(student, item.targetClassLevel, finalRoll.get(item.studentId)));
+  }
+  for (const item of retainedItems) {
+    const student = studentById.get(item.studentId)!;
+    idPatchById.set(item.studentId,
+      reassignStudentId(student, student.classLevel, finalRoll.get(item.studentId)));
+  }
+  const afterSerial = Math.max(0,
+    ...promotedItems.map(i => idSerial(
+      idPatchById.get(i.studentId)?.studentId || studentById.get(i.studentId)?.studentId,
+      targetYear, sessionConfig.targetClass)),
+    ...placedOccupants(sessionConfig.targetClass)
+      .filter(s => !isRetainedOccupant(s, sessionConfig.targetClass))
+      .map(s => idSerial(s.studentId, targetYear, sessionConfig.targetClass)));
+  for (const student of shifted) {
+    const toRoll = rollNum(finalRoll.get(student.id));
+    const newId = retainedStudentId({
+      student, year: targetYear, classLevel: sessionConfig.targetClass,
+      toRoll, takenIds, afterSerial,
+    });
+    if (newId && newId !== student.studentId) {
+      takenIds.add(newId);
+      idPatchById.set(student.id, studentIdChangePatch(student, newId, {
+        fromYear: targetYear, toYear: targetYear,
+      }));
+    } else {
+      idPatchById.set(student.id, {});
+    }
+  }
+  const shiftedIds = new Set(shifted.map(s => s.id));
+
   const updatedStudents = allStudents.map(student => {
     const promotion = itemsMap.get(student.id);
     if (!promotion) {
+      // Retained earlier, now shifted after the promoted-in
+      // students: only roll and ID move, written as CORRECTION.
+      if (shiftedIds.has(student.id)) {
+        const idPatch = idPatchById.get(student.id) || {};
+        historyStudents.push({
+          studentId: student.id,
+          studentName: student.name,
+          studentNameBn: student.nameBn,
+          action: 'CORRECTION',
+          oldRoll: student.roll || student.rollNumber,
+          newRoll: finalRoll.get(student.id),
+          targetClass: sessionConfig.targetClass,
+          oldStudentId: student.studentId,
+          newStudentId: idPatch.studentId || student.studentId,
+        });
+        return {
+          ...student,
+          ...idPatch,
+          roll: finalRoll.get(student.id) || student.roll,
+          rollNumber: finalRoll.get(student.id) || student.rollNumber,
+          updatedAt: now,
+          updatedBy: sessionConfig.actor.uid,
+        };
+      }
       return student;
     }
 
@@ -811,14 +1303,15 @@ export function executeClassPromotion(
 
     if (action === 'PROMOTE') {
       totalPromoted++;
-      const idPatch = reassignStudentId(student, targetClassLevel, newRoll);
+      const roll = finalRoll.get(student.id) || newRoll;
+      const idPatch = idPatchById.get(student.id) || reassignStudentId(student, targetClassLevel, roll);
       historyStudents.push({
         studentId: student.id,
         studentName: student.name,
         studentNameBn: student.nameBn,
         action: 'PROMOTE',
         oldRoll: student.roll || student.rollNumber,
-        newRoll: newRoll || student.roll,
+        newRoll: roll || student.roll,
         gpa: examSummary?.gpa,
         grade: examSummary?.overallGrade,
         totalMarks: examSummary?.totalObtained,
@@ -834,8 +1327,8 @@ export function executeClassPromotion(
         classLevel: targetClassLevel,
         classId: targetClassId || targetClassLevel,
         sectionId: targetSectionId !== undefined ? targetSectionId : student.sectionId,
-        roll: newRoll || student.roll,
-        rollNumber: newRoll || student.rollNumber,
+        roll: roll || student.roll,
+        rollNumber: roll || student.rollNumber,
         academicYearId: targetAcademicYearId || student.academicYearId,
         status: 'Active' as const,
         isFormer: false,
@@ -846,16 +1339,17 @@ export function executeClassPromotion(
 
     if (action === 'RETAIN') {
       totalRetained++;
-      // Retained = same class, new academic year: the ID still
-      // moves to the new year (ID is fixed per year, not forever).
-      const idPatch = reassignStudentId(student, student.classLevel, newRoll);
+      // Retained = same class, new academic year: roll and ID
+      // come after the promoted-in students (finalRoll above).
+      const roll = finalRoll.get(student.id) || newRoll;
+      const idPatch = idPatchById.get(student.id) || reassignStudentId(student, student.classLevel, roll);
       historyStudents.push({
         studentId: student.id,
         studentName: student.name,
         studentNameBn: student.nameBn,
         action: 'RETAIN',
         oldRoll: student.roll || student.rollNumber,
-        newRoll: newRoll || student.roll,
+        newRoll: roll || student.roll,
         gpa: examSummary?.gpa,
         grade: examSummary?.overallGrade,
         totalMarks: examSummary?.totalObtained,
@@ -868,8 +1362,8 @@ export function executeClassPromotion(
       return {
         ...student,
         ...idPatch,
-        roll: newRoll || student.roll,
-        rollNumber: newRoll || student.rollNumber,
+        roll: roll || student.roll,
+        rollNumber: roll || student.rollNumber,
         academicYearId: targetAcademicYearId || student.academicYearId,
         updatedAt: now,
         updatedBy: sessionConfig.actor.uid
@@ -922,6 +1416,7 @@ export function executeClassPromotion(
     totalPromoted,
     totalRetained,
     totalGraduated,
+    totalCorrected: shifted.length || undefined,
     promotedBy: sessionConfig.actor.name || sessionConfig.actor.email || 'Admin',
     promotedByEmail: sessionConfig.actor.email,
     students: historyStudents,
