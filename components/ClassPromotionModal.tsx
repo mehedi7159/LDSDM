@@ -19,9 +19,13 @@ import {
   findAlreadyPromotedStudents,
   planDoublePromotionRepair,
   executeDoublePromotionRepair,
-  promotionBlockForStudent
+  promotionBlockForStudent,
+  promotionHistoryCounts,
+  promotionHistoryDateLabel,
+  repairWarningVisible,
+  repairBlockedVisible
 } from '../services/promotionService';
-import { formatNumber, formatSafeDate } from '../services/utils';
+import { formatNumber } from '../services/utils';
 import { showSecondName } from '../services/displayNames';
 import { RETRY_LABEL } from '../services/cloudConfirm';
 import { pendingPromotionSync, cloudFailureReasonMessage, promotionRetryOutcome } from '../services/promotionSync';
@@ -253,6 +257,9 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
   const [isRepairConfirmOpen, setIsRepairConfirmOpen] = useState(false);
   const [isRepairing, setIsRepairing] = useState(false);
   const [repairMessage, setRepairMessage] = useState<string | null>(null);
+  // A finished repair must not keep the red warning box alive:
+  // success reads green, only an unfinished repair reads amber.
+  const [repairMessageOk, setRepairMessageOk] = useState(false);
 
   // Handle re-calculating roll numbers when roll mode changes
   const handleRollModeChange = (mode: RollAssignmentMode) => {
@@ -558,6 +565,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
       });
       setIsRepairConfirmOpen(false);
       if (!historyRecord || repairs.length === 0) {
+        setRepairMessageOk(true);
         setRepairMessage(language === 'bn'
           ? 'ফেরানোর মতো কেউ নেই — সবাই ঠিক জায়গায় আছে।'
           : 'Nobody needs bringing back — everyone is in the right place.');
@@ -570,6 +578,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
       setPendingPromotionError(null);
       setPromotionCloudConfirmed(false);
       const confirmed = await runPromotionConfirms(nextHistory, updatedStudents);
+      setRepairMessageOk(confirmed);
       setRepairMessage(confirmed
         ? (language === 'bn'
           ? `${formatNumber(repairs.length, language)} জনকে ঠিক শ্রেণিতে ফিরিয়ে আনা হয়েছে, cloud-এও গেছে ✓`
@@ -579,6 +588,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
           : `${repairs.length} student(s) brought back on this phone, but not yet in the cloud — data is safe here, tap retry above.`));
     } catch (err) {
       console.error('Failed to repair double promotion:', err);
+      setRepairMessageOk(false);
       setRepairMessage(cloudFailureReasonMessage(
         err instanceof Error ? err.message : String(err), language === 'bn' ? 'bn' : 'en'));
     } finally {
@@ -939,11 +949,14 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                   twice in one target year, where they are now and
                   where the first promotion had placed them. One
                   confirmation brings them all back. */}
-              {(repairPlan.repairs.length > 0 || repairPlan.blocked.length > 0 || repairMessage) && (
+              {/* Red only while someone is left to bring back. The
+                  manual-check list and the result message get
+                  their own boxes, so a finished repair never
+                  leaves a red warning on the page. */}
+              {repairWarningVisible(repairPlan) && (
                 <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
                   <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0 leading-relaxed space-y-1.5">
-                    {repairPlan.repairs.length > 0 && (
                       <>
                         <p className="font-semibold">
                           {language === 'bn'
@@ -971,19 +984,30 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                             : (language === 'bn' ? 'ভুল প্রমোশন ফিরিয়ে আনুন' : 'Bring back wrong promotions')}
                         </button>
                       </>
-                    )}
-                    {repairPlan.blocked.length > 0 && (
-                      <p>
-                        <span className="font-semibold">
-                          {language === 'bn'
-                            ? 'এদের নিজে থেকে ফেরানো যাবে না, হাতে দেখতে হবে: '
-                            : 'These need a manual check, not auto-repaired: '}
-                        </span>
-                        {repairPlan.blocked.map(b => `${b.studentName} (${b.reason})`).join(', ')}
-                      </p>
-                    )}
-                    {repairMessage && <p className="font-semibold">{repairMessage}</p>}
                   </div>
+                </div>
+              )}
+              {repairBlockedVisible(repairPlan) && (
+                <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
+                  <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                  <p className="flex-1 min-w-0 leading-relaxed">
+                    <span className="font-semibold">
+                      {language === 'bn'
+                        ? `বাকি আছে: ${formatNumber(repairPlan.blocked.length, language)} জনকে নিজে থেকে ফেরানো যাবে না, হাতে দেখতে হবে — `
+                        : `Still to check by hand: ${repairPlan.blocked.length} student(s) cannot be brought back automatically — `}
+                    </span>
+                    {repairPlan.blocked.map(b => `${b.studentName} (${b.reason})`).join(', ')}
+                  </p>
+                </div>
+              )}
+              {repairMessage && (
+                <div className={`p-3.5 rounded-xl border text-xs sm:text-sm flex items-start gap-2.5 ${repairMessageOk
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                  {repairMessageOk
+                    ? <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+                    : <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />}
+                  <p className="flex-1 min-w-0 leading-relaxed font-semibold">{repairMessage}</p>
                 </div>
               )}
 
@@ -1392,11 +1416,17 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                         </div>
 
                         <div className="flex items-center gap-4 text-xs text-slate-500">
-                          <span>{language === 'bn' ? 'তারিখ' : 'Date'}: {formatSafeDate(rec.timestamp, language === 'bn' ? 'bn-BD' : 'en-US')}</span>
+                          <span>{language === 'bn' ? 'তারিখ' : 'Date'}: {promotionHistoryDateLabel(rec, language)}</span>
                           <span>•</span>
-                          <span>{language === 'bn' ? 'উত্তীর্ণ' : 'Promoted'}: <strong className="text-emerald-700">{formatNumber(rec.totalPromoted, language)}</strong></span>
-                          <span>•</span>
-                          <span>{language === 'bn' ? 'বহাল' : 'Retained'}: <strong className="text-amber-700">{formatNumber(rec.totalRetained, language)}</strong></span>
+                          {promotionHistoryCounts(rec).isCorrection ? (
+                            <span>{language === 'bn' ? 'ফেরানো হয়েছে' : 'Brought back'}: <strong className="text-emerald-700">{formatNumber(promotionHistoryCounts(rec).corrected, language)}{language === 'bn' ? ' জন' : ''}</strong></span>
+                          ) : (
+                            <>
+                              <span>{language === 'bn' ? 'উত্তীর্ণ' : 'Promoted'}: <strong className="text-emerald-700">{formatNumber(rec.totalPromoted, language)}</strong></span>
+                              <span>•</span>
+                              <span>{language === 'bn' ? 'বহাল' : 'Retained'}: <strong className="text-amber-700">{formatNumber(rec.totalRetained, language)}</strong></span>
+                            </>
+                          )}
                           <span>•</span>
                           <span>{language === 'bn' ? 'কর্তৃপক্ষ' : 'By'}: {rec.promotedBy}</span>
                         </div>
