@@ -21,7 +21,26 @@ export interface StudentExamPerformance {
   failedSubjectNames?: string[];
   isAbsent: boolean;
   meritRank: number;
+  // Absence/entry detail (31 Dec 2026 eligibility rule): a missing
+  // mark record reads as absent in the summary, so promotion needs
+  // the raw counts to tell "did not sit" from "marks not entered".
+  absentSubjectCount?: number; // absent incl. missing records
+  explicitAbsentCount?: number; // records actually marked absent
+  enteredSubjectCount?: number; // mark records present for the exam
+  totalSubjectCount?: number;
 }
+
+/**
+ * Why a student must not be (auto-)promoted in this run.
+ * - already_promoted: already promoted/retained for this target
+ *   academic year — one promotion per student per year.
+ * - did_not_sit: absent in more than 3 subjects (existing absent
+ *   rule) with the absences actually recorded.
+ * - no_marks_entered: no mark records at all — entry may simply be
+ *   incomplete, so the student stays listed and flagged; auto modes
+ *   never promote them, the decision stays with the principal.
+ */
+export type PromotionBlock = 'already_promoted' | 'did_not_sit' | 'no_marks_entered';
 
 export interface StudentPromotionItem {
   studentId: string;
@@ -37,6 +56,7 @@ export interface StudentPromotionItem {
   action: PromotionAction;
   selected: boolean;
   examSummary?: StudentExamPerformance;
+  promotionBlock?: PromotionBlock;
   note?: string;
 }
 
@@ -49,6 +69,8 @@ export interface PromotionSessionConfig {
   examName?: string;
   academicYearId?: string;
   targetAcademicYearId?: string;
+  targetAcademicYear?: string;
+  promotionHistory?: PromotionHistoryRecord[];
   ruleMode: PromotionRuleMode;
   minGpa?: number;
   maxFailedSubjects?: number;
@@ -89,4 +111,7 @@ export interface PromotionHistoryRecord {
   // Students whose ID could not be re-assigned safely (kept old ID)
   // or whose roll collided (next serial given) — shown to the office.
   idWarnings?: string[];
+  // Students the eligibility guard refused to move (already
+  // promoted this target year / did not sit) — shown to the office.
+  skippedWarnings?: string[];
 }
