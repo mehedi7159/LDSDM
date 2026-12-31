@@ -37,6 +37,7 @@ import { Button } from './ui/Button';
 import { SortableHeader } from './ui/SortableHeader';
 import { nextSort, sortRowsByNumber, type SortState } from '../services/sortableList';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { buildClassListRows, downloadClassStudentListPdf, type ClassListScope } from '../services/classStudentListPdf';
 import { PromotionGazetteModal } from './PromotionGazetteModal';
 import { 
   GraduationCap, 
@@ -57,7 +58,8 @@ import {
   Sparkles,
   Users,
   ShieldCheck,
-  Calendar
+  Calendar,
+  Download
 } from 'lucide-react';
 
 interface ClassPromotionModalProps {
@@ -99,6 +101,13 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
 
   // Selected gazette record to preview/print
   const [viewingGazette, setViewingGazette] = useState<PromotionHistoryRecord | null>(null);
+
+  // Attendance-register list PDF (Sagor, 31 Dec 2026): class +
+  // academic year + all/promoted-only, downloaded from history tab.
+  const [listClass, setListClass] = useState('');
+  const [listYear, setListYear] = useState('');
+  const [listScope, setListScope] = useState<ClassListScope>('all');
+  const [isDownloadingList, setIsDownloadingList] = useState(false);
 
   // Success summary modal state
   const [completedRecord, setCompletedRecord] = useState<PromotionHistoryRecord | null>(null);
@@ -675,6 +684,40 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         err instanceof Error ? err.message : String(err), language === 'bn' ? 'bn' : 'en'));
     } finally {
       setIsRetainedRepairing(false);
+    }
+  };
+
+  // Register-list PDF choices: default to the wizard's target
+  // class/year so the just-promoted class is one tap away.
+  const listYearOptions = Array.from(new Set([
+    targetAcademicYear,
+    schoolProfile.academicYear,
+    ...academicYears.map(y => y.name),
+    ...promotionHistory.map(r => r.targetAcademicYear),
+  ].filter(Boolean)));
+  const effectiveListClass = listClass || (targetClass && targetClass !== 'GRADUATE' ? targetClass : classes[0]?.name || '');
+  const effectiveListYear = listYear || targetAcademicYear || schoolProfile.academicYear || '';
+  const listRows = buildClassListRows(students, promotionHistory, {
+    classLevel: effectiveListClass,
+    academicYear: effectiveListYear,
+    scope: listScope,
+  });
+  const handleDownloadList = async () => {
+    if (listRows.length === 0 || isDownloadingList) return;
+    setIsDownloadingList(true);
+    try {
+      const ok = await downloadClassStudentListPdf({
+        schoolName: language === 'bn' && schoolProfile.nameBn ? schoolProfile.nameBn : schoolProfile.name,
+        address: language === 'bn' && schoolProfile.addressBn ? schoolProfile.addressBn : schoolProfile.address,
+        classLevel: effectiveListClass,
+        academicYear: effectiveListYear,
+        scope: listScope,
+        rows: listRows,
+        language: language === 'bn' ? 'bn' : 'en',
+      });
+      if (!ok) showError(language === 'bn' ? 'PDF তৈরি হয়নি, আবার চেষ্টা করুন।' : 'PDF could not be created, please try again.');
+    } finally {
+      setIsDownloadingList(false);
     }
   };
 
@@ -1533,6 +1576,82 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                   >
                     {language === 'bn' ? 'ইতিহাস মুছে ফেলুন' : 'Clear History'}
                   </button>
+                )}
+              </div>
+
+              {/* Attendance-register list PDF: roll, ID, name,
+                  father, mother, mobile — class + year + scope. */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+                <div>
+                  <h5 className="font-bold text-slate-800 text-sm">
+                    {language === 'bn' ? 'হাজিরা খাতার জন্য ছাত্র তালিকা (PDF)' : 'Student List for Attendance Register (PDF)'}
+                  </h5>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {language === 'bn'
+                      ? 'রোল, আইডি, নাম, বাবার নাম, মায়ের নাম, মোবাইল নম্বর ও জন্ম তারিখ — রোলের ক্রমে।'
+                      : 'Roll, ID, name, father, mother, mobile and birth date — in roll order.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                    {language === 'bn' ? 'শ্রেণি' : 'Class'}
+                    <select
+                      value={effectiveListClass}
+                      onChange={(e) => setListClass(e.target.value)}
+                      className="border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-800 bg-white min-w-32"
+                    >
+                      {classes.map(c => (
+                        <option key={c.id} value={c.name}>{c.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                    {language === 'bn' ? 'শিক্ষাবর্ষ' : 'Academic Year'}
+                    <select
+                      value={effectiveListYear}
+                      onChange={(e) => setListYear(e.target.value)}
+                      className="border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-800 bg-white min-w-28"
+                    >
+                      {listYearOptions.map(y => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setListScope('all')}
+                      className={`px-3 py-2 rounded-md text-xs font-semibold transition-all ${listScope === 'all' ? 'bg-[var(--color-brand)] text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      {language === 'bn' ? 'সবাই (উত্তীর্ণ + বহাল)' : 'All (promoted + retained)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setListScope('promoted')}
+                      className={`px-3 py-2 rounded-md text-xs font-semibold transition-all ${listScope === 'promoted' ? 'bg-[var(--color-brand)] text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      {language === 'bn' ? 'শুধু উত্তীর্ণ' : 'Promoted only'}
+                    </button>
+                  </div>
+                  <Button
+                    onClick={handleDownloadList}
+                    disabled={listRows.length === 0 || isDownloadingList}
+                    className="bg-[var(--color-brand)] hover:opacity-90 text-white text-sm font-semibold px-4 py-2 flex items-center gap-2 disabled:opacity-50 w-full sm:w-auto justify-center"
+                  >
+                    <Download size={16} />
+                    <span>
+                      {isDownloadingList
+                        ? (language === 'bn' ? 'PDF তৈরি হচ্ছে…' : 'Creating PDF…')
+                        : `${language === 'bn' ? 'তালিকা ডাউনলোড করুন' : 'Download List'} (${formatNumber(listRows.length, language)}${language === 'bn' ? ' জন' : ''})`}
+                    </span>
+                  </Button>
+                </div>
+                {listRows.length === 0 && (
+                  <p className="text-xs text-amber-700">
+                    {language === 'bn'
+                      ? 'এই শ্রেণি ও শিক্ষাবর্ষে তালিকায় কোনো ছাত্র নেই।'
+                      : 'No students in this class and academic year list.'}
+                  </p>
                 )}
               </div>
 
