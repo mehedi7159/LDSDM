@@ -93,6 +93,20 @@ export function matchesStudentId(student: Partial<Student> | null | undefined, q
 }
 
 /**
+ * The other student who already owns this ID (current or any
+ * previous ID), or undefined. The student being edited is
+ * excluded by record id, so keeping your own ID while editing
+ * is never a duplicate (Sagor, 31 Dec 2026).
+ */
+export function findStudentIdOwner<T extends Partial<Student>>(
+  students: T[] = [],
+  query: string,
+  excludeRecordId?: string | null,
+): T | undefined {
+  return (students || []).find(s => s.id !== (excludeRecordId || '') && matchesStudentId(s, query));
+}
+
+/**
  * ID for a new admission: after the last serial used in this
  * year+class, and never below the roll the student was given
  * (an empty class with roll 5 starts at …05). Gaps below the last
