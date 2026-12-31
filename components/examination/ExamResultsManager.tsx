@@ -51,6 +51,8 @@ import { WebResultView } from '../WebResultView';
 import { ResultSmsNotificationModal } from '../ResultSmsNotificationModal';
 import { Button } from '../ui/Button';
 import { PageHeader } from '../ui/PageHeader';
+import { SortableHeader } from '../ui/SortableHeader';
+import { nextSort, sortRowsByNumber, type SortState } from '../../services/sortableList';
 import { SkeletonTable } from '../ui/ShimmerSkeleton';
 
 export type ExamSubTab = 
@@ -111,6 +113,11 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
   // Analytics filter state (exam itself is the shared selector above)
   const [analyticsClass, setAnalyticsClass] = useState<string>('ALL');
   const [analyticsYear, setAnalyticsYear] = useState<string | null>(null);
+
+  // Display-only header sorting (Sagor, 31 Dec 2026): rank/roll
+  // headers toggle small-to-big / big-to-small. Null = original order.
+  const [smsSort, setSmsSort] = useState<SortState<'roll'> | null>(null);
+  const [meritSort, setMeritSort] = useState<SortState<'rank' | 'roll'> | null>(null);
 
   // Real-time KPI Calculations for Step 6 — the SELECTED exam (shared
   // selector), not the first SCHEDULED / MARKS_ENTRY exam: the old rule
@@ -244,6 +251,11 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
       .sort((a, b) => (Number(a.roll) || 0) - (Number(b.roll) || 0));
   }, [students, smsClass]);
 
+  const smsDisplayStudents = useMemo(
+    () => (smsSort ? sortRowsByNumber<any>(smsClassStudents, s => s.roll, smsSort.dir) : smsClassStudents),
+    [smsClassStudents, smsSort]
+  );
+
   // Analytics students calculation — the SELECTED exam (shared selector)
   // and the ONE shared pass-rate definition per class.
   const analyticsData = useMemo(() => {
@@ -296,6 +308,18 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
       topAchievers: studentRanks
     };
   }, [exams, selectedExamId, analyticsClass, classes, students, subjects, marks]);
+
+  // Rank is fixed to the student before any display sorting, so
+  // sorting by roll never renumbers the merit positions.
+  const meritDisplayRows = useMemo(() => {
+    const ranked = analyticsData.topAchievers.map((item, index) => ({ ...item, rank: index + 1 }));
+    if (!meritSort) return ranked;
+    return sortRowsByNumber<any>(
+      ranked,
+      item => (meritSort.key === 'rank' ? item.rank : item.student.roll),
+      meritSort.dir
+    );
+  }, [analyticsData.topAchievers, meritSort]);
 
   return (
     <div className="space-y-6">
@@ -633,7 +657,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200/80">
                     <tr>
-                      <th className="py-3 px-4">{isBn ? 'রোল' : 'Roll'}</th>
+                      <SortableHeader label={isBn ? 'রোল' : 'Roll'} sortKey="roll" sort={smsSort} onSort={key => setSmsSort(prev => nextSort(prev, key))} isBn={isBn} align="left" className="py-3 px-4" />
                       <th className="py-3 px-4">{isBn ? 'শিক্ষার্থীর নাম' : 'Student Name'}</th>
                       <th className="py-3 px-4">{isBn ? 'অভিভাবকের মোবাইল' : 'Guardian Mobile'}</th>
                       <th className="py-3 px-4 text-center">{isBn ? 'মোট নম্বর' : 'Total Marks'}</th>
@@ -643,7 +667,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium">
-                    {smsClassStudents.map(student => {
+                    {smsDisplayStudents.map(student => {
                       const classSubjects = subjects.filter(s => s.classLevel === student.classLevel);
                       const res = calculateTotalGPA(classSubjects, marks, student.id, smsSel.examId, student.group, exams);
                       const phone = student.guardianPhone || '';
@@ -853,29 +877,29 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
                     <tr>
-                      <th className="py-3 px-4">{isBn ? 'মেধাক্রম' : 'Rank'}</th>
+                      <SortableHeader label={isBn ? 'মেধাক্রম' : 'Rank'} sortKey="rank" sort={meritSort} onSort={key => setMeritSort(prev => nextSort(prev, key))} isBn={isBn} align="left" className="py-3 px-4" />
                       <th className="py-3 px-4">{isBn ? 'শিক্ষার্থীর নাম' : 'Student Name'}</th>
                       <th className="py-3 px-4">{isBn ? 'শ্রেণি' : 'Class'}</th>
-                      <th className="py-3 px-4">{isBn ? 'রোল' : 'Roll'}</th>
+                      <SortableHeader label={isBn ? 'রোল' : 'Roll'} sortKey="roll" sort={meritSort} onSort={key => setMeritSort(prev => nextSort(prev, key))} isBn={isBn} align="left" className="py-3 px-4" />
                       <th className="py-3 px-4 text-center">{isBn ? 'প্রাপ্ত মোট নম্বর' : 'Total Marks'}</th>
                       <th className="py-3 px-4 text-center">{isBn ? 'জিপিএ' : 'GPA'}</th>
                       <th className="py-3 px-4 text-center">{isBn ? 'গ্রেড' : 'Grade'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium">
-                    {analyticsData.topAchievers.map((item, index) => (
+                    {meritDisplayRows.map((item) => (
                       <tr key={item.student.id} className="hover:bg-amber-50/40 transition-colors">
                         <td className="py-3 px-4 font-black">
                           <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs ${
-                            index === 0 
+                            item.rank === 1
                               ? 'bg-amber-500 text-white font-black'
-                              : index === 1 
+                              : item.rank === 2
                                 ? 'bg-slate-300 text-slate-800 font-black' 
-                                : index === 2 
+                                : item.rank === 3
                                   ? 'bg-amber-700 text-white font-black' 
                                   : 'bg-slate-100 text-slate-600'
                           }`}>
-                            {formatNumber(index + 1, 'bn')}
+                            {formatNumber(item.rank, 'bn')}
                           </span>
                         </td>
                         <td className="py-3 px-4">
