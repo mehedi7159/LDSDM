@@ -4,7 +4,7 @@
  * assigns merit-based roll numbers, and executes bulk promotions safely.
  */
 
-import { Student, SchoolClass, Subject, MarkRecord, GradingSystem, DEFAULT_GRADING_SYSTEM } from '../types';
+import { Student, SchoolClass, Subject, MarkRecord, Exam, GradingSystem, DEFAULT_GRADING_SYSTEM } from '../types';
 import {
   StudentPromotionItem,
   StudentExamPerformance,
@@ -97,7 +97,7 @@ export function findDoublePromotedStudents(
   for (const rec of promotionHistory || []) {
     const year = academicYearLabel(rec.targetAcademicYear) || rec.targetAcademicYear;
     for (const s of rec.students || []) {
-      if (s.action === 'SKIP') continue;
+      if (s.action === 'SKIP' || s.action === 'CORRECTION') continue;
       const key = `${s.studentId}|${year}`;
       const found = byKey.get(key) || {
         studentId: s.studentId,
@@ -114,6 +114,218 @@ export function findDoublePromotedStudents(
     }
   }
   return [...byKey.values()].filter(d => d.entries.length > 1);
+}
+
+export interface DoublePromotionRepair {
+  studentId: string;
+  studentName: string;
+  targetAcademicYear: string;
+  promotionCount: number;
+  fromClass: string;
+  toClass: string;
+  fromRoll?: string;
+  toRoll?: string;
+  fromStudentId?: string;
+  toStudentId?: string;
+}
+
+export interface DoublePromotionRepairBlocked {
+  studentId: string;
+  studentName: string;
+  targetAcademicYear: string;
+  reason: string;
+}
+
+const normClass = (v?: string | null) => (v || '').trim().toLowerCase();
+
+/**
+ * Double-promotion repair plan (Sagor, 31 Dec 2026): a student
+ * moved twice for one target year goes back to the FIRST
+ * promotion's placement — that decision came from the previous
+ * year's annual exam result; the later moves were the mistake.
+ * The annual record must agree: the student's marks in that
+ * year's annual/final exam must belong to the first promotion's
+ * source class, otherwise the student is NOT auto-repaired and
+ * is listed separately for a manual decision. Already-correct
+ * and already-corrected students are left out entirely, so
+ * running the repair again changes nothing.
+ */
+export function planDoublePromotionRepair(params: {
+  students: Student[];
+  promotionHistory?: PromotionHistoryRecord[];
+  exams?: Exam[];
+  marks?: MarkRecord[];
+  subjects?: Subject[];
+}): { repairs: DoublePromotionRepair[]; blocked: DoublePromotionRepairBlocked[] } {
+  const repairs: DoublePromotionRepair[] = [];
+  const blocked: DoublePromotionRepairBlocked[] = [];
+  const studentById = new Map((params.students || []).map(s => [s.id, s]));
+  const subjectClass = new Map((params.subjects || []).map(s => [s.id, s.classLevel]));
+
+  // Chronological: history is kept newest-first, the FIRST
+  // promotion is the earliest entry.
+  const records = [...(params.promotionHistory || [])]
+    .sort((x, y) => (x.timestamp || x.date || '').localeCompare(y.timestamp || y.date || ''));
+  type Entry = { rec: PromotionHistoryRecord; row: PromotionHistoryRecord['students'][number] };
+  const byKey = new Map<string, Entry[]>();
+  const corrected = new Set<string>();
+  for (const rec of records) {
+    const year = academicYearLabel(rec.targetAcademicYear) || rec.targetAcademicYear;
+    for (const row of rec.students || []) {
+      if (row.action === 'SKIP') continue;
+      const key = `${row.studentId}|${year}`;
+      if (row.action === 'CORRECTION') { corrected.add(key); continue; }
+      byKey.set(key, [...(byKey.get(key) || []), { rec, row }]);
+    }
+  }
+
+  for (const [key, entries] of byKey) {
+    if (entries.length < 2 || corrected.has(key)) continue;
+    const first = entries[0];
+    const year = academicYearLabel(first.rec.targetAcademicYear) || first.rec.targetAcademicYear;
+    const student = studentById.get(first.row.studentId);
+    const name = student?.nameBn || student?.name || first.row.studentNameBn || first.row.studentName;
+    const block = (reason: string) => blocked.push({
+      studentId: first.row.studentId, studentName: name, targetAcademicYear: year, reason,
+    });
+    if (!student) { block('ছাত্রের রেকর্ড খুঁজে পাওয়া যায়নি'); continue; }
+    if (first.row.action === 'GRADUATE') { block('প্রথম প্রমোশন সমাপনী ছিল — হাতে দেখতে হবে'); continue; }
+
+    const toClass = first.row.targetClass;
+    const toRoll = first.row.newRoll || undefined;
+    const toStudentId = first.row.newStudentId
+      || buildStudentId(year, toClass, toRoll) || undefined;
+    // Already back at the first placement (manual fix or a repair
+    // whose correction record has not synced here): nothing to do.
+    if (normClass(student.classLevel) === normClass(toClass)
+      && (student.roll || student.rollNumber || '') === (toRoll || '')
+      && (!toStudentId || student.studentId === toStudentId)) continue;
+    if (toStudentId && ((params.students || []).some(s =>
+      s.id !== student.id && collectTakenStudentIds([s]).includes(toStudentId))
+      || records.some(rec => (rec.students || []).some(row =>
+        row.studentId !== student.id && row.newStudentId === toStudentId)))) {
+      block(`সঠিক আইডি ${toStudentId} অন্য ছাত্রের ইতিহাসে আছে`);
+      continue;
+    }
+
+    // Verify against the annual exam of the year the first
+    // promotion was decided from (2026 annual -> 2027 placement).
+    const sourceYear = academicYearLabel(first.rec.academicYear);
+    const annualExams = (params.exams || []).filter(e =>
+      academicYearLabel(e.academicYear || e.academicYearId) === sourceYear &&
+      (e.category === 'Final' || /annual|final|বার্ষিক|চূড়ান্ত/i.test(`${e.name || ''} ${e.nameBn || ''}`)));
+    const annualIds = new Set(annualExams.map(e => e.id));
+    const markClasses = new Set((params.marks || [])
+      .filter(m => m.studentId === student.id && annualIds.has(m.examId))
+      .map(m => normClass(subjectClass.get(m.subjectId)))
+      .filter(Boolean));
+    if (!annualExams.length || markClasses.size === 0) {
+      block(`${sourceYear || ''} বার্ষিক পরীক্ষার নম্বরের রেকর্ড পাওয়া যায়নি`);
+      continue;
+    }
+    if (markClasses.size !== 1 || !markClasses.has(normClass(first.rec.sourceClass))) {
+      block(`বার্ষিক পরীক্ষার শ্রেণি প্রথম প্রমোশনের শ্রেণির (${first.rec.sourceClass}) সাথে মেলেনি`);
+      continue;
+    }
+
+    repairs.push({
+      studentId: student.id,
+      studentName: name,
+      targetAcademicYear: year,
+      promotionCount: entries.length,
+      fromClass: student.classLevel,
+      toClass,
+      fromRoll: student.roll || student.rollNumber || undefined,
+      toRoll,
+      fromStudentId: student.studentId,
+      toStudentId,
+    });
+  }
+  return { repairs, blocked };
+}
+
+/**
+ * Apply the repair: class/roll/ID back to the first promotion's
+ * placement, nothing else touched — marks, fees, attendance,
+ * guardian PIN and phone all stay. The wrong ID stays in
+ * idHistory/idYearHistory and is never re-issued. The repair is
+ * written as a CORRECTION history entry; a second run finds
+ * nobody to repair and writes nothing.
+ */
+export function executeDoublePromotionRepair(params: {
+  students: Student[];
+  promotionHistory?: PromotionHistoryRecord[];
+  exams?: Exam[];
+  marks?: MarkRecord[];
+  subjects?: Subject[];
+  actor: { uid: string; email: string; name?: string };
+}): {
+  updatedStudents: Student[];
+  historyRecord: PromotionHistoryRecord | null;
+  repairs: DoublePromotionRepair[];
+  blocked: DoublePromotionRepairBlocked[];
+} {
+  const { repairs, blocked } = planDoublePromotionRepair(params);
+  if (!repairs.length) {
+    return { updatedStudents: params.students, historyRecord: null, repairs, blocked };
+  }
+  const now = new Date().toISOString();
+  const repairById = new Map(repairs.map(r => [r.studentId, r]));
+  const updatedStudents = params.students.map(student => {
+    const repair = repairById.get(student.id);
+    if (!repair) return student;
+    const idPatch = repair.toStudentId && repair.toStudentId !== student.studentId
+      ? studentIdChangePatch(student, repair.toStudentId, {
+          fromYear: repair.targetAcademicYear,
+          toYear: repair.targetAcademicYear,
+        })
+      : {};
+    return {
+      ...student,
+      ...idPatch,
+      // The repair never changes the guardian PIN or office code.
+      guardianPin: student.guardianPin,
+      studentCode: student.studentCode,
+      classLevel: repair.toClass,
+      classId: repair.toClass,
+      roll: repair.toRoll || student.roll,
+      rollNumber: repair.toRoll || student.rollNumber,
+      status: 'Active' as const,
+      isFormer: false,
+      updatedAt: now,
+      updatedBy: params.actor.uid,
+    };
+  });
+  const years = [...new Set(repairs.map(r => r.targetAcademicYear))];
+  const historyRecord: PromotionHistoryRecord = {
+    id: `prom_corr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    timestamp: now,
+    date: now.split('T')[0],
+    sourceClass: [...new Set(repairs.map(r => r.fromClass))].join(', '),
+    targetClass: [...new Set(repairs.map(r => r.toClass))].join(', '),
+    examName: 'ভুল প্রমোশন ফেরানো (সংশোধন)',
+    academicYear: String(Number(years[0]) - 1 || years[0]),
+    // shortcut: one correction record even if repairs ever span
+    // target years; the already-correct check keeps it idempotent.
+    targetAcademicYear: years[0],
+    totalEvaluated: repairs.length,
+    totalPromoted: 0,
+    totalRetained: 0,
+    totalGraduated: 0,
+    promotedBy: params.actor.name || params.actor.email || 'Admin',
+    promotedByEmail: params.actor.email,
+    students: repairs.map(r => ({
+      studentId: r.studentId,
+      studentName: r.studentName,
+      action: 'CORRECTION' as const,
+      oldRoll: r.fromRoll,
+      newRoll: r.toRoll,
+      targetClass: r.toClass,
+      oldStudentId: r.fromStudentId,
+      newStudentId: r.toStudentId,
+    })),
+  };
+  return { updatedStudents, historyRecord, repairs, blocked };
 }
 
 /**

@@ -17,7 +17,8 @@ import {
   recalculateRollNumbers,
   executeClassPromotion,
   findAlreadyPromotedStudents,
-  findDoublePromotedStudents,
+  planDoublePromotionRepair,
+  executeDoublePromotionRepair,
   promotionBlockForStudent
 } from '../services/promotionService';
 import { formatNumber, formatSafeDate } from '../services/utils';
@@ -241,10 +242,17 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
       }) === 'did_not_sit');
     return { alreadyPromoted, didNotSit };
   }, [classStudents, targetAcademicYear, promotionHistory, performanceMap, examId]);
-  const doublePromoted = useMemo(
-    () => findDoublePromotedStudents(promotionHistory),
-    [promotionHistory]
+  // Double-promotion repair (Sagor, 31 Dec 2026): students moved
+  // twice for one target year go back to the first promotion's
+  // placement, verified against that year's annual exam record.
+  // The button below is his one confirmation; nothing auto-runs.
+  const repairPlan = useMemo(
+    () => planDoublePromotionRepair({ students, promotionHistory, exams, marks, subjects }),
+    [students, promotionHistory, exams, marks, subjects]
   );
+  const [isRepairConfirmOpen, setIsRepairConfirmOpen] = useState(false);
+  const [isRepairing, setIsRepairing] = useState(false);
+  const [repairMessage, setRepairMessage] = useState<string | null>(null);
 
   // Handle re-calculating roll numbers when roll mode changes
   const handleRollModeChange = (mode: RollAssignmentMode) => {
@@ -528,6 +536,53 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
       showError('Failed to execute promotion. Please try again.');
     } finally {
       setIsProcessing(false);
+    }
+  };
+
+  // Bring double-promoted students back (31 Dec 2026 repair).
+  // Same cloud path as a promotion: applied on this device at
+  // once, then both confirms; failure keeps the queued records
+  // and the retry banner above — data stays safe on the phone.
+  const handleRepairDoublePromotion = async () => {
+    if (isRepairing || isProcessing) return;
+    setIsRepairing(true);
+    setRepairMessage(null);
+    try {
+      const actor = {
+        uid: authUser?.uid || 'admin_user',
+        email: authUser?.email || '',
+        name: authUser?.displayName || (isSuperAdmin ? 'Super Admin' : 'Administrator')
+      };
+      const { updatedStudents, historyRecord, repairs } = executeDoublePromotionRepair({
+        students, promotionHistory, exams, marks, subjects, actor
+      });
+      setIsRepairConfirmOpen(false);
+      if (!historyRecord || repairs.length === 0) {
+        setRepairMessage(language === 'bn'
+          ? 'ফেরানোর মতো কেউ নেই — সবাই ঠিক জায়গায় আছে।'
+          : 'Nobody needs bringing back — everyone is in the right place.');
+        return;
+      }
+      await bulkPromoteStudents(updatedStudents, historyRecord);
+      const nextHistory = [historyRecord, ...promotionHistory];
+      setPendingPromotionHistory(nextHistory);
+      setPendingPromotionStudents(updatedStudents);
+      setPendingPromotionError(null);
+      setPromotionCloudConfirmed(false);
+      const confirmed = await runPromotionConfirms(nextHistory, updatedStudents);
+      setRepairMessage(confirmed
+        ? (language === 'bn'
+          ? `${formatNumber(repairs.length, language)} জনকে ঠিক শ্রেণিতে ফিরিয়ে আনা হয়েছে, cloud-এও গেছে ✓`
+          : `${repairs.length} student(s) brought back to the right class, saved to cloud ✓`)
+        : (language === 'bn'
+          ? `${formatNumber(repairs.length, language)} জনকে এই ফোনে ফিরিয়ে আনা হয়েছে, কিন্তু cloud-এ যায়নি — তথ্য ফোনে নিরাপদ আছে, উপরের "আবার চেষ্টা করুন" চাপুন।`
+          : `${repairs.length} student(s) brought back on this phone, but not yet in the cloud — data is safe here, tap retry above.`));
+    } catch (err) {
+      console.error('Failed to repair double promotion:', err);
+      setRepairMessage(cloudFailureReasonMessage(
+        err instanceof Error ? err.message : String(err), language === 'bn' ? 'bn' : 'en'));
+    } finally {
+      setIsRepairing(false);
     }
   };
 
@@ -852,7 +907,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
               {/* Eligibility guard (31 Dec 2026): one promotion per
                   student per target year; did-not-sit students are
                   not listed. Say who was kept out and why. */}
-              {(excludedStudents.alreadyPromoted.length > 0 || excludedStudents.didNotSit.length > 0 || doublePromoted.length > 0) && (
+              {(excludedStudents.alreadyPromoted.length > 0 || excludedStudents.didNotSit.length > 0) && (
                 <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
                   <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0 leading-relaxed space-y-1">
@@ -876,13 +931,58 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                         {excludedStudents.didNotSit.map(s => (language === 'bn' && s.nameBn) || s.name).join(', ')}
                       </p>
                     )}
-                    {doublePromoted.length > 0 && (
-                      <p className="font-semibold text-rose-800">
-                        {language === 'bn'
-                          ? `সতর্কতা: ${formatNumber(doublePromoted.length, language)} জন একই শিক্ষাবর্ষে দুইবার প্রমোশন পেয়েছে বলে ইতিহাসে দেখা যাচ্ছে — ${doublePromoted.map(d => `${d.studentName} (${formatNumber(d.targetAcademicYear, language)})`).join(', ')}। ফিরিয়ে আনার সিদ্ধান্ত অধ্যক্ষের, নিজে থেকে বদলানো হয়নি।`
-                          : `Warning: ${doublePromoted.length} student(s) show two promotions for one academic year in history — ${doublePromoted.map(d => `${d.studentName} (${d.targetAcademicYear})`).join(', ')}. Bringing them back needs the principal's decision; nothing was auto-reversed.`}
+                  </div>
+                </div>
+              )}
+
+              {/* Double-promotion repair (31 Dec 2026): who moved
+                  twice in one target year, where they are now and
+                  where the first promotion had placed them. One
+                  confirmation brings them all back. */}
+              {(repairPlan.repairs.length > 0 || repairPlan.blocked.length > 0 || repairMessage) && (
+                <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
+                  <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+                  <div className="flex-1 min-w-0 leading-relaxed space-y-1.5">
+                    {repairPlan.repairs.length > 0 && (
+                      <>
+                        <p className="font-semibold">
+                          {language === 'bn'
+                            ? `সতর্কতা: ${formatNumber(repairPlan.repairs.length, language)} জন একই শিক্ষাবর্ষে দুইবার প্রমোশন পেয়ে উপরের শ্রেণিতে চলে গেছে। বার্ষিক পরীক্ষার ফলাফল অনুযায়ী তাদের ঠিক জায়গা:`
+                            : `Warning: ${repairPlan.repairs.length} student(s) were promoted twice in one academic year. Their right place, from the annual exam result:`}
+                        </p>
+                        <ul className="list-disc ps-5 space-y-0.5">
+                          {repairPlan.repairs.map(r => (
+                            <li key={`${r.studentId}-${r.targetAcademicYear}`}>
+                              {language === 'bn'
+                                ? `${r.studentName}: এখন ${r.fromClass} (রোল ${formatNumber(r.fromRoll || '—', language)}, আইডি ${formatNumber(r.fromStudentId || '—', language)}) → ফিরবে ${r.toClass} (রোল ${formatNumber(r.toRoll || '—', language)}, আইডি ${formatNumber(r.toStudentId || '—', language)})`
+                                : `${r.studentName}: now ${r.fromClass} (roll ${r.fromRoll || '—'}, ID ${r.fromStudentId || '—'}) → back to ${r.toClass} (roll ${r.toRoll || '—'}, ID ${r.toStudentId || '—'})`}
+                            </li>
+                          ))}
+                        </ul>
+                        <button
+                          type="button"
+                          onClick={() => setIsRepairConfirmOpen(true)}
+                          disabled={isRepairing || isProcessing}
+                          className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                        >
+                          {isRepairing && <RefreshCw size={12} className="animate-spin" />}
+                          {isRepairing
+                            ? (language === 'bn' ? 'ফিরিয়ে আনা হচ্ছে, cloud-এ পাঠানো হচ্ছে…' : 'Bringing back, sending to cloud…')
+                            : (language === 'bn' ? 'ভুল প্রমোশন ফিরিয়ে আনুন' : 'Bring back wrong promotions')}
+                        </button>
+                      </>
+                    )}
+                    {repairPlan.blocked.length > 0 && (
+                      <p>
+                        <span className="font-semibold">
+                          {language === 'bn'
+                            ? 'এদের নিজে থেকে ফেরানো যাবে না, হাতে দেখতে হবে: '
+                            : 'These need a manual check, not auto-repaired: '}
+                        </span>
+                        {repairPlan.blocked.map(b => `${b.studentName} (${b.reason})`).join(', ')}
                       </p>
                     )}
+                    {repairMessage && <p className="font-semibold">{repairMessage}</p>}
                   </div>
                 </div>
               )}
@@ -1452,6 +1552,23 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
           </div>
         </div>
       )}
+
+      {/* Double-promotion repair confirmation (31 Dec 2026) */}
+      <ConfirmDialog
+        isOpen={isRepairConfirmOpen}
+        onClose={() => setIsRepairConfirmOpen(false)}
+        onConfirm={handleRepairDoublePromotion}
+        title={language === 'bn' ? 'ভুল প্রমোশন ফিরিয়ে আনা' : 'Bring back wrong promotions'}
+        message={
+          language === 'bn'
+            ? `${formatNumber(repairPlan.repairs.length, language)} জনকে বার্ষিক পরীক্ষার ফলাফল অনুযায়ী ঠিক শ্রেণি, রোল আর আইডিতে ফিরিয়ে আনা হবে। কারো নম্বর, ফি বা উপস্থিতি বদলাবে না, ভুল আইডিটা ইতিহাসে থেকে যাবে। নিশ্চিত তো?`
+            : `${repairPlan.repairs.length} student(s) will go back to the right class, roll and ID from the annual exam result. Marks, fees and attendance do not change; the wrong ID stays in history. Are you sure?`
+        }
+        confirmLabel={language === 'bn' ? 'হ্যাঁ, ফিরিয়ে আনুন' : 'Yes, bring them back'}
+        cancelLabel={t('cancel')}
+        variant="primary"
+        isLoading={isRepairing}
+      />
 
       {/* Clear History Confirmation */}
       <ConfirmDialog
