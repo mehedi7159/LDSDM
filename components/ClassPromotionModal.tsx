@@ -21,6 +21,8 @@ import {
   executeDoublePromotionRepair,
   planRetainedRollIdRepair,
   executeRetainedRollIdRepair,
+  planRollSequenceRepair,
+  executeRollSequenceRepair,
   retainedBaseRoll,
   promotionBlockForStudent,
   promotionHistoryCounts,
@@ -290,6 +292,16 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
   const [isRetainedRepairing, setIsRetainedRepairing] = useState(false);
   const [retainedMessage, setRetainedMessage] = useState<string | null>(null);
   const [retainedMessageOk, setRetainedMessageOk] = useState(false);
+  // Roll-gap repair (Sagor, 31 Dec 2026): rolls jumped 12 -> 23.
+  // Current order kept, gap closes, ID never changes.
+  const gapPlan = useMemo(
+    () => planRollSequenceRepair({ students, promotionHistory, targetAcademicYear }),
+    [students, promotionHistory, targetAcademicYear]
+  );
+  const [isGapConfirmOpen, setIsGapConfirmOpen] = useState(false);
+  const [isGapRepairing, setIsGapRepairing] = useState(false);
+  const [gapMessage, setGapMessage] = useState<string | null>(null);
+  const [gapMessageOk, setGapMessageOk] = useState(false);
   const retainedBase = retainedBaseRoll(students, sourceClass, targetAcademicYear, promotionHistory);
 
   // Handle re-calculating roll numbers when roll mode changes
@@ -684,6 +696,52 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         err instanceof Error ? err.message : String(err), language === 'bn' ? 'bn' : 'en'));
     } finally {
       setIsRetainedRepairing(false);
+    }
+  };
+
+  const handleRepairRollGap = async () => {
+    if (isGapRepairing || isProcessing) return;
+    setIsGapRepairing(true);
+    setGapMessage(null);
+    try {
+      const actor = {
+        uid: authUser?.uid || 'admin_user',
+        email: authUser?.email || '',
+        name: authUser?.displayName || (isSuperAdmin ? 'Super Admin' : 'Administrator')
+      };
+      const { updatedStudents, historyRecord, repairs } = executeRollSequenceRepair({
+        students, promotionHistory, targetAcademicYear, actor
+      });
+      setIsGapConfirmOpen(false);
+      if (!historyRecord || repairs.length === 0) {
+        setGapMessageOk(true);
+        setGapMessage(language === 'bn'
+          ? 'রোলে কোনো ফাঁক নেই — সব শ্রেণির রোল ধারাবাহিক আছে।'
+          : 'No roll gaps — every class roll runs in sequence.');
+        return;
+      }
+      await bulkPromoteStudents(updatedStudents, historyRecord);
+      const nextHistory = [historyRecord, ...promotionHistory];
+      setPendingPromotionHistory(nextHistory);
+      setPendingPromotionStudents(updatedStudents);
+      setPendingPromotionError(null);
+      setPromotionCloudConfirmed(false);
+      const confirmed = await runPromotionConfirms(nextHistory, updatedStudents);
+      setGapMessageOk(confirmed);
+      setGapMessage(confirmed
+        ? (language === 'bn'
+          ? `${formatNumber(repairs.length, language)} জনের রোলের ফাঁক বন্ধ হয়েছে, আইডি আগেরটাই আছে, cloud-এও গেছে ✓`
+          : `${repairs.length} roll gap(s) closed, IDs unchanged, saved to cloud ✓`)
+        : (language === 'bn'
+          ? `${formatNumber(repairs.length, language)} জনের রোলের ফাঁক এই ফোনে বন্ধ হয়েছে, কিন্তু cloud-এ যায়নি — তথ্য ফোনে নিরাপদ আছে, উপরের "আবার চেষ্টা করুন" চাপুন।`
+          : `${repairs.length} roll gap(s) closed on this phone, but not yet in the cloud — data is safe here, tap retry above.`));
+    } catch (err) {
+      console.error('Failed to repair roll gaps:', err);
+      setGapMessageOk(false);
+      setGapMessage(cloudFailureReasonMessage(
+        err instanceof Error ? err.message : String(err), language === 'bn' ? 'bn' : 'en'));
+    } finally {
+      setIsGapRepairing(false);
     }
   };
 
@@ -1159,8 +1217,8 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                       {retainedPlan.repairs.map(r => (
                         <li key={r.studentId}>
                           {language === 'bn'
-                            ? `${r.studentName} (${r.classLevel}, বহাল): রোল ${formatNumber(r.fromRoll || '—', language)} → ${formatNumber(r.toRoll, language)}, আইডি ${formatNumber(r.fromStudentId || '—', language)} → ${formatNumber(r.toStudentId || '—', language)}`
-                            : `${r.studentName} (${r.classLevel}, retained): roll ${r.fromRoll || '—'} → ${r.toRoll}, ID ${r.fromStudentId || '—'} → ${r.toStudentId || '—'}`}
+                            ? `${r.studentName} (${r.classLevel}${r.isRetained ? ', বহাল' : ''}): রোল ${formatNumber(r.fromRoll || '—', language)} → ${formatNumber(r.toRoll, language)}, আইডি ${formatNumber(r.fromStudentId || '—', language)} → ${formatNumber(r.toStudentId || '—', language)}`
+                            : `${r.studentName} (${r.classLevel}${r.isRetained ? ', retained' : ''}): roll ${r.fromRoll || '—'} → ${r.toRoll}, ID ${r.fromStudentId || '—'} → ${r.toStudentId || '—'}`}
                         </li>
                       ))}
                     </ul>
@@ -1199,6 +1257,64 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                     ? <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
                     : <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />}
                   <p className="flex-1 min-w-0 leading-relaxed font-semibold">{retainedMessage}</p>
+                </div>
+              )}
+
+              {/* Roll-gap repair: current order kept, gap closes,
+                  ID unchanged. */}
+              {gapPlan.repairs.length > 0 && (
+                <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
+                  <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                  <div className="flex-1 min-w-0 leading-relaxed space-y-1.5">
+                    <p className="font-semibold">
+                      {language === 'bn'
+                        ? 'রোলে ফাঁক আছে। ক্রম একই থাকবে, শুধু ফাঁক বন্ধ হয়ে রোল ধারাবাহিক হবে (১, ২, ৩...), কারো আইডি বদলাবে না:'
+                        : 'Rolls have gaps. Order stays the same, only the gap closes so rolls run 1, 2, 3...; no ID changes:'}
+                    </p>
+                    <ul className="list-disc ps-5 space-y-0.5">
+                      {gapPlan.repairs.map(r => (
+                        <li key={r.studentId}>
+                          {language === 'bn'
+                            ? `${r.studentName} (${r.classLevel}): রোল ${formatNumber(r.fromRoll || '—', language)} → ${formatNumber(r.toRoll, language)}, আইডি ${formatNumber(r.studentIdPublic || '—', language)} আগেরটাই`
+                            : `${r.studentName} (${r.classLevel}): roll ${r.fromRoll || '—'} → ${r.toRoll}, ID ${r.studentIdPublic || '—'} unchanged`}
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => setIsGapConfirmOpen(true)}
+                      disabled={isGapRepairing || isProcessing}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                    >
+                      {isGapRepairing && <RefreshCw size={12} className="animate-spin" />}
+                      {isGapRepairing
+                        ? (language === 'bn' ? 'ঠিক করা হচ্ছে, cloud-এ পাঠানো হচ্ছে…' : 'Fixing, sending to cloud…')
+                        : (language === 'bn' ? 'রোলের ফাঁক বন্ধ করুন' : 'Close roll gaps')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {gapPlan.blocked.length > 0 && (
+                <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
+                  <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                  <p className="flex-1 min-w-0 leading-relaxed">
+                    <span className="font-semibold">
+                      {language === 'bn'
+                        ? `বাকি আছে: ${formatNumber(gapPlan.blocked.length, language)} জনের রোল নেই, হাতে দেখতে হবে — `
+                        : `Still to check by hand: ${gapPlan.blocked.length} student(s) have no roll — `}
+                    </span>
+                    {gapPlan.blocked.map(b => `${b.studentName} (${b.classLevel}: ${b.reason})`).join(', ')}
+                  </p>
+                </div>
+              )}
+              {gapMessage && (
+                <div className={`p-3.5 rounded-xl border text-xs sm:text-sm flex items-start gap-2.5 ${gapMessageOk
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                  {gapMessageOk
+                    ? <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+                    : <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />}
+                  <p className="flex-1 min-w-0 leading-relaxed font-semibold">{gapMessage}</p>
                 </div>
               )}
 
@@ -1882,6 +1998,23 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         cancelLabel={t('cancel')}
         variant="primary"
         isLoading={isRetainedRepairing}
+      />
+
+      {/* Roll-gap repair confirmation (31 Dec 2026) */}
+      <ConfirmDialog
+        isOpen={isGapConfirmOpen}
+        onClose={() => setIsGapConfirmOpen(false)}
+        onConfirm={handleRepairRollGap}
+        title={language === 'bn' ? 'রোলের ফাঁক বন্ধ করা' : 'Close roll gaps'}
+        message={
+          language === 'bn'
+            ? `${formatNumber(gapPlan.repairs.length, language)} জনের রোল ক্রম ঠিক রেখে ধারাবাহিক করা হবে। কারো আইডি, নম্বর, ফি বা উপস্থিতি বদলাবে না। নিশ্চিত তো?`
+            : `${gapPlan.repairs.length} roll(s) will be made sequential, keeping the current order. No ID, marks, fees or attendance change. Are you sure?`
+        }
+        confirmLabel={language === 'bn' ? 'হ্যাঁ, ঠিক করুন' : 'Yes, fix them'}
+        cancelLabel={t('cancel')}
+        variant="primary"
+        isLoading={isGapRepairing}
       />
 
       {/* Clear History Confirmation */}

@@ -56,7 +56,7 @@ import type { FeeDiscountType } from '../types/student';
 import { amountFor, isFeeTypeEnabled } from '../services/feeTypes';
 import { RETRY_LABEL, STUDENTS_CLOUD_FAILURE_MESSAGE, STUDENT_DELETE_CLOUD_FAILURE_MESSAGE } from '../services/cloudConfirm';
 import { recordStudentAuditEvent, resolveUniqueStudentId, toAsciiDigits } from '../services/studentService';
-import { collectTakenStudentIds, currentAcademicYearLabel, matchesStudentId, nextAdmissionStudentId, studentIdChangePatch, studentIdHistoryOf, studentIdYearEntries } from '../services/studentIdRule';
+import { collectTakenStudentIds, currentAcademicYearLabel, findStudentIdOwner, nextAdmissionStudentId, studentIdChangePatch, studentIdHistoryOf, studentIdYearEntries } from '../services/studentIdRule';
 import { updateAdmissionApplicationStatus } from '../services/admissionApplicationsService';
 import { StudentProfileModal } from './StudentProfileModal';
 import { AccessRestrictedView } from './AccessRestrictedView';
@@ -346,11 +346,13 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
     if (formData.studentId?.trim()) {
       // Current AND previous IDs of other students are taken — an
       // old ID must keep pointing at its own student only.
-      const isDuplicateId = students.some(s =>
-        s.id !== (editingId || '') && matchesStudentId(s, formData.studentId.trim())
-      );
-      if (isDuplicateId) {
-        setError(t('duplicateIdError'));
+      const idOwner = findStudentIdOwner(students, formData.studentId.trim(), editingId);
+      if (idOwner) {
+        const ownerName = (language === 'bn' && idOwner.nameBn) || idOwner.name;
+        const ownerRoll = idOwner.roll || idOwner.rollNumber || '—';
+        setError(language === 'bn'
+          ? `আইডি ${formData.studentId.trim()} ইতিমধ্যে ${ownerName}-এর (${idOwner.classLevel}, রোল ${ownerRoll}) — রোল বদলালে আইডি বদলাতে হয় না, আইডি আগেরটাই রাখুন।`
+          : `ID ${formData.studentId.trim()} already belongs to ${ownerName} (${idOwner.classLevel}, roll ${ownerRoll}) — changing the roll does not change the ID, keep the old ID.`);
         return false;
       }
     }
