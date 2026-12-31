@@ -8151,7 +8151,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const confirmPromotionHistoryCloudSync = async (next?: PromotionHistoryRecord[]): Promise<CloudConfirmResult> => {
     const list = next ?? promotionHistoryRef.current;
-    if (queueOnlyWhileCached('promotionHistory', list)) return { success: true };
+    // 31 Dec 2026: queue-only is NOT cloud success (marks pattern,
+    // 23 Dec). Returning success here let the promotion retry look
+    // done while the record was still only queued on the phone.
+    if (queueOnlyWhileCached('promotionHistory', list)) {
+      return { success: false, queued: true, message: 'প্রমোশনের তথ্য এই ডিভাইসে সংরক্ষিত আছে — cloud সংযোগ তৈরি হলেই যাবে।' };
+    }
     const result = await confirmCloudWrite(
       () => writePromotionHistoryFieldToCloud(list, confirmActorName()),
       PROMOTION_CLOUD_FAILURE_MESSAGE,

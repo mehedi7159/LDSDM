@@ -392,7 +392,9 @@ export const CloudSyncWidget: React.FC = () => {
       ? (language === 'bn' ? `মোছা: ${(item.removals || []).map(r => r.field).join(', ')}` : `Delete: ${(item.removals || []).map(r => r.field).join(', ')}`)
       : item.op === 'trashOp'
         ? (language === 'bn' ? 'ট্র্যাশ অপারেশন' : 'Trash operation')
-        : (language === 'bn' ? `${item.field} — ${(item.records || []).length}টি রেকর্ড` : `${item.field} — ${(item.records || []).length} record(s)`);
+        : (language === 'bn'
+            ? `${item.field === 'promotionHistory' ? 'প্রমোশনের ইতিহাস' : item.field === 'students' ? 'শিক্ষার্থীর তথ্য (প্রমোশনসহ)' : item.field} — ${(item.records || []).length}টি রেকর্ড`
+            : `${item.field} — ${(item.records || []).length} record(s)`);
 
   return (
     <div className="space-y-6">

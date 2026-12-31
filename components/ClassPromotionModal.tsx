@@ -19,7 +19,9 @@ import {
 } from '../services/promotionService';
 import { formatNumber, formatSafeDate } from '../services/utils';
 import { showSecondName } from '../services/displayNames';
-import { PROMOTION_CLOUD_FAILURE_MESSAGE, STUDENTS_CLOUD_FAILURE_MESSAGE, RETRY_LABEL } from '../services/cloudConfirm';
+import { RETRY_LABEL } from '../services/cloudConfirm';
+import { pendingPromotionSync, cloudFailureReasonMessage, promotionRetryOutcome } from '../services/promotionSync';
+import { readPendingPayloads } from '../services/payloadQueue';
 import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { PromotionGazetteModal } from './PromotionGazetteModal';
@@ -72,6 +74,8 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
     bulkPromoteStudents,
     confirmPromotionHistoryCloudSync,
     confirmStudentsCloudSync,
+    pendingPayloads,
+    retryPendingCloudConfirms,
     promotionHistory,
     clearPromotionHistory
   } = useApp();
@@ -342,17 +346,20 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
     });
   }, [promotionItems, filterAction, tableSearch]);
 
-  // Plain-language confirm failures: a timeout (slow connection) says
-  // so explicitly instead of the generic cloud message.
+  // Plain-language confirm failures (31 Dec 2026): the REAL reason —
+  // permission, offline, timeout, signed-out — in simple words, not
+  // one generic line for everything.
   const promotionConfirmErrorMessage = (result: { message?: string; rawMessage?: string }) =>
-    (result.rawMessage?.includes('timed out')
-      ? (language === 'bn' ? 'সময় শেষ হয়েছে — ইন্টারনেট ধীর, সংরক্ষণ শেষ হয়নি। ভালো নেটে আবার চেষ্টা করুন।' : 'Timed out — slow internet, the save did not finish. Try again on a better connection.')
-      : (result.message || PROMOTION_CLOUD_FAILURE_MESSAGE));
+    cloudFailureReasonMessage(result.rawMessage || result.message, language === 'bn' ? 'bn' : 'en');
 
   const promotionStudentsConfirmErrorMessage = (result: { message?: string; rawMessage?: string }) =>
-    (result.rawMessage?.includes('timed out')
-      ? (language === 'bn' ? 'সময় শেষ হয়েছে — ইন্টারনেট ধীর, সংরক্ষণ শেষ হয়নি। ভালো নেটে আবার চেষ্টা করুন।' : 'Timed out — slow internet, the save did not finish. Try again on a better connection.')
-      : (result.message || STUDENTS_CLOUD_FAILURE_MESSAGE));
+    cloudFailureReasonMessage(result.rawMessage || result.message, language === 'bn' ? 'bn' : 'en');
+
+  // Durable pending state: the payload queue, not modal state. This
+  // is what brings the banner + retry back after closing the modal
+  // or reloading, and what finds data stuck from an older build.
+  const queuedPromotion = pendingPromotionSync(pendingPayloads);
+  const promotionSyncPending = queuedPromotion.pending || !!pendingPromotionError;
 
   // A promotion writes TWO fields: the students (new class/roll) and
   // the promotion history record. Both confirms run in the background;
@@ -363,12 +370,24 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
       confirmPromotionHistoryCloudSync(nextHistory),
       confirmStudentsCloudSync(nextStudents)
     ]);
-    if (historyResult.success && studentsResult.success) {
+    // Success only when BOTH confirms landed AND the queue no longer
+    // holds promotion records — a queue-only confirm must never read
+    // as cloud success (31 Dec 2026).
+    const remaining = pendingPromotionSync(readPendingPayloads());
+    if (historyResult.success && studentsResult.success && !remaining.pending) {
       setPendingPromotionHistory(null);
       setPendingPromotionStudents(null);
       setPendingPromotionError(null);
       setPromotionCloudConfirmed(true);
       return true;
+    }
+    if (historyResult.success && studentsResult.success && remaining.pending) {
+      setPendingPromotionError(
+        language === 'bn'
+          ? `প্রমোশনের ${remaining.recordCount}টি তথ্য এখনো cloud-এ যায়নি — এই ডিভাইসে নিরাপদ আছে। "আবার চেষ্টা করুন" চাপুন।`
+          : `${remaining.recordCount} promotion record(s) have not reached the cloud yet — safe on this device. Tap retry.`
+      );
+      return false;
     }
     setPendingPromotionError(
       !historyResult.success
@@ -381,24 +400,55 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
   const confirmPromotionInBackground = (nextHistory: PromotionHistoryRecord[], nextStudents: Student[]) => {
     void runPromotionConfirms(nextHistory, nextStudents).catch((err) => {
       console.error('Background promotion cloud confirm failed:', err);
-      setPendingPromotionError(PROMOTION_CLOUD_FAILURE_MESSAGE);
+      setPendingPromotionError(cloudFailureReasonMessage(err instanceof Error ? err.message : String(err), language === 'bn' ? 'bn' : 'en'));
     });
   };
 
-  // Retry re-confirms the same promotion records — never re-runs the
-  // promotion, which would duplicate it.
+  // Retry sends the SAME queued records to the cloud — it never
+  // re-runs the promotion, which would duplicate it. The queue is
+  // the source (works after reload / from an older build); the modal
+  // snapshots are only a fallback when nothing is queued. Progress
+  // and the real failure reason are shown (31 Dec 2026: the button
+  // used to look dead for the whole 40–90s confirm).
   const retryPromotionSave = async () => {
-    if (!pendingPromotionHistory || !pendingPromotionStudents || isRetryingPromotion || isProcessing) return;
+    if (isRetryingPromotion || isProcessing) return;
     setIsRetryingPromotion(true);
+    setPendingPromotionError(null);
     try {
-      await runPromotionConfirms(pendingPromotionHistory, pendingPromotionStudents);
+      const queued = pendingPromotionSync(readPendingPayloads());
+      if (queued.pending) {
+        const res = await retryPendingCloudConfirms({ isManual: true });
+        const remaining = pendingPromotionSync(readPendingPayloads());
+        if (promotionRetryOutcome({ retrySuccess: res.success, remaining }) === 'confirmed') {
+          setPendingPromotionHistory(null);
+          setPendingPromotionStudents(null);
+          setPendingPromotionError(null);
+          setPromotionCloudConfirmed(true);
+        } else {
+          setPendingPromotionError(
+            cloudFailureReasonMessage(res.error, language === 'bn' ? 'bn' : 'en')
+          );
+        }
+      } else if (pendingPromotionHistory && pendingPromotionStudents) {
+        await runPromotionConfirms(pendingPromotionHistory, pendingPromotionStudents);
+      } else {
+        // Nothing queued and no snapshot: already in the cloud.
+        setPendingPromotionError(null);
+        setPromotionCloudConfirmed(true);
+      }
     } catch (err) {
       console.error('Promotion cloud retry failed:', err);
-      setPendingPromotionError(PROMOTION_CLOUD_FAILURE_MESSAGE);
+      setPendingPromotionError(
+        cloudFailureReasonMessage(err instanceof Error ? err.message : String(err), language === 'bn' ? 'bn' : 'en')
+      );
     } finally {
       setIsRetryingPromotion(false);
     }
   };
+
+  const retryButtonLabel = isRetryingPromotion
+    ? (language === 'bn' ? 'cloud-এ পাঠানো হচ্ছে…' : 'Sending to cloud…')
+    : RETRY_LABEL;
 
   // Handle final execution of promotion
   const handleExecutePromotion = async () => {
@@ -522,14 +572,31 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                   failed — it sits queued, applied on this device only.
                   Retry re-confirms the same records, never re-runs the
                   promotion. */}
-              {pendingPromotionHistory && pendingPromotionError && (
+              {promotionSyncPending && (
                 <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
                   <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0 leading-relaxed">
-                    <p className="font-semibold">{pendingPromotionError}</p>
-                    <p className="text-amber-800">{language === 'bn' ? 'প্রমোশনটি এই ডিভাইসে সংরক্ষিত আছে — cloud-এ যায়নি।' : 'The promotion is saved on this device — it has not reached the cloud yet.'}</p>
+                    <p className="font-semibold">
+                      {isRetryingPromotion
+                        ? (language === 'bn' ? 'প্রমোশনের তথ্য cloud-এ পাঠানো হচ্ছে… একটু অপেক্ষা করুন, পেজ বন্ধ করবেন না।' : 'Sending the promotion to the cloud… please wait, do not close this page.')
+                        : (pendingPromotionError || (language === 'bn' ? 'প্রমোশনের তথ্য এই ডিভাইসে সংরক্ষিত হয়েছে, কিন্তু cloud-এ যায়নি।' : 'The promotion is saved on this device — it has not reached the cloud yet.'))}
+                    </p>
+                    <p className="text-amber-800">
+                      {language === 'bn'
+                        ? `অপেক্ষমাণ: ${queuedPromotion.recordCount}টি তথ্য শুধু এই ডিভাইসে আছে। লগআউট করবেন না, তথ্য মুছবেন না।`
+                        : `Waiting: ${queuedPromotion.recordCount} record(s) are only on this device. Do not sign out or clear data.`}
+                    </p>
                   </div>
-                  <button type="button" onClick={retryPromotionSave} disabled={isRetryingPromotion} className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed">{RETRY_LABEL}</button>
+                  <button type="button" onClick={retryPromotionSave} disabled={isRetryingPromotion} className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5">
+                    {isRetryingPromotion && <RefreshCw size={12} className="animate-spin" />}
+                    {retryButtonLabel}
+                  </button>
+                </div>
+              )}
+              {!promotionSyncPending && promotionCloudConfirmed && (
+                <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2.5">
+                  <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+                  <span>{language === 'bn' ? 'প্রমোশনের তথ্য cloud-এ গেছে ✓' : 'Promotion data reached the cloud ✓'}</span>
                 </div>
               )}
               {/* Configuration Panel */}
@@ -1217,14 +1284,25 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
             {/* Job 7: honest sync state — the promotion applied on this
                 device at once; the green cloud confirmation appears
                 only when both background confirms land. */}
-            {pendingPromotionError ? (
+            {promotionSyncPending ? (
               <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs text-left flex items-start gap-2">
                 <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0 leading-relaxed">
-                  <p className="font-semibold">{pendingPromotionError}</p>
-                  <p className="text-amber-800">{language === 'bn' ? 'প্রমোশনটি এই ডিভাইসে সংরক্ষিত আছে — cloud-এ যায়নি।' : 'The promotion is saved on this device — it has not reached the cloud yet.'}</p>
+                  <p className="font-semibold">
+                    {isRetryingPromotion
+                      ? (language === 'bn' ? 'প্রমোশনের তথ্য cloud-এ পাঠানো হচ্ছে… একটু অপেক্ষা করুন।' : 'Sending the promotion to the cloud… please wait.')
+                      : (pendingPromotionError || (language === 'bn' ? 'প্রমোশনের তথ্য এই ডিভাইসে সংরক্ষিত হয়েছে, কিন্তু cloud-এ যায়নি।' : 'The promotion is saved on this device — it has not reached the cloud yet.'))}
+                  </p>
+                  <p className="text-amber-800">
+                    {language === 'bn'
+                      ? `অপেক্ষমাণ: ${queuedPromotion.recordCount}টি তথ্য শুধু এই ডিভাইসে আছে।`
+                      : `Waiting: ${queuedPromotion.recordCount} record(s) are only on this device.`}
+                  </p>
                 </div>
-                <button type="button" onClick={retryPromotionSave} disabled={isRetryingPromotion} className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed">{RETRY_LABEL}</button>
+                <button type="button" onClick={retryPromotionSave} disabled={isRetryingPromotion} className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5">
+                  {isRetryingPromotion && <RefreshCw size={12} className="animate-spin" />}
+                  {retryButtonLabel}
+                </button>
               </div>
             ) : promotionCloudConfirmed ? (
               <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-xs font-semibold flex items-center gap-2">
