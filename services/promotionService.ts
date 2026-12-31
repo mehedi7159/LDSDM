@@ -5,20 +5,116 @@
  */
 
 import { Student, SchoolClass, Subject, MarkRecord, GradingSystem, DEFAULT_GRADING_SYSTEM } from '../types';
-import { 
-  StudentPromotionItem, 
-  StudentExamPerformance, 
-  PromotionSessionConfig, 
-  PromotionAction, 
+import {
+  StudentPromotionItem,
+  StudentExamPerformance,
+  PromotionSessionConfig,
+  PromotionAction,
+  PromotionBlock,
   RollAssignmentMode,
-  PromotionHistoryRecord 
+  PromotionHistoryRecord
 } from '../types/promotion';
-import { buildStudentId, collectTakenStudentIds, nextAdmissionStudentId, studentIdChangePatch } from './studentIdRule';
+import { academicYearLabel, buildStudentId, collectTakenStudentIds, inferIdAcademicYear, nextAdmissionStudentId, studentIdChangePatch, studentIdYearEntries } from './studentIdRule';
 import { calculateStudentExamSummary } from './gradingEngine';
 import { compareMeritOrder, compareMeritScore } from './meritOrder';
 import { logAuditEvent } from './auditLog';
 
 export const CANONICAL_PRIMARY_INSTITUTION_ID = 'inst_madrasah_primary';
+
+/**
+ * Promotion eligibility (Sagor, 31 Dec 2026): one promotion per
+ * student per target academic year. A student promoted Play ->
+ * Class 1 for 2027 is now IN Class 1, so a plain "everyone in the
+ * source class" list offered them again for Class 1 -> Class 2 and
+ * "All Students" moved them a second time. The list, the batch
+ * buttons and executeClassPromotion all consult this one guard.
+ *
+ * Already placed for the target year is read from three markers,
+ * any one is enough: the promotion history (a PROMOTE/RETAIN/
+ * GRADUATE entry for that target year), the student's
+ * academicYearId, and the year carried by their current ID /
+ * idYearHistory (a 2027 ID means the 2027 placement is done, even
+ * if the history record has not synced to this device).
+ */
+export function promotionBlockForStudent(
+  student: Student,
+  params: {
+    targetAcademicYear?: string | null;
+    promotionHistory?: PromotionHistoryRecord[];
+    performance?: StudentExamPerformance;
+    examSelected?: boolean;
+  },
+): PromotionBlock | null {
+  const targetYear = academicYearLabel(params.targetAcademicYear);
+  if (targetYear) {
+    const inHistory = (params.promotionHistory || []).some(rec =>
+      academicYearLabel(rec.targetAcademicYear) === targetYear &&
+      (rec.students || []).some(s => s.studentId === student.id && s.action !== 'SKIP'));
+    if (inHistory) return 'already_promoted';
+    if (academicYearLabel(student.academicYearId) === targetYear) return 'already_promoted';
+    const currentIdYear = inferIdAcademicYear(student.studentId);
+    if (currentIdYear === targetYear) return 'already_promoted';
+    const placedYears = studentIdYearEntries(student).map(e => e.academicYear);
+    if (placedYears.includes(targetYear) && currentIdYear === targetYear) return 'already_promoted';
+  }
+
+  const perf = params.performance;
+  if (params.examSelected && perf && (perf.totalSubjectCount ?? 0) > 0) {
+    // Did not sit: absences actually recorded in more than 3
+    // subjects (the existing absent rule). Missing records alone
+    // never prove absence — entry may just be incomplete.
+    if ((perf.explicitAbsentCount ?? 0) > 3) return 'did_not_sit';
+    if ((perf.enteredSubjectCount ?? 0) === 0) return 'no_marks_entered';
+  }
+  return null;
+}
+
+/** Students in the list already placed for the target year. */
+export function findAlreadyPromotedStudents(
+  students: Student[],
+  targetAcademicYear: string | null | undefined,
+  promotionHistory: PromotionHistoryRecord[] = [],
+): Student[] {
+  return students.filter(s =>
+    promotionBlockForStudent(s, { targetAcademicYear, promotionHistory }) === 'already_promoted');
+}
+
+/**
+ * Students promoted more than once for the same target academic
+ * year, from the promotion history — the office list for finding
+ * students a double promotion already moved too far. Read-only:
+ * bringing them back is the principal's decision, never automatic.
+ */
+export function findDoublePromotedStudents(
+  promotionHistory: PromotionHistoryRecord[] = [],
+): Array<{
+  studentId: string;
+  studentName: string;
+  targetAcademicYear: string;
+  entries: Array<{ recordId: string; date: string; sourceClass: string; targetClass: string; action: PromotionAction; oldStudentId?: string; newStudentId?: string }>;
+}> {
+  const byKey = new Map<string, ReturnType<typeof findDoublePromotedStudents>[number]>();
+  for (const rec of promotionHistory || []) {
+    const year = academicYearLabel(rec.targetAcademicYear) || rec.targetAcademicYear;
+    for (const s of rec.students || []) {
+      if (s.action === 'SKIP') continue;
+      const key = `${s.studentId}|${year}`;
+      const found = byKey.get(key) || {
+        studentId: s.studentId,
+        studentName: s.studentNameBn || s.studentName,
+        targetAcademicYear: year,
+        entries: [],
+      };
+      found.entries.push({
+        recordId: rec.id, date: rec.date,
+        sourceClass: rec.sourceClass, targetClass: s.targetClass,
+        action: s.action, oldStudentId: s.oldStudentId, newStudentId: s.newStudentId,
+      });
+      byKey.set(key, found);
+    }
+  }
+  return [...byKey.values()].filter(d => d.entries.length > 1);
+}
 
 /**
  * Determine the next class in the academic hierarchy based on order/level
@@ -124,6 +220,14 @@ export function computeClassExamPerformance(
 
     const currentRoll = parseInt(student.roll || student.rollNumber || '9999', 10);
 
+    // Raw entry counts: the summary reads a missing record as
+    // absent, so eligibility needs to know what was actually
+    // recorded (explicit absence vs marks not entered yet).
+    const subjectIds = new Set(classSubjects.map(s => s.id));
+    const ownRecords = examMarks.filter(m => m.studentId === student.id && subjectIds.has(m.subjectId));
+    const explicitAbsentCount = ownRecords.filter(m => m.isAbsent).length;
+    const absentSubjectCount = Object.values(summary.subjectResults).filter(r => r.isAbsent).length;
+
     evaluations.push({
       studentId: student.id,
       totalObtained: summary.totalObtained,
@@ -136,6 +240,10 @@ export function computeClassExamPerformance(
       failedSubjectNames,
       isAbsent: summary.isAllAbsent,
       meritRank: 0,
+      absentSubjectCount,
+      explicitAbsentCount,
+      enteredSubjectCount: ownRecords.length,
+      totalSubjectCount: classSubjects.length,
       currentRoll
     });
   });
@@ -168,7 +276,11 @@ export function computeClassExamPerformance(
       failedSubjectCount: item.failedSubjectCount,
       failedSubjectNames: item.failedSubjectNames,
       isAbsent: item.isAbsent,
-      meritRank: index + 1
+      meritRank: index + 1,
+      absentSubjectCount: item.absentSubjectCount,
+      explicitAbsentCount: item.explicitAbsentCount,
+      enteredSubjectCount: item.enteredSubjectCount,
+      totalSubjectCount: item.totalSubjectCount
     };
   });
 
@@ -187,8 +299,20 @@ export function buildInitialPromotionItems(
   // Only process active/enrolled students (not former students who already left)
   const candidateStudents = students.filter(s => !s.isFormer && s.status !== 'Former');
 
-  const items: StudentPromotionItem[] = candidateStudents.map(student => {
+  const items: StudentPromotionItem[] = candidateStudents.flatMap(student => {
     const perf = performanceMap[student.id];
+    // Eligibility guard (31 Dec 2026): already placed for the
+    // target year, or did not sit the exam — not in the list at
+    // all, so no rule mode or batch button can move them again.
+    const promotionBlock = promotionBlockForStudent(student, {
+      targetAcademicYear: config.targetAcademicYear || config.targetAcademicYearId,
+      promotionHistory: config.promotionHistory,
+      performance: perf,
+      examSelected: !!config.examId && config.examId !== 'none',
+    }) || undefined;
+    if (promotionBlock === 'already_promoted' || promotionBlock === 'did_not_sit') {
+      return [];
+    }
     let action: PromotionAction = 'PROMOTE';
     let selected = true;
 
@@ -218,9 +342,16 @@ export function buildInitialPromotionItems(
       }
     }
 
+    // No marks entered at all: stay listed and flagged, but no
+    // rule mode auto-promotes — the principal decides by hand.
+    if (promotionBlock === 'no_marks_entered') {
+      action = 'SKIP';
+      selected = false;
+    }
+
     const currentRoll = student.roll || student.rollNumber || '';
 
-    return {
+    return [{
       studentId: student.id,
       student,
       sourceClassLevel: config.sourceClassLevel,
@@ -232,8 +363,9 @@ export function buildInitialPromotionItems(
       newRoll: currentRoll,
       action,
       selected,
-      examSummary: perf
-    };
+      examSummary: perf,
+      promotionBlock
+    }];
   });
 
   // Calculate initial roll numbers based on mode
@@ -311,12 +443,14 @@ export function executeClassPromotion(
     academicYear: string;
     targetAcademicYear: string;
     actor: { uid: string; email: string; name?: string };
+    promotionHistory?: PromotionHistoryRecord[];
   }
 ): {
   updatedStudents: Student[];
   historyRecord: PromotionHistoryRecord;
   stats: { totalPromoted: number; totalRetained: number; totalGraduated: number; totalSkipped: number };
   idWarnings: string[];
+  skippedWarnings: string[];
 } {
   const now = new Date().toISOString();
   const today = now.split('T')[0];
@@ -330,6 +464,7 @@ export function executeClassPromotion(
 
   const historyStudents: PromotionHistoryRecord['students'] = [];
   const idWarnings: string[] = [];
+  const skippedWarnings: string[] = [];
 
   // Student ID rule (Sagor, 30 Dec 2026): promotion re-assigns the
   // public ID as year+class+roll for the target academic year.
@@ -380,6 +515,28 @@ export function executeClassPromotion(
     }
 
     const { action, newRoll, targetClassLevel, targetClassId, targetSectionId, targetAcademicYearId, examSummary } = promotion;
+
+    // Eligibility guard, enforced here too so no stale screen or
+    // batch button can move a student twice in one target year,
+    // or promote a student who did not sit the exam. A manual
+    // decision on a no-marks-entered student still goes through.
+    if (action === 'PROMOTE' || action === 'RETAIN' || action === 'GRADUATE') {
+      const block = promotion.promotionBlock === 'no_marks_entered'
+        ? null
+        : promotionBlockForStudent(student, {
+            targetAcademicYear: sessionConfig.targetAcademicYear,
+            promotionHistory: sessionConfig.promotionHistory,
+            performance: examSummary,
+            examSelected: !!sessionConfig.examId && sessionConfig.examId !== 'none',
+          });
+      if (block === 'already_promoted' || block === 'did_not_sit') {
+        totalSkipped++;
+        skippedWarnings.push(block === 'already_promoted'
+          ? `${student.nameBn || student.name}: ${sessionConfig.targetAcademicYear} শিক্ষাবর্ষে ইতিমধ্যে প্রমোশন পেয়েছে — আবার প্রমোশন দেওয়া হয়নি।`
+          : `${student.nameBn || student.name}: পরীক্ষা দেয়নি (৩-এর বেশি বিষয়ে অনুপস্থিত) — প্রমোশন দেওয়া হয়নি।`);
+        return student;
+      }
+    }
 
     if (action === 'PROMOTE') {
       totalPromoted++;
@@ -497,14 +654,16 @@ export function executeClassPromotion(
     promotedBy: sessionConfig.actor.name || sessionConfig.actor.email || 'Admin',
     promotedByEmail: sessionConfig.actor.email,
     students: historyStudents,
-    idWarnings: idWarnings.length ? idWarnings : undefined
+    idWarnings: idWarnings.length ? idWarnings : undefined,
+    skippedWarnings: skippedWarnings.length ? skippedWarnings : undefined
   };
 
   return {
     updatedStudents,
     historyRecord,
     stats: { totalPromoted, totalRetained, totalGraduated, totalSkipped },
-    idWarnings
+    idWarnings,
+    skippedWarnings
   };
 }
 

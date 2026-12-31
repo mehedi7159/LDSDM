@@ -10,12 +10,15 @@ import {
   PromotionSessionConfig,
   PromotionHistoryRecord 
 } from '../types/promotion';
-import { 
-  getNextClass, 
-  computeClassExamPerformance, 
-  buildInitialPromotionItems, 
-  recalculateRollNumbers, 
-  executeClassPromotion 
+import {
+  getNextClass,
+  computeClassExamPerformance,
+  buildInitialPromotionItems,
+  recalculateRollNumbers,
+  executeClassPromotion,
+  findAlreadyPromotedStudents,
+  findDoublePromotedStudents,
+  promotionBlockForStudent
 } from '../services/promotionService';
 import { formatNumber, formatSafeDate } from '../services/utils';
 import { showSecondName } from '../services/displayNames';
@@ -203,6 +206,8 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
       targetClassLevel: targetClass === 'GRADUATE' ? (language === 'bn' ? 'সমাপনী সম্পন্ন' : 'Graduated') : targetClass,
       examId: examId !== 'none' ? examId : undefined,
       targetAcademicYearId: targetAcademicYear,
+      targetAcademicYear,
+      promotionHistory,
       ruleMode,
       minGpa,
       maxFailedSubjects,
@@ -217,7 +222,29 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
     );
 
     setPromotionItems(items);
-  }, [sourceClass, targetClass, targetAcademicYear, examId, ruleMode, minGpa, maxFailedSubjects, classStudents, performanceMap, classes, language]);
+  }, [sourceClass, targetClass, targetAcademicYear, examId, ruleMode, minGpa, maxFailedSubjects, classStudents, performanceMap, classes, language, promotionHistory]);
+
+  // Eligibility (31 Dec 2026): who was kept OUT of the list and
+  // why, so the office sees the guard working instead of wondering
+  // where a student went. Double-promoted = history shows the same
+  // student moved twice for one target year (needs the principal's
+  // decision to bring back — never auto-reversed here).
+  const excludedStudents = useMemo(() => {
+    const alreadyPromoted = findAlreadyPromotedStudents(classStudents, targetAcademicYear, promotionHistory);
+    const alreadyIds = new Set(alreadyPromoted.map(s => s.id));
+    const didNotSit = classStudents.filter(s =>
+      !alreadyIds.has(s.id) &&
+      promotionBlockForStudent(s, {
+        targetAcademicYear, promotionHistory,
+        performance: performanceMap[s.id],
+        examSelected: examId !== 'none',
+      }) === 'did_not_sit');
+    return { alreadyPromoted, didNotSit };
+  }, [classStudents, targetAcademicYear, promotionHistory, performanceMap, examId]);
+  const doublePromoted = useMemo(
+    () => findDoublePromotedStudents(promotionHistory),
+    [promotionHistory]
+  );
 
   // Handle re-calculating roll numbers when roll mode changes
   const handleRollModeChange = (mode: RollAssignmentMode) => {
@@ -256,6 +283,9 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
   const handlePromoteAllPassed = () => {
     setPromotionItems(prev => {
       const updated = prev.map(item => {
+        // Batch buttons never move a flagged student (no marks
+        // entered) — that decision is taken one by one, by hand.
+        if (item.promotionBlock) return item;
         const isPassed = item.examSummary ? item.examSummary.isPassed : true;
         const targetAction: PromotionAction = targetClass === 'GRADUATE' ? 'GRADUATE' : 'PROMOTE';
         return {
@@ -272,7 +302,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
   const handlePromoteAll = () => {
     setPromotionItems(prev => {
       const targetAction: PromotionAction = targetClass === 'GRADUATE' ? 'GRADUATE' : 'PROMOTE';
-      const updated = prev.map(item => ({
+      const updated = prev.map(item => item.promotionBlock ? item : ({
         ...item,
         action: targetAction,
         selected: true
@@ -284,7 +314,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
   // Batch action: Retain All
   const handleRetainAll = () => {
     setPromotionItems(prev => {
-      const updated = prev.map(item => ({
+      const updated = prev.map(item => item.promotionBlock ? item : ({
         ...item,
         action: 'RETAIN' as PromotionAction,
         selected: false
@@ -475,7 +505,8 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
           examName: selectedExam ? selectedExam.name : undefined,
           academicYear: schoolProfile.academicYear || String(new Date().getFullYear()),
           targetAcademicYear: targetAcademicYear || String(new Date().getFullYear() + 1),
-          actor
+          actor,
+          promotionHistory
         }
       );
 
@@ -818,6 +849,44 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                 </div>
               </div>
 
+              {/* Eligibility guard (31 Dec 2026): one promotion per
+                  student per target year; did-not-sit students are
+                  not listed. Say who was kept out and why. */}
+              {(excludedStudents.alreadyPromoted.length > 0 || excludedStudents.didNotSit.length > 0 || doublePromoted.length > 0) && (
+                <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
+                  <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                  <div className="flex-1 min-w-0 leading-relaxed space-y-1">
+                    {excludedStudents.alreadyPromoted.length > 0 && (
+                      <p>
+                        <span className="font-semibold">
+                          {language === 'bn'
+                            ? `${formatNumber(excludedStudents.alreadyPromoted.length, language)} জন এই শিক্ষাবর্ষে (${formatNumber(targetAcademicYear, language)}) ইতিমধ্যে প্রমোশন পেয়েছে — তালিকায় রাখা হয়নি, আবার প্রমোশন হবে না: `
+                            : `${excludedStudents.alreadyPromoted.length} student(s) already promoted for ${targetAcademicYear} — kept out of this list: `}
+                        </span>
+                        {excludedStudents.alreadyPromoted.map(s => (language === 'bn' && s.nameBn) || s.name).join(', ')}
+                      </p>
+                    )}
+                    {excludedStudents.didNotSit.length > 0 && (
+                      <p>
+                        <span className="font-semibold">
+                          {language === 'bn'
+                            ? `${formatNumber(excludedStudents.didNotSit.length, language)} জন পরীক্ষা দেয়নি (৩-এর বেশি বিষয়ে অনুপস্থিত) — তালিকায় রাখা হয়নি: `
+                            : `${excludedStudents.didNotSit.length} student(s) did not sit the exam — kept out of this list: `}
+                        </span>
+                        {excludedStudents.didNotSit.map(s => (language === 'bn' && s.nameBn) || s.name).join(', ')}
+                      </p>
+                    )}
+                    {doublePromoted.length > 0 && (
+                      <p className="font-semibold text-rose-800">
+                        {language === 'bn'
+                          ? `সতর্কতা: ${formatNumber(doublePromoted.length, language)} জন একই শিক্ষাবর্ষে দুইবার প্রমোশন পেয়েছে বলে ইতিহাসে দেখা যাচ্ছে — ${doublePromoted.map(d => `${d.studentName} (${formatNumber(d.targetAcademicYear, language)})`).join(', ')}। ফিরিয়ে আনার সিদ্ধান্ত অধ্যক্ষের, নিজে থেকে বদলানো হয়নি।`
+                          : `Warning: ${doublePromoted.length} student(s) show two promotions for one academic year in history — ${doublePromoted.map(d => `${d.studentName} (${d.targetAcademicYear})`).join(', ')}. Bringing them back needs the principal's decision; nothing was auto-reversed.`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Summary Stats Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-xs">
                 <div className="bg-white p-3 rounded-xl border border-slate-200">
@@ -1024,7 +1093,12 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
 
                             {/* Result & Fail info */}
                             <td className="py-2.5 px-3 text-center">
-                              {perf && perf.totalFullMarks > 0 ? (
+                              {item.promotionBlock === 'no_marks_entered' ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
+                                  <AlertCircle size={12} />
+                                  <span>{language === 'bn' ? 'নম্বর ওঠেনি — সিদ্ধান্ত বাকি' : 'No marks entered — decision pending'}</span>
+                                </span>
+                              ) : perf && perf.totalFullMarks > 0 ? (
                                 isPassed ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
                                     <CheckCircle2 size={12} />
@@ -1323,6 +1397,15 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
               <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs text-left space-y-1">
                 <p className="font-semibold">{language === 'bn' ? 'আইডি নিয়ে সতর্কতা:' : 'Student ID warnings:'}</p>
                 {(completedRecord.idWarnings || []).map((w, i) => (
+                  <p key={i} className="leading-relaxed">{w}</p>
+                ))}
+              </div>
+            )}
+
+            {(completedRecord.skippedWarnings || []).length > 0 && (
+              <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs text-left space-y-1">
+                <p className="font-semibold">{language === 'bn' ? 'যাদের প্রমোশন দেওয়া হয়নি:' : 'Not promoted:'}</p>
+                {(completedRecord.skippedWarnings || []).map((w, i) => (
                   <p key={i} className="leading-relaxed">{w}</p>
                 ))}
               </div>
