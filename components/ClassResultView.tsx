@@ -6,6 +6,7 @@ import { calculateTotalGPA, formatNumber, getConsolidatedMark, shortenSubjectNam
 import { studentAbsentSubjectCount, studentAppearedInExam, studentCountedInExamResults } from '../services/examPassRate';
 import { compareStudentId } from '../services/marksEntryUx';
 import { compareMeritOrder } from '../services/meritOrder';
+import { selectTabulationStudents } from '../services/tabulationStudents';
 import {
   BENGALI_CAPTURE_CSS,
   captureElementToCanvas,
@@ -278,8 +279,10 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
     }
   };
 
-  const classStudents = students
-    .filter(s => s.classLevel === classLevel && s.status === 'Active' && !s.isFormer);
+  // Past-year exam: rows are that exam's examinees (promotion has
+  // moved them up; current class would read zero — Sagor 31 Dec).
+  const classStudents = selectTabulationStudents(
+    students, marks, subjects, exam, classLevel, schoolProfile.academicYear);
   
   const classSubjectsInThisClass = subjects.filter(s => s.classLevel === classLevel);
   const subjectsAssignedToThisExam = classSubjectsInThisClass.filter(s => s.examIds && s.examIds.includes(exam.id));
@@ -385,7 +388,7 @@ export const ClassResultView: React.FC<Props> = ({ exam, classLevel }) => {
                {' — '} 
                {language === 'bn' ? (t(`cls_${classLevel.replace(' ', '')}` as any) || classLevel) : classLevel} 
                {' ('}
-               {t('academicYear')}: {formatNumber(schoolProfile.academicYear, language)}
+               {t('academicYear')}: {formatNumber(exam.academicYear || schoolProfile.academicYear, language)}
                {')'}
              </p>
              

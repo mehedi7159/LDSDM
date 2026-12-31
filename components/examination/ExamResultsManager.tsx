@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { formatNumber, calculateTotalGPA, calculateGrade } from '../../services/utils';
 import { calcExamPassRate } from '../../services/examPassRate';
+import { examYears, examsForYear, resolveExamSelection } from '../../services/examYearFilter';
 import { printElementAsVectorPdf, sanitizePdfFilename } from '../../services/examPdfExport';
 import { ExamManager } from '../ExamManager';
 import { MarksEntry } from '../MarksEntry';
@@ -97,16 +98,19 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
 
   // Tabulation Sheet exam and class selector
   const [tabulationExamId, setTabulationExamId] = useState<string>(() => exams[0]?.id || '');
+  const [tabulationYear, setTabulationYear] = useState<string | null>(null);
   const [tabulationClass, setTabulationClass] = useState<string>(() => classes[0]?.name || '');
 
   // SMS Modal State
   const [isSmsModalOpen, setIsSmsModalOpen] = useState(false);
   const [smsExamId, setSmsExamId] = useState<string>(() => exams[0]?.id || '');
+  const [smsYear, setSmsYear] = useState<string | null>(null);
   const [smsClass, setSmsClass] = useState<string>(() => classes[0]?.name || '');
   const [smsCopiedNotice, setSmsCopiedNotice] = useState<string | null>(null);
 
   // Analytics filter state (exam itself is the shared selector above)
   const [analyticsClass, setAnalyticsClass] = useState<string>('ALL');
+  const [analyticsYear, setAnalyticsYear] = useState<string | null>(null);
 
   // Real-time KPI Calculations for Step 6 — the SELECTED exam (shared
   // selector), not the first SCHEDULED / MARKS_ENTRY exam: the old rule
@@ -211,9 +215,26 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
     setTimeout(() => setSmsCopiedNotice(null), 3000);
   };
 
-  // Selected exam objects
-  const selectedTabulationExam = exams.find(e => e.id === tabulationExamId) || exams[0];
-  const selectedSmsExam = exams.find(e => e.id === smsExamId) || exams[0];
+  // Selected exam objects. Academic year is chosen before the exam
+  // (Sagor 31 Dec): the exam list holds only that year's exams, and a
+  // year change moves the selection into the new year.
+  const currentYear = schoolProfile?.academicYear;
+  const tabulationSel = resolveExamSelection(exams, tabulationYear, tabulationExamId, currentYear);
+  const smsSel = resolveExamSelection(exams, smsYear, smsExamId, currentYear);
+  const sharedExam = exams.find(e => e.id === selectedExamId);
+  const sharedExamYear = sharedExam ? String(sharedExam.academicYear ?? '').trim() : null;
+  const analyticsSel = resolveExamSelection(
+    exams, analyticsYear ?? sharedExamYear, selectedExamId, currentYear);
+  const pickYear = (
+    year: string,
+    setYear: (y: string) => void,
+    setExamId: (id: string) => void,
+  ) => {
+    setYear(year);
+    setExamId(examsForYear(exams, year)[0]?.id || '');
+  };
+  const selectedTabulationExam = exams.find(e => e.id === tabulationSel.examId);
+  const selectedSmsExam = exams.find(e => e.id === smsSel.examId);
 
   // Students for SMS list in selected class
   const smsClassStudents = useMemo(() => {
@@ -428,14 +449,24 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/80 print:hidden">
               <div className="flex flex-wrap items-center gap-3">
                 <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">{isBn ? 'শিক্ষাবর্ষ:' : 'Academic Year:'}</label>
+                  <select
+                    className="border border-slate-200 rounded-xl p-2 bg-white text-slate-800 text-xs font-semibold min-w-[120px] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                    onChange={(e) => pickYear(e.target.value, setTabulationYear, setTabulationExamId)}
+                    value={tabulationSel.year}
+                  >
+                    {examYears(exams).map(y => <option key={y || 'none'} value={y}>{y ? (isBn ? formatNumber(y, 'bn') : y) : (isBn ? 'বছর দেওয়া নেই' : 'No year')}</option>)}
+                  </select>
+                </div>
+
+                <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">{isBn ? 'পরীক্ষা নির্বাচন:' : 'Select Exam:'}</label>
-                  <select 
+                  <select
                     className="border border-slate-200 rounded-xl p-2 bg-white text-slate-800 text-xs font-semibold min-w-[200px] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                     onChange={(e) => setTabulationExamId(e.target.value)}
-                    value={tabulationExamId}
+                    value={tabulationSel.examId}
                   >
-                    <option value="">{t('selectExam')}</option>
-                    {exams.map(e => <option key={e.id} value={e.id}>{isBn ? (e.nameBn || e.name) : e.name}</option>)}
+                    {examsForYear(exams, tabulationSel.year).map(e => <option key={e.id} value={e.id}>{isBn ? (e.nameBn || e.name) : e.name}</option>)}
                   </select>
                 </div>
 
@@ -546,15 +577,26 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
               )}
 
               {/* Class & Exam selectors */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-3 border-t border-slate-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">{isBn ? 'শিক্ষাবর্ষ:' : 'Academic Year:'}</label>
+                  <select
+                    className="w-full border border-slate-200 rounded-xl p-2 bg-white text-slate-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    onChange={(e) => pickYear(e.target.value, setSmsYear, setSmsExamId)}
+                    value={smsSel.year}
+                  >
+                    {examYears(exams).map(y => <option key={y || 'none'} value={y}>{y ? (isBn ? formatNumber(y, 'bn') : y) : (isBn ? 'বছর দেওয়া নেই' : 'No year')}</option>)}
+                  </select>
+                </div>
+
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">{isBn ? 'পরীক্ষা নির্বাচন:' : 'Exam:'}</label>
-                  <select 
+                  <select
                     className="w-full border border-slate-200 rounded-xl p-2 bg-white text-slate-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500"
                     onChange={(e) => setSmsExamId(e.target.value)}
-                    value={smsExamId}
+                    value={smsSel.examId}
                   >
-                    {exams.map(e => <option key={e.id} value={e.id}>{isBn ? (e.nameBn || e.name) : e.name}</option>)}
+                    {examsForYear(exams, smsSel.year).map(e => <option key={e.id} value={e.id}>{isBn ? (e.nameBn || e.name) : e.name}</option>)}
                   </select>
                 </div>
 
@@ -603,7 +645,7 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
                   <tbody className="divide-y divide-slate-100 font-medium">
                     {smsClassStudents.map(student => {
                       const classSubjects = subjects.filter(s => s.classLevel === student.classLevel);
-                      const res = calculateTotalGPA(classSubjects, marks, student.id, smsExamId, student.group, exams);
+                      const res = calculateTotalGPA(classSubjects, marks, student.id, smsSel.examId, student.group, exams);
                       const phone = student.guardianPhone || '';
                       
                       // Bangla SMS text preview for student
@@ -703,13 +745,24 @@ export const ExamResultsManager: React.FC<ExamResultsManagerProps> = ({
             <div className="bg-white p-4 rounded-3xl border border-slate-200 flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
                 <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">{isBn ? 'শিক্ষাবর্ষ:' : 'Academic Year:'}</label>
+                  <select
+                    className="border border-slate-200 rounded-xl p-2 bg-white text-slate-800 text-xs font-semibold min-w-[120px] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
+                    onChange={(e) => pickYear(e.target.value, setAnalyticsYear, setSelectedExamId)}
+                    value={analyticsSel.year}
+                  >
+                    {examYears(exams).map(y => <option key={y || 'none'} value={y}>{y ? (isBn ? formatNumber(y, 'bn') : y) : (isBn ? 'বছর দেওয়া নেই' : 'No year')}</option>)}
+                  </select>
+                </div>
+
+                <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">{isBn ? 'বিশ্লেষণ পরীক্ষা:' : 'Analysis Exam:'}</label>
-                  <select 
+                  <select
                     className="border border-slate-200 rounded-xl p-2 bg-white text-slate-800 text-xs font-semibold min-w-[200px] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-ring)]"
                     onChange={(e) => setSelectedExamId(e.target.value)}
-                    value={selectedExamId}
+                    value={analyticsSel.examId}
                   >
-                    {exams.map(e => <option key={e.id} value={e.id}>{isBn ? (e.nameBn || e.name) : e.name}</option>)}
+                    {examsForYear(exams, analyticsSel.year).map(e => <option key={e.id} value={e.id}>{isBn ? (e.nameBn || e.name) : e.name}</option>)}
                   </select>
                 </div>
 
