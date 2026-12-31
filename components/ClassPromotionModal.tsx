@@ -31,6 +31,8 @@ import { RETRY_LABEL } from '../services/cloudConfirm';
 import { pendingPromotionSync, cloudFailureReasonMessage, promotionRetryOutcome } from '../services/promotionSync';
 import { readPendingPayloads } from '../services/payloadQueue';
 import { Button } from './ui/Button';
+import { SortableHeader } from './ui/SortableHeader';
+import { nextSort, sortRowsByNumber, type SortState } from '../services/sortableList';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { PromotionGazetteModal } from './PromotionGazetteModal';
 import { 
@@ -118,6 +120,9 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
   // Search & Filter inside promotion table
   const [tableSearch, setTableSearch] = useState('');
   const [filterAction, setFilterAction] = useState<'all' | 'promoted' | 'retained' | 'passed' | 'failed'>('all');
+  // Display-only header sorting (Sagor, 31 Dec 2026): rank, current
+  // roll, new roll. Null = the list's original order, unchanged.
+  const [tableSort, setTableSort] = useState<SortState<'rank' | 'roll' | 'newRoll'> | null>(null);
 
   // Form configuration state
   const [sourceClass, setSourceClass] = useState<string>('');
@@ -370,7 +375,7 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
 
   // Filtered list of students for display
   const displayItems = useMemo(() => {
-    return promotionItems.filter(item => {
+    const filtered = promotionItems.filter(item => {
       // Action/Status filter
       if (filterAction === 'promoted' && item.action !== 'PROMOTE') return false;
       if (filterAction === 'retained' && item.action !== 'RETAIN') return false;
@@ -389,7 +394,21 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
         (item.newRoll && item.newRoll.includes(term))
       );
     });
-  }, [promotionItems, filterAction, tableSearch]);
+    // Sorting only reorders the rows on screen — promotionItems,
+    // selection and roll assignment are never touched by it.
+    if (!tableSort) return filtered;
+    const valueOf = (item: StudentPromotionItem) =>
+      tableSort.key === 'rank'
+        ? item.examSummary?.meritRank
+        : tableSort.key === 'roll'
+          ? item.currentRoll
+          : item.action === 'PROMOTE'
+            ? item.newRoll
+            : item.action === 'RETAIN'
+              ? item.currentRoll
+              : undefined;
+    return sortRowsByNumber(filtered, valueOf, tableSort.dir);
+  }, [promotionItems, filterAction, tableSearch, tableSort]);
 
   // Plain-language confirm failures (31 Dec 2026): the REAL reason —
   // permission, offline, timeout, signed-out — in simple words, not
@@ -1120,14 +1139,14 @@ export const ClassPromotionModal: React.FC<ClassPromotionModalProps> = ({
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-100/90 text-slate-700 font-semibold border-b border-slate-200 uppercase tracking-wider">
-                        <th className="py-3 px-3 text-center w-12">{language === 'bn' ? 'মেধা' : 'Rank'}</th>
-                        <th className="py-3 px-3 w-16 text-center">{language === 'bn' ? 'রোল' : 'Roll'}</th>
+                        <SortableHeader label={language === 'bn' ? 'মেধা' : 'Rank'} sortKey="rank" sort={tableSort} onSort={key => setTableSort(prev => nextSort(prev, key))} isBn={language === 'bn'} className="py-3 px-3 text-center w-12" />
+                        <SortableHeader label={language === 'bn' ? 'রোল' : 'Roll'} sortKey="roll" sort={tableSort} onSort={key => setTableSort(prev => nextSort(prev, key))} isBn={language === 'bn'} className="py-3 px-3 w-16 text-center" />
                         <th className="py-3 px-4">{language === 'bn' ? 'শিক্ষার্থীর নাম' : 'Student Name'}</th>
                         <th className="py-3 px-3 text-center">{language === 'bn' ? 'মোট প্রাপ্ত' : 'Obtained'}</th>
                         <th className="py-3 px-3 text-center">{language === 'bn' ? 'GPA ও গ্রেড' : 'GPA & Grade'}</th>
                         <th className="py-3 px-3 text-center">{language === 'bn' ? 'ফলাফল' : 'Result'}</th>
                         <th className="py-3 px-4 text-center">{language === 'bn' ? 'উত্তরণ পদক্ষেপ (Action)' : 'Promotion Action'}</th>
-                        <th className="py-3 px-3 text-center w-24 bg-emerald-50/70 text-emerald-900">{language === 'bn' ? 'নতুন রোল' : 'New Roll'}</th>
+                        <SortableHeader label={language === 'bn' ? 'নতুন রোল' : 'New Roll'} sortKey="newRoll" sort={tableSort} onSort={key => setTableSort(prev => nextSort(prev, key))} isBn={language === 'bn'} className="py-3 px-3 text-center w-24 bg-emerald-50/70 text-emerald-900" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
