@@ -109,7 +109,7 @@ export function SeatPlanMasterPrint(props: SeatPlanMasterPrintProps) {
           {isBn ? 'রোল' : 'Roll'} {getStudentRoll(st) || '—'} · {classLabel}
         </div>
         <div className="text-[10px] text-slate-500 font-semibold leading-tight">
-          ID: {(st.studentId || '').trim() || '—'}
+          ID: {String(st.studentId || '').trim() || '—'}
         </div>
       </td>
     );
@@ -336,7 +336,7 @@ export function SeatPlanMasterPrint(props: SeatPlanMasterPrintProps) {
                         {classLabelById.get(u.classId) || st.classLevel || '—'}
                       </td>
                       <td className="border border-slate-800 px-2 py-1 text-center text-xs font-semibold text-slate-800">
-                        {(st.studentId || '').trim() || '—'}
+                        {String(st.studentId || '').trim() || '—'}
                       </td>
                     </tr>
                   );

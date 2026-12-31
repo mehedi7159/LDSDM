@@ -32,7 +32,7 @@ export interface DueHistory {
 }
 
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
-const toAsciiDigits = (s: string) => s.replace(/[০-৯]/g, ch => String(BN_DIGITS.indexOf(ch)));
+const toAsciiDigits = (s: string) => String(s || '').replace(/[০-৯]/g, ch => String(BN_DIGITS.indexOf(ch)));
 
 const BN_MONTH_PREFIX: Array<[string, string]> = [
   ['জানু', '01'], ['ফেব', '02'], ['মার্চ', '03'], ['এপ্রি', '04'],
@@ -58,7 +58,7 @@ export function normalizeFeeMonth(tx: { feeMonth?: string; date?: string }): str
   const ym = ascii.match(/(\d{4})/);
   const pref = BN_MONTH_PREFIX.find(([p]) => fm.startsWith(p));
   if (ym && pref) return `${ym[1]}-${pref[1]}`;
-  return (tx.date || '').slice(0, 7);
+  return String(tx.date || '').slice(0, 7);
 }
 
 /** Finished months ending before asOfMonth, oldest first. */

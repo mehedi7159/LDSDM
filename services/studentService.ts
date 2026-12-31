@@ -225,18 +225,18 @@ export function filterStudents(
   if (options.searchTerm && options.searchTerm.trim().length > 0) {
     const q = options.searchTerm.trim().toLowerCase();
     list = list.filter(s => {
-      const name = (s.name || '').toLowerCase();
+      const name = String(s.name || '').toLowerCase();
       const nameBn = (s.nameBn || '');
-      const studentId = (s.studentId || '').toLowerCase();
+      const studentId = String(s.studentId || '').toLowerCase();
       // Previous IDs stay searchable after a promotion re-assigns
       // the ID (30 Dec 2026 rule) — office slips still carry them.
       const previousIds = studentIdHistoryOf(s).join(' ').toLowerCase();
-      const studentCode = (s.studentCode || '').toLowerCase();
-      const admissionNumber = (s.admissionNumber || '').toLowerCase();
-      const roll = (s.roll || s.rollNumber || '').toLowerCase();
-      const father = (s.fatherName || '').toLowerCase();
-      const guardian = (s.guardianName || '').toLowerCase();
-      const phone = (s.guardianPhone || '').toLowerCase();
+      const studentCode = String(s.studentCode || '').toLowerCase();
+      const admissionNumber = String(s.admissionNumber || '').toLowerCase();
+      const roll = String(s.roll || s.rollNumber || '').toLowerCase();
+      const father = String(s.fatherName || '').toLowerCase();
+      const guardian = String(s.guardianName || '').toLowerCase();
+      const phone = String(s.guardianPhone || '').toLowerCase();
 
       return (
         name.includes(q) ||
@@ -348,7 +348,7 @@ export function buildCreateStudentPayload(
   // name after normalizing, views fall back to `name` anyway (stored
   // students without nameBn already render fine). A genuinely different
   // nameBn (English name + Bangla nameBn) is still stored.
-  const storedNameBn = showSecondName(input.name, input.nameBn) ? input.nameBn?.trim() : undefined;
+  const storedNameBn = showSecondName(input.name, input.nameBn) ? String(input.nameBn || '').trim() : undefined;
 
   const student: Student = stripUndefinedValues({
     ...input,
@@ -408,7 +408,7 @@ export function buildUpdateStudentPayload(
     ...merged,
     id: existing.id,
     // Name doubling (see create builder): drop a redundant nameBn.
-    nameBn: showSecondName(merged.name, merged.nameBn) ? merged.nameBn?.trim() : undefined,
+    nameBn: showSecondName(merged.name, merged.nameBn) ? String(merged.nameBn || '').trim() : undefined,
     isFormer,
     updatedAt: now,
     updatedBy: actor?.uid || 'system'

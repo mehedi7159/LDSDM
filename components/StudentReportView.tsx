@@ -59,8 +59,8 @@ export const StudentReportView: React.FC = () => {
       if (selectedStatus !== 'all' && s.status?.toLowerCase() !== selectedStatus) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchName = (s.name || '').toLowerCase().includes(q);
-        const matchId = (s.studentId || '').toLowerCase().includes(q);
+        const matchName = String(s.name || '').toLowerCase().includes(q);
+        const matchId = String(s.studentId || '').toLowerCase().includes(q);
         const matchRoll = String(s.roll || '').toLowerCase().includes(q);
         if (!matchName && !matchId && !matchRoll) return false;
       }

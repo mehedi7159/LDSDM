@@ -92,7 +92,7 @@ export function calculateSingleStudentDue(
     if (tx.type === 'INCOME' && tx.studentId && (tx.studentId === student.id || tx.studentId === student.studentId)) {
       totalPaidLifetime += Number(tx.amount) || 0;
 
-      const txDateMonth = (tx.date || '').slice(0, 7);
+      const txDateMonth = String(tx.date || '').slice(0, 7);
       if (tx.feeMonth === currentMonthStr || txDateMonth === currentMonthStr) {
         paidThisMonth += Number(tx.amount) || 0;
       }
@@ -281,9 +281,9 @@ export function resolveAgingStartMonth(
   fallbackStartMonth?: string,
   asOfMonth?: string
 ): string | null {
-  const adm = (student.admissionDate || '').slice(0, 7);
+  const adm = String(student.admissionDate || '').slice(0, 7);
   if (YYYY_MM.test(adm)) return adm;
-  const created = (student.createdAt || '').slice(0, 7);
+  const created = String(student.createdAt || '').slice(0, 7);
   if (YYYY_MM.test(created)) return created;
   const paid = (paidMonths || []).filter(m => YYYY_MM.test(m)).sort();
   if (paid.length > 0) return paid[0];
@@ -321,7 +321,7 @@ export function calculateFeeAging(
   // Months before the start month never enter aging.
   const start = resolveAgingStartMonth(
     student,
-    myTx.map(tx => (tx.feeMonth || (tx.date || '').slice(0, 7))),
+    myTx.map(tx => (tx.feeMonth || String(tx.date || '').slice(0, 7))),
     fallbackStartMonth,
     asOf
   );
@@ -335,8 +335,8 @@ export function calculateFeeAging(
   if (finished.length === 0) {
     // Admitted this month: only a current-month due can exist.
     const curPaid = myTx.reduce((s, tx) => {
-      const fm = (tx.feeMonth || '').slice(0, 7);
-      const dm = (tx.date || '').slice(0, 7);
+      const fm = String(tx.feeMonth || '').slice(0, 7);
+      const dm = String(tx.date || '').slice(0, 7);
       if (fm === asOf || (!YYYY_MM.test(fm) && dm === asOf)) return s + (Number(tx.amount) || 0);
       return s;
     }, 0);
@@ -349,8 +349,8 @@ export function calculateFeeAging(
   let unallocated = 0;
   myTx.forEach(tx => {
     const amt = Number(tx.amount) || 0;
-    const fm = (tx.feeMonth || '').slice(0, 7);
-    const dm = (tx.date || '').slice(0, 7);
+    const fm = String(tx.feeMonth || '').slice(0, 7);
+    const dm = String(tx.date || '').slice(0, 7);
     if (YYYY_MM.test(fm)) {
       if (paid.has(fm)) paid.set(fm, paid.get(fm)! + amt);
       else if (fm === asOf) currentPaid += amt;

@@ -76,9 +76,9 @@ export const NoticeBulkEmailModule: React.FC = () => {
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
         const matchName = s.name.toLowerCase().includes(q) || (s.nameBn && s.nameBn.includes(q));
-        const matchRoll = (s.roll || '').includes(q);
-        const matchEmail = (s.guardianEmail || '').toLowerCase().includes(q);
-        const matchFather = (s.fatherName || '').toLowerCase().includes(q);
+        const matchRoll = String(s.roll || '').includes(q);
+        const matchEmail = String(s.guardianEmail || '').toLowerCase().includes(q);
+        const matchFather = String(s.fatherName || '').toLowerCase().includes(q);
         return matchName || matchRoll || matchEmail || matchFather;
       }
       return true;

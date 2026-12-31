@@ -493,7 +493,7 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = memo(({
     if (code) {
       const dup = unifiedStaffList.some(s =>
         s.id !== editingTeacher?.id &&
-        (s.employeeCode || '').trim().toLowerCase() === code.toLowerCase()
+        String(s.employeeCode || '').trim().toLowerCase() === code.toLowerCase()
       );
       if (dup) {
         fieldErrs.employeeCode = isBn ? 'এই কর্মী কোড ইতিমধ্যে ব্যবহৃত হয়েছে' : 'This employee code is already in use';
@@ -507,10 +507,10 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = memo(({
     if (emailVal && !fieldErrs.email) {
       const dupEmail = unifiedStaffList.some(s =>
         s.id !== editingTeacher?.id &&
-        (s.email || '').trim().toLowerCase() === emailVal.toLowerCase()
+        String(s.email || '').trim().toLowerCase() === emailVal.toLowerCase()
       ) || users.some(u =>
         u.id !== editingTeacher?.id &&
-        (u.email || '').trim().toLowerCase() === emailVal.toLowerCase()
+        String(u.email || '').trim().toLowerCase() === emailVal.toLowerCase()
       );
       if (dupEmail) {
         fieldErrs.email = isBn ? 'এই ইমেইল ইতিমধ্যে অন্য স্টাফের সাথে যুক্ত আছে' : 'This email is already linked to another staff member';
@@ -523,10 +523,10 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = memo(({
       } else {
         const dupPhone = unifiedStaffList.some(s =>
           s.id !== editingTeacher?.id &&
-          (s.phone || '').replace(/[^0-9]/g, '') === phoneDigits
+          String(s.phone || '').replace(/[^0-9]/g, '') === phoneDigits
         ) || users.some(u =>
           u.id !== editingTeacher?.id &&
-          (u.phone || '').replace(/[^0-9]/g, '') === phoneDigits
+          String(u.phone || '').replace(/[^0-9]/g, '') === phoneDigits
         );
         if (dupPhone) {
           fieldErrs.phone = isBn ? 'এই মোবাইল নম্বর ইতিমধ্যে অন্য স্টাফের সাথে যুক্ত আছে' : 'This phone number is already linked to another staff member';

@@ -121,7 +121,7 @@ function daysBetween(from: string, to: string): number | null {
 }
 
 export function buildPrincipalDiary(input: PrincipalDiaryInput): PrincipalDiary {
-  const today = (input.today || '').slice(0, 10);
+  const today = String(input.today || '').slice(0, 10);
   const students = (input.students || []).filter(isActiveStudent);
   const classes = input.classes || [];
   const todos: PrincipalDiaryTodo[] = [];
@@ -329,7 +329,7 @@ export function buildPrincipalDiary(input: PrincipalDiaryInput): PrincipalDiary 
     }
     // Debtors the office cannot even phone.
     const unreachableDebtors = dues.entries.filter(e =>
-      e.totalDue > 0 && !(e.profile.student.guardianPhone || '').replace(/\D/g, '').slice(5));
+      e.totalDue > 0 && !String(e.profile.student.guardianPhone || '').replace(/\D/g, '').slice(5));
     if (unreachableDebtors.length > 0) {
       suggestions.push({
         id: 'dues-unreachable', door: 'students',
@@ -341,10 +341,10 @@ export function buildPrincipalDiary(input: PrincipalDiaryInput): PrincipalDiary 
 
   // --- শিক্ষার্থীর অভিভাবক তথ্য ঘাটতি ---------------------------------
   const missingGuardian = students.filter(s =>
-    !(s.guardianPhone || '').replace(/\D/g, '').slice(5)
-    || (!(s.guardianName || '').trim() && !(s.fatherName || '').trim() && !(s.fatherNameBn || '').trim()));
+    !String(s.guardianPhone || '').replace(/\D/g, '').slice(5)
+    || (!String(s.guardianName || '').trim() && !String(s.fatherName || '').trim() && !String(s.fatherNameBn || '').trim()));
   if (missingGuardian.length > 0) {
-    const noPhone = students.filter(s => !(s.guardianPhone || '').replace(/\D/g, '').slice(5)).length;
+    const noPhone = students.filter(s => !String(s.guardianPhone || '').replace(/\D/g, '').slice(5)).length;
     todos.push({
       id: 'students-missing-guardian', priority: 'normal', door: 'students',
       count: missingGuardian.length,
@@ -385,7 +385,7 @@ export function buildPrincipalDiary(input: PrincipalDiaryInput): PrincipalDiary 
   // --- নোটিশের ধারাবাহিকতা (শুধু ডাটা এলে) ------------------------------
   if (input.notices) {
     const latest = input.notices
-      .map(n => (n.createdAt || n.date || '').slice(0, 10))
+      .map(n => String(n.createdAt || n.date || '').slice(0, 10))
       .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
       .sort()
       .pop();
