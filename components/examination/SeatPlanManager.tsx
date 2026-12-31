@@ -643,11 +643,11 @@ export const SeatPlanManager: React.FC = () => {
     if (!q) return true;
     const asciiQ = toAsciiDigits(q);
     return (
-      (s.name || '').toLowerCase().includes(q) ||
-      (s.nameBn || '').includes(search.trim()) ||
-      (s.studentId || '').toLowerCase().includes(q) ||
+      String(s.name || '').toLowerCase().includes(q) ||
+      String(s.nameBn || '').includes(search.trim()) ||
+      String(s.studentId || '').toLowerCase().includes(q) ||
       toAsciiDigits(getStudentRoll(s)).includes(asciiQ) ||
-      (s.classLevel || '').toLowerCase().includes(q)
+      String(s.classLevel || '').toLowerCase().includes(q)
     );
   };
 

@@ -1195,7 +1195,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // "admin tier" check that relied on it fell through to the other
   // conditions. Defined here with the same rule other components
   // compute locally (super_admin, or the owner's email).
-  const isOwnerAdmin = isSuperAdmin || (authUser?.email || adminEmail || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+  const isOwnerAdmin = isSuperAdmin || String(authUser?.email || adminEmail || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
 
 
   // NOTE: `currentRole`, `authContext` and `hasPermission` are derived
@@ -1553,7 +1553,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const currentUser: AppUser | null = React.useMemo(() => {
     if (authUser) {
-      const isOwnerAccount = (authUser.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+      const isOwnerAccount = String(authUser.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
       const realDisplayName = authUser.displayName || (isOwnerAccount ? 'Mehedi Hasan Sagor' : (authUser.email?.split('@')[0] || 'User'));
       const realDisplayNameBn = authUser.displayName || (isOwnerAccount ? 'মেহেদী হাসান সাগর' : (authUser.email?.split('@')[0] || 'ব্যবহারকারী'));
 
@@ -1650,7 +1650,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   // When duplicates match, the record whose designation names the
   // strongest (non-teacher) role wins.
   const linkedStaffRecord = React.useMemo(() => {
-    const email = (currentUser?.email || authUser?.email || '').toLowerCase();
+    const email = String(currentUser?.email || authUser?.email || '').toLowerCase();
     const phone = currentUser?.phone || currentMember?.phone || '';
     const matches = teachers.filter(t =>
       (currentUser?.id && (t.id === currentUser.id || t.userId === currentUser.id)) ||
@@ -1738,7 +1738,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     permission: Permission,
     scope?: { classId?: string; subjectId?: string; studentId?: string }
   ): boolean => {
-    const isOwner = (authUser?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+    const isOwner = String(authUser?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
     if (isSuperAdmin || isOwner || isAdmin || currentUser?.role === 'super_admin') {
       return true;
     }
@@ -1806,12 +1806,12 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
   const deleteAppUser = async (userId: string): Promise<{ success: boolean; message?: string }> => {
     const targetUser = users.find(u => u.id === userId);
-    const email = (targetUser?.email || '').toLowerCase();
+    const email = String(targetUser?.email || '').toLowerCase();
     // Phase 2 parity with deleteTeacher: the same narrowed guard
     // (owner record or own record only) — the old version had NO
     // guard at all, so routing a guarded record here deleted it.
     const adminUid = authUser?.uid;
-    const adminIsOwner = (authUser?.email || adminEmail || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+    const adminIsOwner = String(authUser?.email || adminEmail || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
     const isOwnerTarget = email !== '' && email === SUPER_ADMIN_EMAIL.toLowerCase();
     if (isOwnerTarget || (adminUid && userId === adminUid && adminIsOwner)) {
       return { success: false, message: 'এটা মালিকের অ্যাকাউন্ট, মোছা যাবে না।' };
@@ -1825,14 +1825,14 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const remainingUsers = users.filter(u => u.id !== userId);
     const remainingTeachers = teachers.filter(t =>
       t.id !== userId &&
-      !(email !== '' && (t.email || '').toLowerCase() === email)
+      !(email !== '' && String(t.email || '').toLowerCase() === email)
     );
     // Phase 2 trash-first: the removed user + linked staff snapshots
     // go to the bin in the SAME confirmed delete write.
     const removedUserRecords = users.filter(u => u.id === userId);
     const removedTeacherRecords = teachers.filter(t =>
       t.id === userId ||
-      (email !== '' && (t.email || '').toLowerCase() === email)
+      (email !== '' && String(t.email || '').toLowerCase() === email)
     );
     const trashEntries = dedupeTrashEntries(trashBin, [
       ...removedUserRecords.map(u => ({ id: generateId(), type: 'user', data: u, deletedAt: new Date().toLocaleString(), deletedBy: confirmActorName(), reason: 'user_delete' })),
@@ -1849,7 +1849,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     const removedUserIds = users.filter(u => u.id === userId).map(u => u.id);
     const removedTeacherIds = teachers.filter(t =>
       t.id === userId ||
-      (email !== '' && (t.email || '').toLowerCase() === email)
+      (email !== '' && String(t.email || '').toLowerCase() === email)
     ).map(t => t.id);
     const cloudSync = await confirmDeleteRecordsCloudSync(
       [
@@ -2386,7 +2386,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
           setAdminEmail(user.email);
         }
 
-        const isOwnerAccount = (user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+        const isOwnerAccount = String(user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
         const realName = user.displayName || (isOwnerAccount ? 'Mehedi Hasan Sagor' : (user.email?.split('@')[0] || 'User'));
         const realNameBn = user.displayName || (isOwnerAccount ? 'মেহেদী হাসান সাগর' : (user.email?.split('@')[0] || 'ব্যবহারকারী'));
 
@@ -2399,7 +2399,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
 
         // Synchronize authenticated user profile into app users list (replaces demo names)
         setUsers(prevUsers => {
-          const userEmail = (user.email || '').toLowerCase();
+          const userEmail = String(user.email || '').toLowerCase();
           const existingIdx = prevUsers.findIndex(u => 
             (u.email && u.email.toLowerCase() === userEmail) || u.id === user.uid || (isOwnerAccount && (u.role === 'super_admin' || u.id === 'user_admin_01'))
           );
@@ -6034,7 +6034,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         const tokenResult = await result.user.getIdTokenResult(true);
         const claims = tokenResult.claims || {};
         const role = typeof claims.role === 'string' ? claims.role : null;
-        const isOwnerAccount = (result.user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+        const isOwnerAccount = String(result.user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
         const hasAdminAccess = role === 'admin' || isOwnerAccount;
 
         setAuthClaims(claims);
@@ -6077,7 +6077,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       const tokenResult = await auth.currentUser.getIdTokenResult(true);
       const claims = tokenResult.claims || {};
       const role = typeof claims.role === 'string' ? claims.role : null;
-      const isOwnerAccount = (auth.currentUser.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+      const isOwnerAccount = String(auth.currentUser.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
       const hasAdminAccess = role === 'admin' || isOwnerAccount;
 
       setAuthClaims(claims);
@@ -6118,14 +6118,14 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
         // post-hydration gate denies the session as soon as the
         // snapshot lands.
         {
-          const gateEmail = (result.user.email || '').toLowerCase();
+          const gateEmail = String(result.user.email || '').toLowerCase();
           const gateUid = result.user.uid;
           const storedUid = readStoredSessionUid();
           const canonicalDigits = /^staff\.(\d+)@madrashasystem\.com$/.exec(gateEmail)?.[1];
           const locallyBacked = isOwnerAccount ||
             usersRef.current.some(u => u.id === gateUid || (u.email && u.email.toLowerCase() === gateEmail)) ||
             teachersRef.current.some(t => t.email && t.email.toLowerCase() === gateEmail) ||
-            (canonicalDigits ? (usersRef.current.some(u => (u.phone || '').replace(/[^0-9]/g, '') === canonicalDigits) || teachersRef.current.some(t => (t.phone || '').replace(/[^0-9]/g, '') === canonicalDigits)) : false) ||
+            (canonicalDigits ? (usersRef.current.some(u => String(u.phone || '').replace(/[^0-9]/g, '') === canonicalDigits) || teachersRef.current.some(t => String(t.phone || '').replace(/[^0-9]/g, '') === canonicalDigits)) : false) ||
             (storedUid ? (usersRef.current.some(u => u.id === storedUid) || teachersRef.current.some(t => t.id === storedUid)) : false);
           if (!locallyBacked) {
             let cloudBacked: boolean | null = null;
@@ -6153,7 +6153,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
               cloudBacked =
                 cloudUsers.some(u => u.id === gateUid || (u.email && String(u.email).toLowerCase() === gateEmail)) ||
                 cloudTeachers.some(t => t.email && String(t.email).toLowerCase() === gateEmail) ||
-                (canonicalDigits ? (cloudUsers.some(u => (u.phone || '').replace(/[^0-9]/g, '') === canonicalDigits) || cloudTeachers.some(t => (t.phone || '').replace(/[^0-9]/g, '') === canonicalDigits)) : false) ||
+                (canonicalDigits ? (cloudUsers.some(u => String(u.phone || '').replace(/[^0-9]/g, '') === canonicalDigits) || cloudTeachers.some(t => String(t.phone || '').replace(/[^0-9]/g, '') === canonicalDigits)) : false) ||
                 (storedUid ? (cloudUsers.some(u => u.id === storedUid) || cloudTeachers.some(t => t.id === storedUid)) : false);
             } catch (gateErr) {
               console.warn('Login gate cloud check notice:', (gateErr as any)?.message || gateErr);
@@ -6386,7 +6386,7 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
       }
 
       setActiveAppUserId(foundUser.id);
-      const isOwner = (foundUser.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+      const isOwner = String(foundUser.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
       const isAdministrative = foundUser.role === 'super_admin' || foundUser.role === 'principal' || isOwner;
       setIsAdmin(isAdministrative);
       setAuthRole(foundUser.role);
@@ -6532,14 +6532,14 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
     if (!hasLoadedStaffCollectionRef.current) return;
     // Case 1: Firebase session (restored or freshly signed in).
     if (authUser) {
-      const email = (authUser.email || '').toLowerCase();
+      const email = String(authUser.email || '').toLowerCase();
       if (email === SUPER_ADMIN_EMAIL.toLowerCase()) return;
       const storedUid = readStoredSessionUid();
       const canonicalDigits = /^staff\.(\d+)@madrashasystem\.com$/.exec(email)?.[1];
       const backed =
         users.some(u => u.id === authUser.uid || (u.email && u.email.toLowerCase() === email)) ||
         teachers.some(t => t.email && t.email.toLowerCase() === email) ||
-        (canonicalDigits ? (users.some(u => (u.phone || '').replace(/[^0-9]/g, '') === canonicalDigits) || teachers.some(t => (t.phone || '').replace(/[^0-9]/g, '') === canonicalDigits)) : false) ||
+        (canonicalDigits ? (users.some(u => String(u.phone || '').replace(/[^0-9]/g, '') === canonicalDigits) || teachers.some(t => String(t.phone || '').replace(/[^0-9]/g, '') === canonicalDigits)) : false) ||
         (storedUid ? (users.some(u => u.id === storedUid) || teachers.some(t => t.id === storedUid)) : false);
       if (!backed) {
         logoutAdmin();
@@ -7179,24 +7179,24 @@ export const AppProvider = ({ children }: { children?: ReactNode }) => {
   const deleteTeacher = async (teacherId: string): Promise<{ success: boolean; message?: string }> => {
     const target = teachers.find(t => t.id === teacherId);
     const linkedUser = users.find(u => u.id === teacherId);
-    const email = (target?.email || linkedUser?.email || '').toLowerCase();
+    const email = String(target?.email || linkedUser?.email || '').toLowerCase();
     // Phase 2: id OR verified-email ONLY — phone NEVER matches. The
     // old phone rule is exactly what made Arafat undeletable (his
     // dummy number collides with the owner's) and what risked deleting
     // the wrong person on a shared or mistyped number.
     const matches = (x: { id: string; email?: string }) =>
       x.id === teacherId ||
-      (email !== '' && (x.email || '').toLowerCase() === email);
+      (email !== '' && String(x.email || '').toLowerCase() === email);
 
     const matchedUsers = users.filter(matches);
     // Phase 2 narrowed guard (not removed): block ONLY the owner
     // record or the admin's own record — never any other record.
     // The owner message is used ONLY when it really is the owner.
     const adminUid = authUser?.uid;
-    const adminIsOwner = (authUser?.email || adminEmail || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+    const adminIsOwner = String(authUser?.email || adminEmail || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
     const isOwnerTarget =
       (email !== '' && email === SUPER_ADMIN_EMAIL.toLowerCase()) ||
-      matchedUsers.some(u => (u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase());
+      matchedUsers.some(u => String(u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase());
     if (isOwnerTarget || (adminUid && teacherId === adminUid && adminIsOwner)) {
       return { success: false, message: 'এটা মালিকের অ্যাকাউন্ট, মোছা যাবে না।' };
     }

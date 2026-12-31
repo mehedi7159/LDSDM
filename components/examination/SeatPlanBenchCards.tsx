@@ -112,7 +112,7 @@ export function SeatPlanBenchCards(props: SeatPlanBenchCardsProps) {
                   <div className="text-[10px] font-semibold text-slate-600 text-center leading-tight">
                     {classLabel}
                     {sectionLabel ? ` (${sectionLabel})` : ''} · ID:{' '}
-                    {(st.studentId || '').trim() || '—'}
+                    {String(st.studentId || '').trim() || '—'}
                   </div>
                   <div className="mt-auto grid grid-cols-3 border-t-2 border-slate-900 pt-1 text-center">
                     <div>

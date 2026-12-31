@@ -167,7 +167,7 @@ export const GuardianDirectoryView: React.FC<{
               ) : (
                 filteredList.map(s => {
                   const hasPhone = Boolean(s.guardianPhone?.trim());
-                  const cleanPhone = (s.guardianPhone || '').replace(/\s+/g, '');
+                  const cleanPhone = String(s.guardianPhone || '').replace(/\s+/g, '');
 
                   return (
                     <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">

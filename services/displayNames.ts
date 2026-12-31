@@ -15,7 +15,7 @@
 // space + trim — so 'মোঃ  নাজিম', 'মোঃ নাজিম' and 'মোঃ নাজিম ' compare
 // equal. Bare trim() only strips the ends and misses the middle spaces.
 export const normalizeNameForCompare = (value: string | undefined | null): string =>
-  (value || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  String(value || '').normalize('NFC').replace(/\s+/g, ' ').trim();
 
 export const isSameName = (a: string | undefined | null, b: string | undefined | null): boolean => {
   const na = normalizeNameForCompare(a);

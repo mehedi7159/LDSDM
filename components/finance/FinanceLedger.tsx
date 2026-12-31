@@ -145,13 +145,13 @@ export const FinanceLedger: React.FC<FinanceLedgerProps> = ({
       tx.type,
       `"${(tx.categoryName || tx.category).replace(/"/g, '""')}"`,
       tx.fundType,
-      `"${(tx.payerOrPayee || '').replace(/"/g, '""')}"`,
+      `"${String(tx.payerOrPayee || '').replace(/"/g, '""')}"`,
       tx.studentCode || '',
       tx.classLevel || '',
       tx.amount,
       tx.paymentMethod,
       tx.referenceNo || '',
-      `"${(tx.description || '').replace(/"/g, '""')}"`
+      `"${String(tx.description || '').replace(/"/g, '""')}"`
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');

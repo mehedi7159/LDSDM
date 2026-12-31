@@ -136,7 +136,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   // RBAC Permission checks
-  const isOwner = isSuperAdmin || (authUser?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+  const isOwner = isSuperAdmin || String(authUser?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
   const canView = isOwner || hasPermission('students.view');
   const canCreate = isOwner || hasPermission('students.create');
   const canEdit = isOwner || hasPermission('students.edit');
@@ -1090,7 +1090,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-bold text-sm text-gray-900 dark:text-white truncate">{displayName}</span>
                 <span className="text-[10px] font-mono font-bold bg-[var(--color-brand-light)] dark:bg-teal-950/50 text-[var(--color-brand)] dark:text-teal-300 px-1.5 py-0.5 rounded border border-[var(--color-brand-ring)] dark:border-teal-800 shrink-0">
-                  {(student.studentId || '').trim() || '—'}
+                  {String(student.studentId || '').trim() || '—'}
                 </span>
               </div>
               {studentIdYearEntries(student).length > 1 && (
@@ -1113,7 +1113,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                   {language === 'bn' ? 'রোল:' : 'Roll:'} <strong className="font-mono">{formatNumber(getStudentRoll(student) || '—', language)}</strong>
                 </span>
                 <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded font-medium text-[11px]">
-                  {language === 'bn' ? (t(`cls_${student.classLevel.replace(' ', '')}` as any) || student.classLevel) : student.classLevel}
+                  {language === 'bn' ? (t(`cls_${String(student.classLevel || '').replace(' ', '')}` as any) || student.classLevel) : student.classLevel}
                 </span>
                 {student.group && (
                   <span className="text-[10px] bg-[var(--color-brand-light)] dark:bg-teal-950/50 text-[var(--color-brand)] dark:text-teal-300 px-1.5 py-0.5 rounded font-bold uppercase">
@@ -1955,7 +1955,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                       })()}
                     </td>
                     <td className="px-4 py-3 text-gray-600 dark:text-slate-300 whitespace-nowrap font-medium">
-                      <span>{language === 'bn' ? (t(`cls_${student.classLevel.replace(' ', '')}` as any) || student.classLevel) : student.classLevel}</span>
+                      <span>{language === 'bn' ? (t(`cls_${String(student.classLevel || '').replace(' ', '')}` as any) || student.classLevel) : student.classLevel}</span>
                       {student.group && <span className="ml-1 text-[9px] bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-200 px-1.5 py-0.5 rounded font-bold uppercase">{t(student.group.toLowerCase() as any) || student.group}</span>}
                     </td>
                     <td className="px-4 py-3 text-gray-600 dark:text-slate-300 truncate max-w-[180px]">
@@ -2291,7 +2291,7 @@ export const StudentManager: React.FC<StudentManagerProps> = ({
                       onChange={e => setFormData({ ...formData, classLevel: e.target.value })}
                     >
                       <option value="">ক্লাস নির্বাচন করুন</option>
-                      {availableClasses.map(c => <option key={c.id} value={c.name}>{language === 'bn' ? (t(`cls_${c.name.replace(' ', '')}` as any) || c.name) : c.name}</option>)}
+                      {availableClasses.map(c => <option key={c.id} value={c.name}>{language === 'bn' ? (t(`cls_${String(c.name || '').replace(' ', '')}` as any) || c.name) : c.name}</option>)}
                     </select>
                   </div>
 

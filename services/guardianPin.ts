@@ -32,7 +32,7 @@ const SESSION_KEY = 'madrasha_guardian_pin_session';
 // The lock is keyed by the PUBLIC student ID — the identity typed at
 // login ("lock that student ID for 15 minutes"). The internal student
 // id is an implementation detail and must not leak into the lock key.
-const lockKey = (publicStudentId: string) => `madrasha_guardian_pin_lock_${(publicStudentId || '').trim().toLowerCase()}`;
+const lockKey = (publicStudentId: string) => `madrasha_guardian_pin_lock_${String(publicStudentId || '').trim().toLowerCase()}`;
 
 // localStorage when available, in-memory Map fallback (node / private
 // mode) — keeps this module testable without a browser.
@@ -64,7 +64,7 @@ function lsRemove(key: string): void {
 
 /** Digits only, at most 4. */
 export function normalizeGuardianPin(raw: string): string {
-  return (raw || '').replace(/\D/g, '').slice(0, GUARDIAN_PIN_LENGTH);
+  return String(raw || '').replace(/\D/g, '').slice(0, GUARDIAN_PIN_LENGTH);
 }
 
 /**
@@ -75,7 +75,7 @@ export function normalizeGuardianPin(raw: string): string {
 export function getStudentPin(student: Student): string {
   const stored = normalizeGuardianPin(student.guardianPin || '');
   if (stored.length === GUARDIAN_PIN_LENGTH) return stored;
-  const id = (student.studentId || '').trim();
+  const id = String(student.studentId || '').trim();
   if (id.length >= GUARDIAN_PIN_LENGTH) return id.slice(-GUARDIAN_PIN_LENGTH);
   return GUARDIAN_PIN_DEFAULT_FALLBACK;
 }
@@ -123,9 +123,9 @@ export function verifyGuardianPin(
   pinInput: string,
   students: Student[]
 ): GuardianPinVerifyResult {
-  const cleanId = (studentIdInput || '').trim().toLowerCase();
+  const cleanId = String(studentIdInput || '').trim().toLowerCase();
   const pin = normalizeGuardianPin(pinInput);
-  const student = students.find(s => (s.studentId || '').trim().toLowerCase() === cleanId);
+  const student = students.find(s => String(s.studentId || '').trim().toLowerCase() === cleanId);
   if (!student || pin.length !== GUARDIAN_PIN_LENGTH) {
     return { success: false, message: 'ভুল আইডি বা PIN। আবার চেষ্টা করুন।' };
   }

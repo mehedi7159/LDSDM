@@ -170,7 +170,7 @@ function buildClassRows(active: Student[], classes: SchoolClass[]): ClassRow[] {
   const orphans = active.filter((s) => !sorted.some((c) => matchesClass(s, c)));
   const orphanCounts = new Map<string, number>();
   for (const s of orphans) {
-    const label = (s.classLevel || '').trim() || 'শ্রেণি নেই';
+    const label = String(s.classLevel || '').trim() || 'শ্রেণি নেই';
     orphanCounts.set(label, (orphanCounts.get(label) || 0) + 1);
   }
   for (const [label, count] of orphanCounts) {
@@ -255,7 +255,7 @@ export function StudentReportsPage({ onDesktop }: Batch5PageProps) {
   const boys = active.filter((s) => s.gender === 'male').length;
   const girls = active.filter((s) => s.gender === 'female').length;
   const genderUnknown = active.length - boys - girls;
-  const phoneMissing = active.filter((s) => !(s.guardianPhone || '').trim()).length;
+  const phoneMissing = active.filter((s) => !String(s.guardianPhone || '').trim()).length;
 
   const stats: { label: string; value: number }[] = [
     { label: 'মোট শিক্ষার্থী', value: students.length },
@@ -380,14 +380,14 @@ export function StudentIdCardsPage({ onDesktop }: Batch5PageProps) {
             classNamesMatch(s.classLevel, cls.name) ||
             classNamesMatch(s.classLevel, cls.nameBn) ||
             classNamesMatch(s.classLevel, cls.displayName)
-          : (s.classLevel || '').trim() === row.label ||
-            (row.label === 'শ্রেণি নেই' && !(s.classLevel || '').trim());
+          : String(s.classLevel || '').trim() === row.label ||
+            (row.label === 'শ্রেণি নেই' && !String(s.classLevel || '').trim());
         if (!inClass) return false;
       }
       if (!q) return true;
       return (
-        (s.nameBn || '').includes(query.trim()) ||
-        (s.name || '').toLowerCase().includes(q) ||
+        String(s.nameBn || '').includes(query.trim()) ||
+        String(s.name || '').toLowerCase().includes(q) ||
         studentIdHistoryOf(s).some(id => id.toLowerCase().includes(q)) ||
         String(s.studentCode || '').toLowerCase().includes(q) ||
         String(s.roll || s.rollNumber || '') === q

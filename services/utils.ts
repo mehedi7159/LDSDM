@@ -193,7 +193,7 @@ export type DesignationRole = 'teacher' | 'accountant' | 'staff' | 'principal' |
  * or unrecognised falls back to 'teacher'.
  */
 export const deriveRoleFromDesignation = (designation?: string | null): DesignationRole => {
-  const d = (designation || '').toLowerCase();
+  const d = String(designation || '').toLowerCase();
   if (!d.trim()) return 'teacher';
   if (d.includes('account') || d.includes('cashier') || d.includes('হিসাব') || d.includes('ক্যাশ')) return 'accountant';
   if (d.includes('principal') || d.includes('অধ্যক্ষ') || d.includes('সুপারিনটেনডেন্ট') || d.includes('superintendent') || d.includes('প্রধান শিক্ষক')) return 'principal';
@@ -267,7 +267,7 @@ export const getAutoRemark = (gpa: number, isFail: boolean, failCount: number, l
 
 export const shortenSubjectName = (name: string): string => {
   if (!name) return '';
-  let s = name.trim();
+  let s = String(name).trim();
 
   // 1. Common long Bangladeshi madrasah and school subject names
   const specificMap: [RegExp, string][] = [

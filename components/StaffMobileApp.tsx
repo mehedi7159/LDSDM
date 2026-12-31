@@ -642,7 +642,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (hay.includes('librarian') || hay.includes('গ্রন্থাগার')) return 'staff';
 
     // (d) linked staff records' designations — best (non-teacher) wins.
-    const email = (currentUser?.email || authUser?.email || '').toLowerCase();
+    const email = String(currentUser?.email || authUser?.email || '').toLowerCase();
     const phone = currentUser?.phone || currentMember?.phone || '';
     const linked = teachers.filter(t =>
       (currentUser?.id && (t.id === currentUser.id || t.userId === currentUser.id)) ||
@@ -1063,11 +1063,11 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const term = toAsciiDigits(rosterSearch.trim()).toLowerCase();
     if (!term) return selectedClassStudents;
     return selectedClassStudents.filter(st => {
-      const nameEn = (st.name || '').toLowerCase();
-      const nameBn = (st.nameBn || '').toLowerCase();
-      const roll = toAsciiDigits(st.roll || st.rollNumber || '').toLowerCase();
-      const phone = toAsciiDigits(st.guardianPhone || '').toLowerCase();
-      const sid = toAsciiDigits(st.studentId || st.id || '').toLowerCase();
+      const nameEn = String(st.name || '').toLowerCase();
+      const nameBn = String(st.nameBn || '').toLowerCase();
+      const roll = toAsciiDigits(String(st.roll || st.rollNumber || '')).toLowerCase();
+      const phone = toAsciiDigits(String(st.guardianPhone || '')).toLowerCase();
+      const sid = toAsciiDigits(String(st.studentId || st.id || '')).toLowerCase();
       return nameEn.includes(term) || nameBn.includes(term) || roll.includes(term) || phone.includes(term) || sid.includes(term);
     });
   }, [rosterSearch, selectedClassStudents]);
@@ -1386,7 +1386,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // বিষয়টা সবার উপরে, বাকিগুলো পরে — তালিকা থেকে কিছু বাদ যায় না।
   const myAssignedSubjectKeys = useMemo(() => {
     const uid = authUser?.uid;
-    const email = (authUser?.email || currentUser?.email || '').toLowerCase();
+    const email = String(authUser?.email || currentUser?.email || '').toLowerCase();
     const me = teachers.find(t => uid && t.userId && t.userId === uid)
       || teachers.find(t => currentUser?.id && t.id === currentUser.id)
       || teachers.find(t => email && t.email && t.email.toLowerCase() === email);
@@ -2710,7 +2710,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // routine follows the staff record, not the primary role.)
   const myTeacherRecord = useMemo(() => {
     const uid = authUser?.uid;
-    const email = (authUser?.email || currentUser?.email || '').toLowerCase();
+    const email = String(authUser?.email || currentUser?.email || '').toLowerCase();
     const phone = currentUser?.phone || currentMember?.phone || '';
     return (
       teachers.find(t => uid && t.userId && t.userId === uid) ||
@@ -3165,7 +3165,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const sums = new Map<string, number>(keys.map(k => [k, 0]));
     transactions.forEach(t => {
       if (t.type !== 'INCOME') return;
-      const k = (t.date || '').slice(0, 7);
+      const k = String(t.date || '').slice(0, 7);
       if (sums.has(k)) sums.set(k, sums.get(k)! + (Number(t.amount) || 0));
     });
     const months = keys.map(k => ({ month: k, collected: sums.get(k) || 0 }));
@@ -3212,10 +3212,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     const now = new Date();
     const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const income = transactions
-      .filter(t => t.type === 'INCOME' && (t.date || '').startsWith(prefix))
+      .filter(t => t.type === 'INCOME' && String(t.date || '').startsWith(prefix))
       .reduce((s, t) => s + (Number(t.amount) || 0), 0);
     const expense = transactions
-      .filter(t => t.type === 'EXPENSE' && (t.date || '').startsWith(prefix))
+      .filter(t => t.type === 'EXPENSE' && String(t.date || '').startsWith(prefix))
       .reduce((s, t) => s + (Number(t.amount) || 0), 0);
     let attTotal = 0;
     let attPresent = 0;
@@ -3855,7 +3855,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   // (services/academicScheduleService bridge → main_store). Each routine
   // item carries teacherId + teacherName per period, so the teacher's own
   // periods are matched by linked teacher record id first, then by name.
-  const normalizeName = (s?: string | null) => (s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const normalizeName = (s?: string | null) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 
   // The linkage is deliberately ROLE-AGNOSTIC: any linked staff record
   // counts, whatever the person's login role is. A principal (or an
@@ -4925,7 +4925,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           {visibleRosterStudents.map(st => {
                             const currentStatus: AttendanceStatus | undefined = studentAttendanceMap[st.id] as AttendanceStatus | undefined;
                             const displayName = st.nameBn || st.name || '';
-                            const phone = (st.guardianPhone || '').trim();
+                            const phone = String(st.guardianPhone || '').trim();
                             const roll = st.roll || st.rollNumber || '';
                             return (
                               <RosterCard
@@ -8387,7 +8387,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
             });
             const rows = [...byKey.values()]
               .filter(g => !q || g.name.toLowerCase().includes(q) || g.phone.includes(q)
-                || g.children.some(c => (c.nameBn || c.name || '').toLowerCase().includes(q)))
+                || g.children.some(c => String(c.nameBn || c.name || '').toLowerCase().includes(q)))
               .sort((a, b) => a.name.localeCompare(b.name, 'bn'));
             return (
               <div className="space-y-3">
@@ -8476,8 +8476,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           {activeSubModule === 'mobile_profile_search' && (() => {
             const q = mobileSearch.trim().toLowerCase();
             const rows = q ? students.filter(s =>
-              (s.nameBn || '').includes(mobileSearch.trim())
-              || (s.name || '').toLowerCase().includes(q)
+              String(s.nameBn || '').includes(mobileSearch.trim())
+              || String(s.name || '').toLowerCase().includes(q)
               || String(s.studentId || '').toLowerCase().includes(q)
               || String(s.roll || s.rollNumber || '') === q
             ).slice(0, 30) : [];

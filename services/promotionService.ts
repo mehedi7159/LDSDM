@@ -136,11 +136,11 @@ export interface DoublePromotionRepairBlocked {
   reason: string;
 }
 
-const normClass = (v?: string | null) => (v || '').trim().toLowerCase();
+const normClass = (v?: string | null) => String(v || '').trim().toLowerCase();
 // Rolls compare as numbers: '01', '1' and '১' are the same roll.
 // A format difference must not re-flag a student already back.
 const normRoll = (v?: string | null) => {
-  const digits = (v || '').replace(/[০-৯]/g, d => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/\D/g, '');
+  const digits = String(v || '').replace(/[০-৯]/g, d => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/\D/g, '');
   return digits ? String(parseInt(digits, 10)) : '';
 };
 
@@ -453,8 +453,9 @@ export function retainedBaseRoll(
 /** ID serial for year+class, e.g. 270203 -> 3, else 0. */
 function idSerial(studentId: string | undefined, year: string | null, classLevel: string): number {
   const prefix = buildStudentId(year, classLevel, 1)?.slice(0, 4);
-  if (!prefix || !studentId?.startsWith(prefix)) return 0;
-  const n = parseInt(studentId.slice(4), 10);
+  const id = String(studentId || '');
+  if (!prefix || !id.startsWith(prefix)) return 0;
+  const n = parseInt(id.slice(4), 10);
   return Number.isFinite(n) ? n : 0;
 }
 
@@ -1088,7 +1089,7 @@ export function executeClassPromotion(
     targetClassLevel: string,
     newRoll: string | undefined,
   ): Partial<Student> => {
-    const oldId = (student.studentId || '').trim();
+    const oldId = String(student.studentId || '').trim();
     const desired = buildStudentId(sessionConfig.targetAcademicYear, targetClassLevel, newRoll || student.roll || student.rollNumber);
     if (!desired) {
       idWarnings.push(`${student.nameBn || student.name}: নতুন আইডি বানানো যায়নি (শ্রেণি/রোল ঠিক নেই বা রোল ৯৯-এর বেশি) — পুরোনো আইডি ${oldId || '—'} রাখা হয়েছে।`);

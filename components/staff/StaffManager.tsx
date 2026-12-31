@@ -357,7 +357,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
     const seenEmails = new Set<string>();
     const pushUnique = (rec: AcademicTeacher) => {
       const idKey = rec.id || '';
-      const emailKey = (rec.email || '').toLowerCase();
+      const emailKey = String(rec.email || '').toLowerCase();
       if ((idKey && seenIds.has(idKey)) || (emailKey && seenEmails.has(emailKey))) return;
       if (idKey) seenIds.add(idKey);
       if (emailKey) seenEmails.add(emailKey);
@@ -391,7 +391,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
       });
     });
     teachers.forEach(t => {
-      if ((t.status || '').toUpperCase() !== 'PENDING') return;
+      if (String(t.status || '').toUpperCase() !== 'PENDING') return;
       pushUnique({ ...t, status: 'PENDING' });
     });
     return list;
@@ -595,7 +595,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
     // Phase 3: "other" designation needs its custom title typed —
     // an empty custom title saves nothing (the role still comes from
     // the explicit Login Role select, never from this text).
-    if (formDesignationSelect === DESIGNATION_OTHER && !(teacherFormData.designation || '').trim()) {
+    if (formDesignationSelect === DESIGNATION_OTHER && !String(teacherFormData.designation || '').trim()) {
       setFormErrors(prev => ({ ...prev, designation: isBn ? 'অন্যান্য পদবি লিখুন অথবা তালিকা থেকে বাছুন' : 'Type the custom designation or pick from the list' }));
       showToast(isBn ? 'পদবি বাছুন অথবা অন্যান্য পদবির নাম লিখুন' : 'Pick a designation or type the custom title');
       return;
@@ -607,15 +607,15 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
     // format, password length and the email-or-phone login contact
     // are validated here too — never a silent overwrite, never a
     // record that cannot log in.
-    const code = (teacherFormData.employeeCode || '').trim();
-    const emailVal = (teacherFormData.email || '').trim();
-    const phoneVal = (teacherFormData.phone || '').trim();
+    const code = String(teacherFormData.employeeCode || '').trim();
+    const emailVal = String(teacherFormData.email || '').trim();
+    const phoneVal = String(teacherFormData.phone || '').trim();
     const phoneDigits = phoneVal.replace(/[^0-9]/g, '');
     const fieldErrs: { employeeCode?: string; email?: string; phone?: string; password?: string } = {};
     if (code) {
       const dup = unifiedStaffList.some(s =>
         s.id !== editingTeacher?.id &&
-        (s.employeeCode || '').trim().toLowerCase() === code.toLowerCase()
+        String(s.employeeCode || '').trim().toLowerCase() === code.toLowerCase()
       );
       if (dup) fieldErrs.employeeCode = isBn ? 'এই কর্মী কোড ইতিমধ্যে ব্যবহৃত হয়েছে' : 'This employee code is already in use';
     }
@@ -625,10 +625,10 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
     if (emailVal && !fieldErrs.email) {
       const dupEmail = unifiedStaffList.some(s =>
         s.id !== editingTeacher?.id &&
-        (s.email || '').trim().toLowerCase() === emailVal.toLowerCase()
+        String(s.email || '').trim().toLowerCase() === emailVal.toLowerCase()
       ) || users.some(u =>
         u.id !== editingTeacher?.id &&
-        (u.email || '').trim().toLowerCase() === emailVal.toLowerCase()
+        String(u.email || '').trim().toLowerCase() === emailVal.toLowerCase()
       );
       if (dupEmail) fieldErrs.email = isBn ? 'এই ইমেইল ইতিমধ্যে অন্য স্টাফের সাথে যুক্ত আছে' : 'This email is already linked to another staff member';
     }
@@ -638,10 +638,10 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
       } else {
         const dupPhone = unifiedStaffList.some(s =>
           s.id !== editingTeacher?.id &&
-          (s.phone || '').replace(/[^0-9]/g, '') === phoneDigits
+          String(s.phone || '').replace(/[^0-9]/g, '') === phoneDigits
         ) || users.some(u =>
           u.id !== editingTeacher?.id &&
-          (u.phone || '').replace(/[^0-9]/g, '') === phoneDigits
+          String(u.phone || '').replace(/[^0-9]/g, '') === phoneDigits
         );
         if (dupPhone) fieldErrs.phone = isBn ? 'এই মোবাইল নম্বর ইতিমধ্যে অন্য স্টাফের সাথে যুক্ত আছে' : 'This phone number is already linked to another staff member';
       }
@@ -649,7 +649,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
     if (!emailVal && !phoneVal) {
       fieldErrs.email = isBn ? 'লগইনের জন্য ইমেইল বা মোবাইল — অন্তত একটি দিন' : 'Provide an email or a phone number for login';
     }
-    const typedPasswordEarly = (teacherFormData.password || '').trim();
+    const typedPasswordEarly = String(teacherFormData.password || '').trim();
     if ((!editingTeacher && typedPasswordEarly.length < 6) || (editingTeacher && typedPasswordEarly && typedPasswordEarly.length < 6)) {
       fieldErrs.password = isBn ? 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে' : 'Password must be at least 6 characters';
     }
@@ -747,10 +747,10 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
       // never the old timestamp fallback (its last 3 digits repeat
       // every second). The final code is duplicate-checked before
       // saving, not just the typed one.
-      const finalEmployeeCode = (teacherFormData.employeeCode || '').trim()
+      const finalEmployeeCode = String(teacherFormData.employeeCode || '').trim()
         || nextEmployeeCode(unifiedStaffList, trashBin);
       if (unifiedStaffList.some(s =>
-        (s.employeeCode || '').trim().toLowerCase() === finalEmployeeCode.toLowerCase()
+        String(s.employeeCode || '').trim().toLowerCase() === finalEmployeeCode.toLowerCase()
       )) {
         setFormErrors({ employeeCode: isBn ? 'এই কর্মী কোড ইতিমধ্যে ব্যবহৃত হয়েছে' : 'This employee code is already in use' });
         employeeCodeInputRef.current?.focus();
@@ -958,10 +958,10 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
   // + the signed-in admin. Cloud-confirmed + member cleanup AFTER
   // confirm + truthful result — never a local-only success.
   const isDemoUser = (u: any) =>
-    (u.id || '').startsWith('user_teacher_') ||
-    (u.id || '').startsWith('user_acc_') ||
-    (u.id || '').startsWith('user_staff_') ||
-    (u.id || '').startsWith('user_guardian_') ||
+    String(u.id || '').startsWith('user_teacher_') ||
+    String(u.id || '').startsWith('user_acc_') ||
+    String(u.id || '').startsWith('user_staff_') ||
+    String(u.id || '').startsWith('user_guardian_') ||
     Boolean(u.email && u.email.includes('madrasha.local'));
   const demoUsers = (users || []).filter(isDemoUser);
 
@@ -1618,7 +1618,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
                           <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200/80">
                             {staff.designation || 'সহকারী শিক্ষক'}
                           </span>
-                          {(staff.status || '').toUpperCase() === 'INACTIVE' && (
+                          {String(staff.status || '').toUpperCase() === 'INACTIVE' && (
                             <span className="inline-block mt-0.5 ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800">
                               {isBn ? 'নিষ্ক্রিয়' : 'Inactive'}
                             </span>
@@ -1800,7 +1800,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
                   </thead>
                   <tbody>
                     {filteredStaff.map((staff, idx) => {
-                      const isPendingCard = (staff.status || '').toUpperCase() === 'PENDING' ||
+                      const isPendingCard = String(staff.status || '').toUpperCase() === 'PENDING' ||
                         pendingMembers.some(m => m.uid === staff.id || (staff.email && m.email?.toLowerCase() === staff.email.toLowerCase()));
                       const r = resolveStaffRole(staff, users);
                       return (
@@ -1819,7 +1819,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
                           <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">{staff.email || staff.phone || '—'}</td>
                           <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">{(staff.assignedClasses || []).join(', ') || '—'}</td>
                           <td className="px-3 py-2.5">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isPendingCard ? 'bg-amber-100 text-amber-800' : (staff.status || '').toUpperCase() === 'INACTIVE' ? 'bg-rose-50 text-rose-700' : 'bg-teal-50 text-teal-800'}`}>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isPendingCard ? 'bg-amber-100 text-amber-800' : String(staff.status || '').toUpperCase() === 'INACTIVE' ? 'bg-rose-50 text-rose-700' : 'bg-teal-50 text-teal-800'}`}>
                               {isPendingCard ? (isBn ? 'অপেক্ষমাণ' : 'Pending') : (staff.status || 'ACTIVE')}
                             </span>
                           </td>
