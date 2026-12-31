@@ -137,6 +137,60 @@ export interface DoublePromotionRepairBlocked {
 }
 
 const normClass = (v?: string | null) => (v || '').trim().toLowerCase();
+// Rolls compare as numbers: '01', '1' and '১' are the same roll.
+// A format difference must not re-flag a student already back.
+const normRoll = (v?: string | null) => {
+  const digits = (v || '').replace(/[০-৯]/g, d => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/\D/g, '');
+  return digits ? String(parseInt(digits, 10)) : '';
+};
+
+/**
+ * History-card counts. A CORRECTION record is not a promotion:
+ * its card says how many were brought back, counted from the
+ * CORRECTION rows so records already written with
+ * totalPromoted 0 (31 Dec 2026) read correctly too. Display
+ * only — stored data is never rewritten.
+ */
+export function promotionHistoryCounts(rec: PromotionHistoryRecord): {
+  isCorrection: boolean; promoted: number; retained: number;
+  graduated: number; corrected: number;
+} {
+  const correctedRows = (rec.students || []).filter(s => s.action === 'CORRECTION').length;
+  const isCorrection = correctedRows > 0 || (rec.totalCorrected ?? 0) > 0;
+  return {
+    isCorrection,
+    promoted: rec.totalPromoted || 0,
+    retained: rec.totalRetained || 0,
+    graduated: rec.totalGraduated || 0,
+    corrected: correctedRows || rec.totalCorrected || 0,
+  };
+}
+
+/**
+ * History-card date in Asia/Dhaka, whatever timezone the device
+ * is set to — a repair run on the morning of 31 Dec in Dhaka
+ * must not read 30 Dec on a PC set to another timezone.
+ */
+export function promotionHistoryDateLabel(
+  rec: Pick<PromotionHistoryRecord, 'timestamp' | 'date'>,
+  language: string,
+): string {
+  const d = rec.timestamp ? new Date(rec.timestamp) : null;
+  if (d && !Number.isNaN(d.getTime())) {
+    return d.toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-US', { timeZone: 'Asia/Dhaka' });
+  }
+  return rec.date || '';
+}
+
+/** Red repair warning: only while someone is left to bring back. */
+export function repairWarningVisible(plan: { repairs: unknown[] }): boolean {
+  return plan.repairs.length > 0;
+}
+
+/** Manual-check list: separate from the red warning. */
+export function repairBlockedVisible(plan: { blocked: unknown[] }): boolean {
+  return plan.blocked.length > 0;
+}
 
 /**
  * Double-promotion repair plan (Sagor, 31 Dec 2026): a student
@@ -168,19 +222,22 @@ export function planDoublePromotionRepair(params: {
     .sort((x, y) => (x.timestamp || x.date || '').localeCompare(y.timestamp || y.date || ''));
   type Entry = { rec: PromotionHistoryRecord; row: PromotionHistoryRecord['students'][number] };
   const byKey = new Map<string, Entry[]>();
-  const corrected = new Set<string>();
   for (const rec of records) {
     const year = academicYearLabel(rec.targetAcademicYear) || rec.targetAcademicYear;
     for (const row of rec.students || []) {
-      if (row.action === 'SKIP') continue;
+      // CORRECTION rows are not promotions. They also do not hide
+      // the student: if a correction is on paper but the student
+      // is still in the wrong class (student sync lost/reverted),
+      // they must be listed again, not silently skipped. The
+      // already-back placement check below is what clears them.
+      if (row.action === 'SKIP' || row.action === 'CORRECTION') continue;
       const key = `${row.studentId}|${year}`;
-      if (row.action === 'CORRECTION') { corrected.add(key); continue; }
       byKey.set(key, [...(byKey.get(key) || []), { rec, row }]);
     }
   }
 
-  for (const [key, entries] of byKey) {
-    if (entries.length < 2 || corrected.has(key)) continue;
+  for (const [, entries] of byKey) {
+    if (entries.length < 2) continue;
     const first = entries[0];
     const year = academicYearLabel(first.rec.targetAcademicYear) || first.rec.targetAcademicYear;
     const student = studentById.get(first.row.studentId);
@@ -198,7 +255,7 @@ export function planDoublePromotionRepair(params: {
     // Already back at the first placement (manual fix or a repair
     // whose correction record has not synced here): nothing to do.
     if (normClass(student.classLevel) === normClass(toClass)
-      && (student.roll || student.rollNumber || '') === (toRoll || '')
+      && (!normRoll(toRoll) || normRoll(student.roll || student.rollNumber) === normRoll(toRoll))
       && (!toStudentId || student.studentId === toStudentId)) continue;
     if (toStudentId && ((params.students || []).some(s =>
       s.id !== student.id && collectTakenStudentIds([s]).includes(toStudentId))
@@ -300,7 +357,8 @@ export function executeDoublePromotionRepair(params: {
   const historyRecord: PromotionHistoryRecord = {
     id: `prom_corr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     timestamp: now,
-    date: now.split('T')[0],
+    // The repair day in Dhaka, not the UTC day.
+    date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date(now)),
     sourceClass: [...new Set(repairs.map(r => r.fromClass))].join(', '),
     targetClass: [...new Set(repairs.map(r => r.toClass))].join(', '),
     examName: 'ভুল প্রমোশন ফেরানো (সংশোধন)',
@@ -312,6 +370,7 @@ export function executeDoublePromotionRepair(params: {
     totalPromoted: 0,
     totalRetained: 0,
     totalGraduated: 0,
+    totalCorrected: repairs.length,
     promotedBy: params.actor.name || params.actor.email || 'Admin',
     promotedByEmail: params.actor.email,
     students: repairs.map(r => ({

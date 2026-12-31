@@ -1,7 +1,8 @@
 import React, { useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { PromotionHistoryRecord } from '../types/promotion';
-import { formatNumber, formatSafeDate } from '../services/utils';
+import { formatNumber } from '../services/utils';
+import { promotionHistoryCounts, promotionHistoryDateLabel } from '../services/promotionService';
 import { Button } from './ui/Button';
 import { Printer, X, Award, CheckCircle2, AlertCircle, GraduationCap } from 'lucide-react';
 
@@ -18,6 +19,7 @@ export const PromotionGazetteModal: React.FC<PromotionGazetteModalProps> = ({ re
     window.print();
   };
 
+  const counts = promotionHistoryCounts(record);
   const passRate = record.totalEvaluated > 0
     ? Math.round((record.totalPromoted / record.totalEvaluated) * 100)
     : 0;
@@ -116,8 +118,8 @@ export const PromotionGazetteModal: React.FC<PromotionGazetteModalProps> = ({ re
               <span className="font-bold text-slate-800 text-base">{formatNumber(record.totalEvaluated, language)}</span>
             </div>
             <div className="bg-emerald-50 p-2.5 rounded-lg border border-emerald-200">
-              <span className="text-emerald-700 block font-medium">{language === 'bn' ? 'উত্তীর্ণ' : 'Promoted'}</span>
-              <span className="font-bold text-emerald-700 text-base">{formatNumber(record.totalPromoted, language)}</span>
+              <span className="text-emerald-700 block font-medium">{counts.isCorrection ? (language === 'bn' ? 'ফেরানো হয়েছে' : 'Brought back') : (language === 'bn' ? 'উত্তীর্ণ' : 'Promoted')}</span>
+              <span className="font-bold text-emerald-700 text-base">{formatNumber(counts.isCorrection ? counts.corrected : record.totalPromoted, language)}</span>
             </div>
             <div className="bg-amber-50 p-2.5 rounded-lg border border-amber-200">
               <span className="text-amber-800 block font-medium">{language === 'bn' ? 'একই শ্রেণিতে বহাল' : 'Retained'}</span>
@@ -169,6 +171,7 @@ export const PromotionGazetteModal: React.FC<PromotionGazetteModalProps> = ({ re
                   const isPromoted = st.action === 'PROMOTE';
                   const isRetained = st.action === 'RETAIN';
                   const isGraduated = st.action === 'GRADUATE';
+                  const isCorrection = st.action === 'CORRECTION';
 
                   return (
                     <tr 
@@ -223,7 +226,13 @@ export const PromotionGazetteModal: React.FC<PromotionGazetteModalProps> = ({ re
                             <span>{language === 'bn' ? 'সমাপনী সম্পন্ন' : 'Graduated'}</span>
                           </span>
                         )}
-                        {!isPromoted && !isRetained && !isGraduated && (
+                        {isCorrection && (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                            <CheckCircle2 size={14} className="text-emerald-600" />
+                            <span>{language === 'bn' ? `${st.targetClass} এ ফিরিয়ে আনা হয়েছে` : `Brought back to ${st.targetClass}`}</span>
+                          </span>
+                        )}
+                        {!isPromoted && !isRetained && !isGraduated && !isCorrection && (
                           <span className="text-slate-400">{st.action}</span>
                         )}
                       </td>
@@ -262,7 +271,7 @@ export const PromotionGazetteModal: React.FC<PromotionGazetteModalProps> = ({ re
           {/* Gazette Metadata Footnote */}
           <div className="pt-4 border-t border-slate-200 flex justify-between items-center text-xs text-slate-400">
             <span>
-              {language === 'bn' ? 'কার্যকর তারিখ' : 'Executed on'}: {formatSafeDate(record.timestamp, language === 'bn' ? 'bn-BD' : 'en-US')} | {language === 'bn' ? 'কর্তৃপক্ষ' : 'Authorized by'}: {record.promotedBy}
+              {language === 'bn' ? 'কার্যকর তারিখ' : 'Executed on'}: {promotionHistoryDateLabel(record, language)} | {language === 'bn' ? 'কর্তৃপক্ষ' : 'Authorized by'}: {record.promotedBy}
             </span>
             <span>
               {schoolProfile.name} • {language === 'bn' ? 'ডিজিটাল শিক্ষা ব্যবস্থাপনা' : 'Digital Management System'}

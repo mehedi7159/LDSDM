@@ -94,6 +94,11 @@ export interface PromotionHistoryRecord {
   totalPromoted: number;
   totalRetained: number;
   totalGraduated: number;
+  // CORRECTION records only: how many double-promoted students
+  // were brought back. Older correction records have no such
+  // field (written with totalPromoted 0) — the card then counts
+  // the CORRECTION rows in `students` instead.
+  totalCorrected?: number;
   promotedBy: string;
   promotedByEmail?: string;
   students: {
