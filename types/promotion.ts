@@ -5,7 +5,10 @@
 
 import { Student } from './student';
 
-export type PromotionAction = 'PROMOTE' | 'RETAIN' | 'GRADUATE' | 'SKIP';
+// CORRECTION: a double promotion brought back to the first
+// promotion's placement (31 Dec 2026 repair) — history only,
+// never a promotion action a student can be given in the wizard.
+export type PromotionAction = 'PROMOTE' | 'RETAIN' | 'GRADUATE' | 'SKIP' | 'CORRECTION';
 export type RollAssignmentMode = 'merit' | 'keep_existing' | 'manual';
 export type PromotionRuleMode = 'passed_only' | 'all' | 'custom' | 'min_gpa';
 
