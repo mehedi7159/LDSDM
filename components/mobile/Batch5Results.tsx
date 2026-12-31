@@ -12,6 +12,7 @@ import type { Exam, MarkRecord, Student, Subject } from '../../types';
 import { toBengali } from '../../services/utils';
 import { classNamesMatch } from '../../services/classNames';
 import { scheduledExamSubjectIds } from '../../services/examService';
+import { examYears, examsForYear, resolveExamSelection } from '../../services/examYearFilter';
 
 /**
  * Batch 5 native mobile result pages (15 Dec 2026).
@@ -149,19 +150,39 @@ function StatGrid({ stats }: { stats: { label: string; value: string }[] }) {
   );
 }
 
-/** Exam picker chips (wrap, never sideways-scroll). */
+/** Academic year first, then that year's exams (Sagor 31 Dec).
+ *  Chips wrap, never sideways-scroll. */
 function ExamPicker({
   exams,
+  years,
+  activeYear,
+  onPickYear,
   activeId,
   onPick,
 }: {
   exams: Exam[];
+  years: string[];
+  activeYear: string;
+  onPickYear: (year: string) => void;
   activeId: string;
   onPick: (id: string) => void;
 }) {
-  if (exams.length === 0) return null;
+  if (years.length === 0) return null;
   return (
     <section className={`${premiumCardCls} p-4 space-y-3`}>
+      <p className={premiumSectionLabelCls}>শিক্ষাবর্ষ বাছুন</p>
+      <div className="flex flex-wrap gap-2">
+        {years.map((y) => (
+          <button
+            key={y || 'none'}
+            type="button"
+            onClick={() => onPickYear(y)}
+            className={chipCls(y === activeYear)}
+          >
+            {y ? toBn(y) : 'বছর দেওয়া নেই'}
+          </button>
+        ))}
+      </div>
       <p className={premiumSectionLabelCls}>পরীক্ষা বাছুন</p>
       <div className="flex flex-wrap gap-2">
         {exams.map((e) => (
@@ -179,16 +200,28 @@ function ExamPicker({
   );
 }
 
-/** Local exam selection, defaulting to the app's selected exam. */
+/** Year first, then exam inside that year. Default year is the
+ *  current academic year (else latest with exams); the app's selected
+ *  exam stays when it belongs to that year. */
 function useExamSelection() {
-  const { exams, selectedExamId } = useApp();
+  const { exams, selectedExamId, schoolProfile } = useApp();
   const [pickedId, setPickedId] = useState('');
-  const activeExam =
-    exams.find((e) => e.id === pickedId) ||
-    exams.find((e) => e.id === selectedExamId) ||
-    exams[0] ||
-    null;
-  return { exams, activeExam, setPickedId };
+  const [pickedYear, setPickedYear] = useState<string | null>(null);
+  const sel = resolveExamSelection(
+    exams, pickedYear, pickedId || selectedExamId, schoolProfile?.academicYear);
+  const activeExam = exams.find((e) => e.id === sel.examId) || null;
+  const pickYear = (year: string) => {
+    setPickedYear(year);
+    setPickedId(examsForYear(exams, year)[0]?.id || '');
+  };
+  return {
+    exams: examsForYear(exams, sel.year),
+    years: examYears(exams),
+    activeYear: sel.year,
+    pickYear,
+    activeExam,
+    setPickedId,
+  };
 }
 
 /** Per-exam mark summary shared by the web/public result pages. */
@@ -259,7 +292,7 @@ function ExamSummaryList({
 
 export function BlankMarksheetPage({ onDesktop }: Batch5ResultsPageProps) {
   const { subjects, students, classes, examSubjectAssignments } = useApp();
-  const { exams, activeExam, setPickedId } = useExamSelection();
+  const { exams, years, activeYear, pickYear, activeExam, setPickedId } = useExamSelection();
 
   const classNames = classes.filter((c) => c.status !== 'INACTIVE').map((c) => c.name);
   const [pickedClass, setPickedClass] = useState('');
@@ -291,7 +324,7 @@ export function BlankMarksheetPage({ onDesktop }: Batch5ResultsPageProps) {
         title="ব্ল্যাঙ্ক মার্কশিট"
         sub="পরীক্ষা ও শ্রেণি বেছে শিটে কী কী থাকবে দেখুন"
       />
-      <ExamPicker exams={exams} activeId={activeExam?.id || ''} onPick={setPickedId} />
+      <ExamPicker exams={exams} years={years} activeYear={activeYear} onPickYear={pickYear} activeId={activeExam?.id || ''} onPick={setPickedId} />
 
       {classNames.length > 0 && (
         <section className={`${premiumCardCls} p-4 space-y-3`}>
@@ -371,7 +404,7 @@ export function BlankMarksheetPage({ onDesktop }: Batch5ResultsPageProps) {
 
 export function TabulationSheetPage({ onDesktop }: Batch5ResultsPageProps) {
   const { subjects, students, classes, marks } = useApp();
-  const { exams, activeExam, setPickedId } = useExamSelection();
+  const { exams, years, activeYear, pickYear, activeExam, setPickedId } = useExamSelection();
 
   const examMarks = useMemo(
     () => (activeExam ? marks.filter((m) => m.examId === activeExam.id) : []),
@@ -417,7 +450,7 @@ export function TabulationSheetPage({ onDesktop }: Batch5ResultsPageProps) {
         title="ট্যাবুলেশন শিট"
         sub="শ্রেণি ও বিষয় অনুযায়ী মার্ক এন্ট্রির অবস্থা"
       />
-      <ExamPicker exams={exams} activeId={activeExam?.id || ''} onPick={setPickedId} />
+      <ExamPicker exams={exams} years={years} activeYear={activeYear} onPickYear={pickYear} activeId={activeExam?.id || ''} onPick={setPickedId} />
 
       {!activeExam ? (
         <EmptyNote text="কোনো পরীক্ষা তৈরি করা হয়নি।" />
@@ -522,7 +555,7 @@ export function WebResultsPage({ onDesktop }: Batch5ResultsPageProps) {
 
 export function ExamAnalyticsPage({ onDesktop }: Batch5ResultsPageProps) {
   const { subjects, marks } = useApp();
-  const { exams, activeExam, setPickedId } = useExamSelection();
+  const { exams, years, activeYear, pickYear, activeExam, setPickedId } = useExamSelection();
   const subjectById = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
 
   const examMarks = useMemo(
@@ -556,7 +589,7 @@ export function ExamAnalyticsPage({ onDesktop }: Batch5ResultsPageProps) {
         title="ফলাফল অ্যানালিটিক্স"
         sub="এন্ট্রি করা মার্ক থেকে হিসাব করা সারাংশ"
       />
-      <ExamPicker exams={exams} activeId={activeExam?.id || ''} onPick={setPickedId} />
+      <ExamPicker exams={exams} years={years} activeYear={activeYear} onPickYear={pickYear} activeId={activeExam?.id || ''} onPick={setPickedId} />
 
       {!activeExam ? (
         <EmptyNote text="কোনো পরীক্ষা তৈরি করা হয়নি।" />
