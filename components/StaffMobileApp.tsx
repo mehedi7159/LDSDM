@@ -2168,6 +2168,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const NATIVE_MODULES = ['teacher_attendance', 'staff_attendance', 'teacher_students_dues', 'teacher_marks', 'teacher_notices', 'teacher_report_attendance', 'teacher_report_result', 'teacher_routine', 'cashier_collect', 'mobile_students', 'mobile_leaves', 'mobile_finance', 'mobile_dues', 'mobile_notices', 'mobile_staff', 'mobile_exams', 'mobile_subjects', 'mobile_routine', 'mobile_reports', 'mobile_settings', 'mobile_portals', 'mobile_admissions', 'mobile_admission_form', 'mobile_teacher_form', 'mobile_absent', 'mobile_guardians', 'mobile_former', 'mobile_class_students', 'mobile_profile_search', 'mobile_classes', 'mobile_finance_reports', 'mobile_results', 'mobile_calendar', 'mobile_diary', 'mobile_tc', 'mobile_teacher_assignment', 'mobile_staff_assignments', 'mobile_payroll', 'mobile_fee_structure', 'mobile_my_settings', 'mobile_branding', 'mobile_sms_gateway', 'mobile_result_sms', 'mobile_syllabus', 'mobile_promotion', 'mobile_student_reports', 'mobile_student_id_cards', 'mobile_staff_id_cards', 'mobile_monthly_attendance', 'mobile_sync_exam_attendance', 'mobile_attendance_reports', 'mobile_blank_marksheet', 'mobile_tabulation', 'mobile_web_results', 'mobile_exam_analytics', 'mobile_public_results', 'mobile_staff_analytics', 'mobile_recycle_bin', 'mobile_superadmin_audit', 'mobile_diagnostics', 'mobile_backup', 'mobile_boarding', 'mobile_welfare', 'mobile_teacher_evaluation'];
 
   const handleOpenModule = (rawModuleKey: string) => {
+    // The admission tile always means a NEW student — a backed-out
+    // edit form must never reopen as if it were the admission form.
+    // (Edit opens 'mobile_admission_form' directly, a different key.)
+    if (rawModuleKey === 'student_admission') setEditingStudentId(null);
     const routes = userRole === 'principal' ? PRINCIPAL_NATIVE_ROUTES : {};
     const moduleKey = routes[rawModuleKey] || DIRECTORY_NATIVE_ROUTES[rawModuleKey] || rawModuleKey;
     // Every screen opens at its top: without this, the browser keeps
@@ -2341,6 +2345,9 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
   const [admPhone, setAdmPhone] = useState('');
   const [admFee, setAdmFee] = useState('');
   const [admReferredBy, setAdmReferredBy] = useState('');
+  // Student edit (Sagor, 1 Jan 2027): ⋮ menu সম্পাদনা reuses this
+  // same mobile form prefilled, teacher-edit pattern. ID never changes.
+  const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [admSaving, setAdmSaving] = useState(false);
   const [admError, setAdmError] = useState<string | null>(null);
   const [admissionCloudFailure, setAdmissionCloudFailure] = useState<string | null>(null);
@@ -2353,6 +2360,75 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (!nameBn && !nameEn) { setAdmError(isEn ? 'Student name is required.' : 'শিক্ষার্থীর নাম দিন।'); return; }
     if (!admClass) { setAdmError(isEn ? 'Choose a class.' : 'শ্রেণি বাছুন।'); return; }
     if (!admGender) { setAdmError(isEn ? 'Choose boy or girl.' : 'ছেলে না মেয়ে, বাছুন।'); return; }
+    if (editingStudentId) {
+      const existing = students.find(s => s.id === editingStudentId);
+      if (!existing) { setAdmError(isEn ? 'Student record not found.' : 'শিক্ষার্থীর রেকর্ড পাওয়া যায়নি।'); return; }
+      const roll = toAsciiDigits(admRoll.trim()) || String(existing.roll || existing.rollNumber || '') || nextFreeRoll(students, admClass);
+      // A changed roll/class must not land on another student's roll;
+      // an untouched pre-existing duplicate never blocks a name fix.
+      const rollOrClassChanged = roll !== toAsciiDigits(String(existing.roll || existing.rollNumber || '')) || admClass !== existing.classLevel;
+      if (rollOrClassChanged && students.some(s => s.id !== existing.id && !s.isFormer && s.classLevel === admClass && toAsciiDigits(String(s.roll || s.rollNumber || '')) === roll)) {
+        setAdmError(isEn ? 'Another student in this class already has this roll.' : 'এই শ্রেণিতে এই রোল অন্য শিক্ষার্থীর আছে।');
+        return;
+      }
+      setAdmSaving(true);
+      setAdmError(null);
+      // Fee: blank keeps the existing arrangement untouched; a typed
+      // fee becomes the new base, waiver/fund/discount preserved.
+      const feeFields = admFee.trim() && toFeeNumber(admFee) !== existing.feeBaseAmount
+        ? (() => {
+            const arrangement = normalizeFeeArrangement({
+              discountType: existing.feeDiscountType || 'none',
+              baseAmount: toFeeNumber(admFee),
+              waiverAmount: existing.feeWaiverAmount || 0,
+              fundAmount: existing.feeFundAmount || 0,
+              fundSource: existing.feeFundSource || '',
+            });
+            return {
+              feeDiscountType: arrangement.discountType,
+              feeBaseAmount: arrangement.baseAmount,
+              feeWaiverAmount: arrangement.waiverAmount,
+              feeFundAmount: arrangement.fundAmount,
+              feePayableAmount: arrangement.payableAmount,
+            };
+          })()
+        : {};
+      const res = updateStudent({ ...existing,
+        name: nameEn || nameBn,
+        nameBn: nameBn || undefined,
+        classLevel: admClass,
+        roll,
+        rollNumber: roll,
+        gender: admGender,
+        dateOfBirth: admDob || undefined,
+        guardianName: admGuardian.trim() || undefined,
+        guardianPhone: admPhone.trim() || undefined,
+        referredByTeacherId: admReferredBy || undefined,
+        ...feeFields,
+      } as any);
+      if (res.error) {
+        setAdmSaving(false);
+        setAdmError(res.error);
+        return;
+      }
+      const confirmResult = await confirmStudentsCloudSync(res.students);
+      setAdmSaving(false);
+      if (confirmResult.success) {
+        setAdmissionCloudFailure(null);
+        setPendingAdmissionSave(null);
+        setEditingStudentId(null);
+        setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob(''); setAdmGender(''); setAdmGenderTouched(false);
+        setAdmGuardian(''); setAdmPhone(''); setAdmFee(''); setAdmReferredBy('');
+        setSaveSuccessNotice(isEn ? 'Student updated.' : 'শিক্ষার্থীর তথ্য আপডেট হয়েছে।');
+        setTimeout(() => setSaveSuccessNotice(null), 4000);
+        handleOpenModule('students');
+      } else {
+        // Saved on device + queued — amber, never a false success.
+        setAdmissionCloudFailure(confirmResult.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
+        setPendingAdmissionSave(res.students);
+      }
+      return;
+    }
     setAdmSaving(true);
     setAdmError(null);
     // Same rules as the desktop office form: roll defaults to the
@@ -2425,14 +2501,48 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
     if (result.success) {
       setAdmissionCloudFailure(null);
       setPendingAdmissionSave(null);
+      setSaveSuccessNotice(editingStudentId
+        ? (isEn ? 'Student update synced to cloud.' : 'শিক্ষার্থীর তথ্য cloud-এ পৌঁছেছে।')
+        : (isEn ? 'Admission synced to cloud.' : 'ভর্তি cloud-এ পৌঁছেছে।'));
+      setEditingStudentId(null);
       setAdmNameBn(''); setAdmNameEn(''); setAdmRoll(''); setAdmDob(''); setAdmGender(''); setAdmGenderTouched(false);
       setAdmGuardian(''); setAdmPhone(''); setAdmFee(''); setAdmReferredBy('');
-      setSaveSuccessNotice(isEn ? 'Admission synced to cloud.' : 'ভর্তি cloud-এ পৌঁছেছে।');
       setTimeout(() => setSaveSuccessNotice(null), 4000);
       handleOpenModule('students');
     } else {
       setAdmissionCloudFailure(result.message || STUDENTS_CLOUD_FAILURE_MESSAGE);
     }
+  };
+
+  // Edit reuses the admission form prefilled (ID/status/admission
+  // date/father-mother stay untouched — deep edit is desktop).
+  const startMobileStudentEdit = (st: Student) => {
+    setEditingStudentId(st.id);
+    setAdmNameBn(st.nameBn || '');
+    setAdmNameEn(st.name && st.name !== st.nameBn ? st.name : '');
+    setAdmClass(st.classLevel || '');
+    setAdmRoll(String(st.roll || st.rollNumber || ''));
+    const recorded = recordedGender(st);
+    setAdmGender(recorded || '');
+    setAdmGenderTouched(!!recorded);
+    setAdmDob(st.dateOfBirth ? String(st.dateOfBirth).slice(0, 10) : '');
+    setAdmGuardian(st.guardianName || '');
+    setAdmPhone(st.guardianPhone ? String(st.guardianPhone) : '');
+    setAdmFee(st.feeBaseAmount != null ? String(st.feeBaseAmount) : '');
+    setAdmReferredBy(st.referredByTeacherId || '');
+    setAdmError(null);
+    setAdmissionCloudFailure(null);
+    handleOpenModule('mobile_admission_form');
+  };
+
+  // New admission always starts blank — never a stale edit form.
+  const startMobileAdmission = () => {
+    setEditingStudentId(null);
+    setAdmNameBn(''); setAdmNameEn(''); setAdmClass(''); setAdmRoll(''); setAdmDob('');
+    setAdmGender(''); setAdmGenderTouched(false);
+    setAdmGuardian(''); setAdmPhone(''); setAdmFee(''); setAdmReferredBy('');
+    setAdmError(null);
+    handleOpenModule('student_admission');
   };
 
   const [tchNameBn, setTchNameBn] = useState('');
@@ -6640,7 +6750,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   {canManageStudents && (
                     <button
                       type="button"
-                      onClick={() => handleOpenModule('student_admission')}
+                      onClick={startMobileAdmission}
                       className="w-full min-h-[44px] py-3 rounded-2xl brand-flat text-white text-xs font-bold active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer"
                     >
                       + {isEn ? 'New student' : 'নতুন শিক্ষার্থী'}
@@ -6826,8 +6936,8 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                           );
                         })()}
                         {/* Card front (Sagor, 15 Dec): তথ্য + যোগাযোগ only.
-                            ডিলিট/নিষ্ক্রিয় live in the 3-dot menu, away
-                            from daily taps. */}
+                            সম্পাদনা/নিষ্ক্রিয়/ডিলিট live in the 3-dot menu,
+                            away from daily taps (সম্পাদনা added 1 Jan 2027). */}
                         <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
                           <button
                             type="button"
@@ -6864,6 +6974,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                         </div>
                         {canManageStudents && studentMenuId === st.id && (
                           <div className="rounded-2xl bg-[#faf8f4] dark:bg-white/5 border border-[#e7e2d9] dark:border-white/10 p-2 space-y-1" onClick={e => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => { setStudentMenuId(null); startMobileStudentEdit(st); }}
+                              className="w-full min-h-[44px] px-3 rounded-xl text-left text-[12px] font-bold cursor-pointer active:bg-white dark:active:bg-white/10"
+                            >
+                              {isEn ? 'Edit' : 'সম্পাদনা'}
+                            </button>
                             <button
                               type="button"
                               onClick={() => { setStudentMenuId(null); handleToggleStudentStatus(st, active); }}
@@ -8186,7 +8303,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                 </section>
               ) : (
                 <section className={`${premiumCardCls} p-5 space-y-3`}>
-                  <h3 className={premiumSectionLabelCls}>{isEn ? 'New admission' : 'নতুন ভর্তি'}</h3>
+                  <h3 className={premiumSectionLabelCls}>{editingStudentId ? (isEn ? 'Edit student' : 'শিক্ষার্থী সম্পাদনা') : (isEn ? 'New admission' : 'নতুন ভর্তি')}</h3>
+                  {editingStudentId && (() => {
+                    const editing = students.find(s => s.id === editingStudentId);
+                    return editing?.studentId ? (
+                      <p className="text-[11px] font-bold text-[#7a847e] dark:text-slate-400">ID: {toBn(editing.studentId)} · {isEn ? 'ID will not change' : 'আইডি বদলাবে না'}</p>
+                    ) : null;
+                  })()}
                   {admError && (
                     <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold">{admError}</div>
                   )}
@@ -8217,7 +8340,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className={mobileLabelCls}>রোল (খালি = পরের ফাঁকা)</label>
+                      <label className={mobileLabelCls}>{editingStudentId ? 'রোল' : 'রোল (খালি = পরের ফাঁকা)'}</label>
                       <input value={admRoll} onChange={e => setAdmRoll(e.target.value)} inputMode="numeric" className={mobileInputCls} placeholder={admClass ? toBn(nextFreeRoll(students, admClass)) : '—'} />
                     </div>
                     <div>
@@ -8245,7 +8368,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     <input value={admPhone} onChange={e => setAdmPhone(e.target.value)} inputMode="tel" className={mobileInputCls} placeholder="01XXXXXXXXX" />
                   </div>
                   <div>
-                    <label className={mobileLabelCls}>মাসিক ফি (খালি = শ্রেণির ফি)</label>
+                    <label className={mobileLabelCls}>{editingStudentId ? 'মাসিক ফি (খালি = আগের ফি থাকবে)' : 'মাসিক ফি (খালি = শ্রেণির ফি)'}</label>
                     <input value={admFee} onChange={e => setAdmFee(e.target.value)} inputMode="numeric" className={mobileInputCls}
                       placeholder={admClass ? `৳${toBn(classFeeBase(feeStructures.find(f => f.classLevel === admClass), feeTypes).toLocaleString('en-IN'))}` : '—'} />
                   </div>
@@ -8259,11 +8382,13 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
                     </select>
                   </div>
                   <p className="text-[11px] font-semibold text-[#7a847e] dark:text-slate-400">
-                    আইডি স্বয়ংক্রিয় হবে ({toBn(new Date().getFullYear())} + রোল)। ছাড়/ফান্ডসহ বিস্তারিত তথ্য পরে ডেস্কটপে সম্পাদনা করা যাবে।
+                    {editingStudentId
+                      ? 'বাবা-মায়ের নাম, ছাড়/ফান্ডসহ বিস্তারিত তথ্য ডেস্কটপে সম্পাদনা করা যাবে।'
+                      : `আইডি স্বয়ংক্রিয় হবে (${toBn(new Date().getFullYear())} + রোল)। ছাড়/ফান্ডসহ বিস্তারিত তথ্য পরে ডেস্কটপে সম্পাদনা করা যাবে।`}
                   </p>
                   <button type="button" disabled={admSaving || !!pendingAdmissionSave} onClick={() => void handleMobileAdmissionSubmit()}
                     className="w-full min-h-[52px] rounded-2xl brand-flat text-white text-sm font-black cursor-pointer active:scale-[0.98] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50">
-                    {admSaving ? 'ভর্তি হচ্ছে…' : 'ভর্তি সম্পন্ন করুন'}
+                    {admSaving ? 'সংরক্ষণ হচ্ছে…' : editingStudentId ? 'পরিবর্তন সংরক্ষণ করুন' : 'ভর্তি সম্পন্ন করুন'}
                   </button>
                 </section>
               )}
