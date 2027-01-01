@@ -108,11 +108,12 @@ export const AcademicCalendarView: React.FC<{ variant?: 'desktop' | 'mobile' }> 
     [events, exams, notices, selectedDate],
   );
 
-  // ২০২৭-এর ছুটি (মেহেদির অনুমোদিত তালিকা): এক-চাপে বসানো —
-  // deterministic id, আগে থেকে থাকা ছুটির ডুপ্লিকেট হয় না, বসানোর
-  // পর সাধারণ event হিসেবেই সম্পাদনা/মুছে ফেলা যায়। Cloud তথ্য
-  // লোড শেষ না হলে বোতাম বন্ধ থাকে, যাতে অর্ধেক-লোড অবস্থায়
-  // ডুপ্লিকেট না বসে।
+  // ২০২৭-এর এক দিনের ছুটি (মেহেদির অনুমোদিত তালিকা, scope সংশোধন
+  // ১ জানুয়ারি ২০২৭): এক-চাপে বসানো — deterministic id, আগে থেকে
+  // থাকা ছুটির ডুপ্লিকেট হয় না, বসানোর পর সাধারণ event হিসেবেই
+  // সম্পাদনা/মুছে ফেলা যায়। বড় ছুটি এই বোতামে বসে না — তিনি নিজে
+  // ক্যালেন্ডারে বসাবেন। Cloud তথ্য লোড শেষ না হলে বোতাম বন্ধ থাকে,
+  // যাতে অর্ধেক-লোড অবস্থায় ডুপ্লিকেট না বসে।
   const missing2027 = useMemo(() => holidays2027Missing(events).missing, [events]);
   const handleSeedHolidays2027 = () => {
     if (!canEdit || savingRef.current || !cloudHydrated || missing2027.length === 0) return;
@@ -294,18 +295,18 @@ export const AcademicCalendarView: React.FC<{ variant?: 'desktop' | 'mobile' }> 
         <section className={`${cardCls} p-4 sm:p-5 space-y-3`}>
           <h3 className="text-base font-black text-[#1d2622] dark:text-slate-100 flex items-center gap-2">
             <Calendar size={17} className="shrink-0" style={{ color: 'var(--color-brand, #0d9488)' }} />
-            {isBn ? '২০২৭-এর ছুটি' : 'Holidays 2027'}
+            {isBn ? '২০২৭-এর এক দিনের ছুটি' : 'One-day holidays 2027'}
           </h3>
           <p className="text-sm font-semibold text-[#5b6660] dark:text-slate-300">
             {isBn
-              ? `অনুমোদিত তালিকার ${toBnDigits(HOLIDAYS_2027.length)}টি ছুটির মধ্যে ${toBnDigits(missing2027.length)}টি ক্যালেন্ডারে বসানো বাকি। বসালে ওই দিনগুলোতে হাজিরার বদলে আজ ছুটি দেখাবে, আর শিক্ষকদের হোমে ছুটির আগেই notice যাবে।`
-              : `${missing2027.length} of ${HOLIDAYS_2027.length} approved holidays are not in the calendar yet. Adding them marks those days as holidays for attendance and shows teachers an advance notice.`}
+              ? `এক দিনের ${toBnDigits(HOLIDAYS_2027.length)}টি ছুটির মধ্যে ${toBnDigits(missing2027.length)}টি ক্যালেন্ডারে বসানো বাকি। বসালে ওই দিনগুলোতে হাজিরার বদলে আজ ছুটি দেখাবে, আর শিক্ষকদের হোমে ছুটির আগেই notice যাবে। বড় ছুটি এই বোতামে বসবে না — ক্যালেন্ডারে নিজে যোগ করুন।`
+              : `${missing2027.length} of ${HOLIDAYS_2027.length} one-day holidays are not in the calendar yet. Adding them marks those days as holidays for attendance and shows teachers an advance notice. Long breaks are not added by this button — add them to the calendar yourself.`}
           </p>
           <button type="button" onClick={handleSeedHolidays2027} disabled={isSaving || !cloudHydrated}
             className="min-h-[52px] px-5 rounded-2xl text-white text-sm font-black disabled:opacity-50 cursor-pointer active:scale-[0.99] transition-transform"
             style={{ backgroundColor: 'var(--color-brand, #0d9488)' }}>
             {cloudHydrated
-              ? (isBn ? '২০২৭-এর ছুটি বসাও' : 'Add holidays 2027')
+              ? (isBn ? '২০২৭-এর এক দিনের ছুটি বসাও' : 'Add one-day holidays 2027')
               : (isBn ? 'তথ্য লোড হচ্ছে…' : 'Loading…')}
           </button>
         </section>

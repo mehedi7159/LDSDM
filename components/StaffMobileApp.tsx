@@ -9617,8 +9617,10 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
           );
         })()}
 
-        {/* অধ্যক্ষের জন্য: ২০২৭-এর ছুটি বসানো বাকি থাকলে ক্যালেন্ডারে
-            যাওয়ার পথ — বসানো শেষ হলে এই কার্ড আর দেখায় না। */}
+        {/* অধ্যক্ষের জন্য: ২০২৭-এর এক দিনের ছুটি বসানো বাকি থাকলে
+            ক্যালেন্ডারে যাওয়ার পথ — বসানো শেষ হলে এই কার্ড আর
+            দেখায় না। বড় ছুটি তিনি নিজে বসাবেন (scope সংশোধন,
+            ১ জানুয়ারি ২০২৭)। */}
         {userRole === 'principal' && holidays2027Missing(calendarEvents || []).missing.length > 0 && (
           <button type="button" onClick={() => handleOpenModule('academic_calendar')}
             className={`${premiumCardCls} w-full text-left p-4 flex items-start gap-3 cursor-pointer active:scale-[0.99] transition-transform`}>
@@ -9626,7 +9628,7 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               <CalendarDays size={18} className="text-[var(--color-brand)]" />
             </span>
             <span className="flex-1 min-w-0">
-              <span className="block text-sm font-black">২০২৭-এর ছুটি ক্যালেন্ডারে বসানো বাকি</span>
+              <span className="block text-sm font-black">২০২৭-এর এক দিনের ছুটি ক্যালেন্ডারে বসানো বাকি</span>
               <span className="block text-[12px] font-semibold text-[#5b6478] dark:text-slate-400 mt-0.5">
                 {toBn(holidays2027Missing(calendarEvents || []).missing.length)}টি ছুটি বাকি — ক্যালেন্ডারে গিয়ে এক চাপে বসান
               </span>
