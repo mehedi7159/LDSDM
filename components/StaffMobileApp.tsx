@@ -33,6 +33,7 @@ import { averageTuitionFee } from '../services/averageTuitionFee';
 import { PrincipalDiary } from './mobile/PrincipalDiary';
 import { AcademicCalendarView } from './academic/AcademicCalendarView';
 import { upcomingItems, holidayOnDate, bnDateLong } from '../services/academicCalendarGrid';
+import { upcomingHolidayNotice, holidays2027Missing } from '../services/holidays2027';
 import { TeacherEvaluationPage, useTeacherEvaluations, evaluationSummary } from './TeacherEvaluation';
 import { evaluationTotal, evaluationBand, regularityFromAttendance, evaluationRecordId, admissionCountForTeacher, admissionScoreFromCount, contractRenewalsDue } from '../services/teacherEvaluation';
 import { buildPrincipalDiary } from '../services/principalDiary';
@@ -9591,6 +9592,47 @@ export const StaffMobileApp: React.FC<StaffMobileAppProps> = ({ onLogout, render
               )}
             </section>
           </div>
+        )}
+
+        {/* ছুটির আগাম notice — শিক্ষকদের হোমে ছুটি শুরুর ৭ দিন আগে
+            থেকে ছুটি শেষ পর্যন্ত (মেহেদির নির্দেশ, ১ জানুয়ারি ২০২৭)।
+            ক্যালেন্ডারের ছুটি/ছুটির নোটিশ থেকেই আসে, নতুন ব্যবস্থা নয়। */}
+        {userRole === 'teacher' && (() => {
+          const now = new Date();
+          const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+          const notice = upcomingHolidayNotice(calendarEvents || [], notices || [], todayLocal);
+          if (!notice) return null;
+          return (
+            <button type="button" onClick={() => handleOpenModule('academic_calendar')}
+              className={`${premiumCardCls} w-full text-left p-4 flex items-start gap-3 cursor-pointer active:scale-[0.99] transition-transform`}>
+              <span className="w-10 h-10 rounded-2xl brand-soft flex items-center justify-center shrink-0">
+                <CalendarDays size={18} className="text-[var(--color-brand)]" />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-black">{notice.headlineBn}</span>
+                <span className="block text-[12px] font-semibold text-[#5b6478] dark:text-slate-400 mt-0.5">{notice.bodyBn}</span>
+              </span>
+              <ChevronRight size={15} className="text-[#c3c9d9] shrink-0 mt-1" />
+            </button>
+          );
+        })()}
+
+        {/* অধ্যক্ষের জন্য: ২০২৭-এর ছুটি বসানো বাকি থাকলে ক্যালেন্ডারে
+            যাওয়ার পথ — বসানো শেষ হলে এই কার্ড আর দেখায় না। */}
+        {userRole === 'principal' && holidays2027Missing(calendarEvents || []).missing.length > 0 && (
+          <button type="button" onClick={() => handleOpenModule('academic_calendar')}
+            className={`${premiumCardCls} w-full text-left p-4 flex items-start gap-3 cursor-pointer active:scale-[0.99] transition-transform`}>
+            <span className="w-10 h-10 rounded-2xl brand-soft flex items-center justify-center shrink-0">
+              <CalendarDays size={18} className="text-[var(--color-brand)]" />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-black">২০২৭-এর ছুটি ক্যালেন্ডারে বসানো বাকি</span>
+              <span className="block text-[12px] font-semibold text-[#5b6478] dark:text-slate-400 mt-0.5">
+                {toBn(holidays2027Missing(calendarEvents || []).missing.length)}টি ছুটি বাকি — ক্যালেন্ডারে গিয়ে এক চাপে বসান
+              </span>
+            </span>
+            <ChevronRight size={15} className="text-[#c3c9d9] shrink-0 mt-1" />
+          </button>
         )}
 
         {/* আসন্ন দিন — calendar/exam/holiday upcoming, every role. */}

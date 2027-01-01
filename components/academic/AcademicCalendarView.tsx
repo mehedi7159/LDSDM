@@ -7,6 +7,7 @@ import {
   toBnDigits, todayStr, WEEKDAY_LABELS_BN, CalendarDotKind, CalendarItem,
 } from '../../services/academicCalendarGrid';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { HOLIDAYS_2027, holidays2027Missing } from '../../services/holidays2027';
 import { SCHEDULE_CLOUD_FAILURE_MESSAGE, RETRY_LABEL } from '../../services/cloudConfirm';
 import { UnconfirmedBadge } from '../ui/UnconfirmedBadge';
 import { Calendar, Plus, Trash2, Edit2, ChevronLeft, ChevronRight, X, AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -34,7 +35,7 @@ export const AcademicCalendarView: React.FC<{ variant?: 'desktop' | 'mobile' }> 
   const {
     language, confirmScheduleCloudSync, isRecordUnconfirmed,
     calendarEvents, exams, notices, isAdmin, userRole, deleteCalendarEvent,
-    addNotice, confirmNoticesCloudSync,
+    addNotice, confirmNoticesCloudSync, cloudHydrated,
   } = useApp();
   const isBn = language === 'bn';
   const canEdit = isAdmin || userRole === 'principal' || userRole === 'super_admin';
@@ -106,6 +107,39 @@ export const AcademicCalendarView: React.FC<{ variant?: 'desktop' | 'mobile' }> 
     () => itemsOnDate(events, exams || [], notices || [], selectedDate),
     [events, exams, notices, selectedDate],
   );
+
+  // ২০২৭-এর ছুটি (মেহেদির অনুমোদিত তালিকা): এক-চাপে বসানো —
+  // deterministic id, আগে থেকে থাকা ছুটির ডুপ্লিকেট হয় না, বসানোর
+  // পর সাধারণ event হিসেবেই সম্পাদনা/মুছে ফেলা যায়। Cloud তথ্য
+  // লোড শেষ না হলে বোতাম বন্ধ থাকে, যাতে অর্ধেক-লোড অবস্থায়
+  // ডুপ্লিকেট না বসে।
+  const missing2027 = useMemo(() => holidays2027Missing(events).missing, [events]);
+  const handleSeedHolidays2027 = () => {
+    if (!canEdit || savingRef.current || !cloudHydrated || missing2027.length === 0) return;
+    savingRef.current = true;
+    setIsSaving(true);
+    try {
+      for (const item of missing2027) academicScheduleService.saveCalendarEvent(item);
+      const landed = academicScheduleService.getCalendarEvents();
+      if (!missing2027.every(item => landed.some(ev => ev.id === item.id))) {
+        setPendingSchedule({ field: 'calendarEvents', id: null, error: LOCAL_SAVE_FAILURE_MESSAGE, localFailure: true });
+        return;
+      }
+      const first = missing2027[0];
+      setSelectedDate(first.startDate);
+      setViewYear(Number(first.startDate.slice(0, 4)));
+      setViewMonth(Number(first.startDate.slice(5, 7)) - 1);
+      setScheduleSaveNote(true);
+      setTimeout(() => setScheduleSaveNote(false), 2500);
+      confirmScheduleInBackground(first.id);
+    } catch (err) {
+      console.error('Holidays 2027 local save failed:', err);
+      setPendingSchedule({ field: 'calendarEvents', id: null, error: LOCAL_SAVE_FAILURE_MESSAGE, localFailure: true });
+    } finally {
+      savingRef.current = false;
+      setIsSaving(false);
+    }
+  };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<AcademicCalendarEvent | null>(null);
@@ -254,6 +288,27 @@ export const AcademicCalendarView: React.FC<{ variant?: 'desktop' | 'mobile' }> 
           </span>
           <h2 className="text-xl font-black text-[#1d2622] dark:text-slate-100">{'একাডেমিক ক্যালেন্ডার'}</h2>
         </div>
+      )}
+
+      {canEdit && missing2027.length > 0 && (
+        <section className={`${cardCls} p-4 sm:p-5 space-y-3`}>
+          <h3 className="text-base font-black text-[#1d2622] dark:text-slate-100 flex items-center gap-2">
+            <Calendar size={17} className="shrink-0" style={{ color: 'var(--color-brand, #0d9488)' }} />
+            {isBn ? '২০২৭-এর ছুটি' : 'Holidays 2027'}
+          </h3>
+          <p className="text-sm font-semibold text-[#5b6660] dark:text-slate-300">
+            {isBn
+              ? `অনুমোদিত তালিকার ${toBnDigits(HOLIDAYS_2027.length)}টি ছুটির মধ্যে ${toBnDigits(missing2027.length)}টি ক্যালেন্ডারে বসানো বাকি। বসালে ওই দিনগুলোতে হাজিরার বদলে আজ ছুটি দেখাবে, আর শিক্ষকদের হোমে ছুটির আগেই notice যাবে।`
+              : `${missing2027.length} of ${HOLIDAYS_2027.length} approved holidays are not in the calendar yet. Adding them marks those days as holidays for attendance and shows teachers an advance notice.`}
+          </p>
+          <button type="button" onClick={handleSeedHolidays2027} disabled={isSaving || !cloudHydrated}
+            className="min-h-[52px] px-5 rounded-2xl text-white text-sm font-black disabled:opacity-50 cursor-pointer active:scale-[0.99] transition-transform"
+            style={{ backgroundColor: 'var(--color-brand, #0d9488)' }}>
+            {cloudHydrated
+              ? (isBn ? '২০২৭-এর ছুটি বসাও' : 'Add holidays 2027')
+              : (isBn ? 'তথ্য লোড হচ্ছে…' : 'Loading…')}
+          </button>
+        </section>
       )}
 
       <div className={variant === 'desktop' ? 'grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start' : 'space-y-4'}>
